@@ -4,7 +4,6 @@ import {
   MARKET_HTTP,
   MarketHome,
   MarketIndex,
-  MarketPublisher,
   MarketPublisherPage,
   MarketRating,
   MarketReviewList,
@@ -18,7 +17,6 @@ import {
   type MarketRateRequest,
   type MarketUpdate,
 } from '@halfdesk/types';
-import { z } from 'zod';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import type { createImportService } from '../imports';
@@ -27,13 +25,11 @@ import { createMarketClient, endpoint, MarketHttpError, NOT_SET_UP, serverUrlOf,
 import { trustedKeys } from './keys';
 import { mediaDataUrl } from './media';
 import { compareVersions, downloadPackage, latestRelease, newerVersions } from './packages';
-import { publishPreview, publishSuite, type PublishDeps } from './publish';
-import { adminToken, readSetup, writeSetup } from './setup';
 import { openMarketStore } from './store';
+import { listSubmissions, refreshReceipts, submitPreview, submitSuite, type SubmitDeps } from './submit';
 
 type MarketMethod =
   | 'market.setup'
-  | 'market.setSetup'
   | 'market.home'
   | 'market.search'
   | 'market.suite'
@@ -44,11 +40,9 @@ type MarketMethod =
   | 'market.updates'
   | 'market.update'
   | 'market.rate'
-  | 'market.publishPreview'
-  | 'market.publishers'
-  | 'market.createPublisher'
-  | 'market.publish'
-  | 'market.hideReview';
+  | 'market.submitPreview'
+  | 'market.submit'
+  | 'market.submissions';
 
 /** The import service's marketplace entry: a checked package starts the usual review, and each suite's origin. */
 type MarketImports = Pick<ReturnType<typeof createImportService>, 'startMarket' | 'marketOrigin'>;
@@ -62,15 +56,16 @@ export interface MarketOptions {
 
 const CHECK_EVERY_MS = 6 * 60 * 60_000;
 
-/** A dashboard (or a chat turn its message started) never installs, updates, rates, publishes or sets up publishing. */
+/** A dashboard (or a chat turn its message started) never installs, updates, rates or sends a suite for review. */
 function onlyYou(origin: CallOrigin | undefined): void {
-  if (origin && (origin.by === 'dashboard' || origin.fromDashboard)) throw new Error("Only you install, update, rate or publish marketplace suites: a dashboard's message can't.");
+  if (origin && (origin.by === 'dashboard' || origin.fromDashboard)) throw new Error("Only you install, update, rate or send marketplace suites for review: a dashboard's message can't.");
 }
 
 /**
  * M8: the marketplace (T4a). Browsing reads the server's public API; install and update download a package, check its
- * signature and hash, and hand it to the import review; ratings, media, and the owner's Publish. With no server URL in
- * the build, `market.setup` says so and everything else refuses.
+ * signature and hash, and hand it to the import review; ratings, media, and Send for review (no admin token and no
+ * signing key here: the owner approves on the website). With no server URL in the build, `market.setup` says so and
+ * everything else refuses.
  */
 export function createMarketService(
   context: ServiceContext,
@@ -83,15 +78,16 @@ export function createMarketService(
   const dir = join(context.dataDir, 'market');
   const downloads = join(dir, 'downloads');
   const store = openMarketStore(dir);
-  // Packages and publish work left by an app that stopped mid-way.
+  // Packages and submissions left by an app that stopped mid-way.
   removeTree(downloads);
-  removeTree(join(dir, 'publish'));
+  removeTree(join(dir, 'submit'));
 
   const need = (): MarketClient => {
     if (!client) throw new Error(NOT_SET_UP);
     return client;
   };
-  const publishDeps = (): PublishDeps => ({ context, client: need(), store, trusted, workDir: join(dir, 'publish') });
+  const submitDeps = (): SubmitDeps => ({ context, client: need(), store, workDir: join(dir, 'submit') });
+  const announceSubmissions = () => context.emit({ name: 'market.submissions', payload: listSubmissions(store) });
 
   async function installed(suiteIds?: string[]): Promise<MarketInstalled[]> {
     const ids = suiteIds ?? (await context.call('suites.list', {})).map((suite) => suite.id);
@@ -190,16 +186,8 @@ export function createMarketService(
       .catch(() => {});
   });
 
-  const token = () => adminToken(context.keychain);
-
   return {
-    'market.setup': () => readSetup(context.keychain, serverUrl, trusted),
-    'market.setSetup': async (change, origin?: CallOrigin) => {
-      onlyYou(origin);
-      need();
-      await writeSetup(context.keychain, change, trusted);
-      return readSetup(context.keychain, serverUrl, trusted);
-    },
+    'market.setup': async () => ({ serverUrl }),
     'market.home': () => need().json(endpoint(MARKET_HTTP.home), MarketHome),
     'market.search': (query) => need().json(endpoint(MARKET_HTTP.suites, {}, query), MarketSuiteList),
     'market.suite': async ({ slug }) => ({
@@ -229,20 +217,16 @@ export function createMarketService(
       onlyYou(origin);
       return rate(params);
     },
-    'market.publishPreview': ({ suiteId }) => publishPreview(publishDeps(), suiteId),
-    'market.publishers': async () => need().json(endpoint(MARKET_HTTP.publishers), z.array(MarketPublisher), undefined, { token: await token() }),
-    'market.createPublisher': async (input, origin?: CallOrigin) => {
+    'market.submitPreview': ({ suiteId }) => submitPreview(submitDeps(), suiteId),
+    'market.submit': async (params, origin?: CallOrigin) => {
       onlyYou(origin);
-      return need().json(endpoint(MARKET_HTTP.createPublisher), MarketPublisher, input, { token: await token() });
+      const sent = await submitSuite(submitDeps(), params);
+      announceSubmissions();
+      return sent;
     },
-    'market.publish': (params, origin?: CallOrigin) => {
-      onlyYou(origin);
-      return publishSuite(publishDeps(), params);
-    },
-    'market.hideReview': async ({ reviewId }, origin?: CallOrigin) => {
-      onlyYou(origin);
-      await need().json(endpoint(MARKET_HTTP.hideReview, { id: reviewId }), z.unknown(), undefined, { token: await token() });
-      return {};
+    'market.submissions': async ({ refresh, suiteId }) => {
+      if (refresh && client && (await refreshReceipts({ client, store }, suiteId))) announceSubmissions();
+      return listSubmissions(store);
     },
     closeAll() {
       for (const timer of timers) clearTimeout(timer);

@@ -1,11 +1,12 @@
-import type { MarketSetup, MarketSlug, MarketUpdate, MediaId, SuiteId } from '@halfdesk/types';
+import type { MarketSlug, MarketSubmission, MarketUpdate, MediaId, SuiteId } from '@halfdesk/types';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { call, listen, useDataMode, type DataMode } from '@/lib/data';
 
 /**
- * What several places read at once: whether this build has a marketplace and this machine can publish (`market.setup`),
- * and the installed suites with a newer version (`market.updates`). Each is asked once per data mode and shared, so a
- * list of suites with a menu per row doesn't ask per row. Updates follow the `market.updates` event.
+ * What several places read at once: whether this build has a marketplace (`market.setup`), the installed suites with a
+ * newer version (`market.updates`) and the suites sent for review from here (`market.submissions`). Each is asked once
+ * per data mode and shared, so a list of suites with a menu per row doesn't ask per row. Updates and submissions follow
+ * their events.
  */
 
 function shared<T>(load: () => Promise<T>, follow?: (put: (value: T) => void) => () => void) {
@@ -52,14 +53,33 @@ const updatesStore = shared(
     }),
 );
 
+const submissionsStore = shared(
+  () => call('market.submissions', {}),
+  (put) =>
+    listen((event) => {
+      if (event.name === 'market.submissions') put(event.payload);
+    }),
+);
+
 /** Null until the first answer (or when it failed). */
 export const useMarketSetup = setupStore.use;
 export const putMarketSetup = setupStore.put;
-export const refreshMarketSetup = setupStore.refresh;
 
-/** Publishing is set up on this machine: the admin token and a signing key. */
-export function canPublish(setup: MarketSetup | null): boolean {
-  return Boolean(setup?.serverUrl && setup.token && setup.signingKey);
+/** A suite's last submission from this machine, or null. */
+export function useSubmission(suiteId: SuiteId): MarketSubmission | null {
+  return submissionsStore.use()?.find((sent) => sent.suiteId === suiteId) ?? null;
+}
+
+export function useSubmissions(): MarketSubmission[] {
+  return submissionsStore.use() ?? [];
+}
+
+/**
+ * Asks the server again for the receipts still in review (or only `suiteId`'s), when a suite or the Marketplace opens;
+ * never on a timer. A change comes back through the `market.submissions` event.
+ */
+export function refreshSubmissions(suiteId?: SuiteId): void {
+  call('market.submissions', { refresh: true, ...(suiteId ? { suiteId } : {}) }).then(submissionsStore.put, () => {});
 }
 
 export function useMarketUpdates(): MarketUpdate[] {

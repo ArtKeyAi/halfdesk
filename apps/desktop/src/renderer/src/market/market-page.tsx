@@ -12,12 +12,14 @@ import { isTyping, useHotkey } from '@/lib/use-hotkey';
 import { Browse, noFilters, type Filters } from './browse';
 import { Categories, CategoriesSkeleton, HomeSections, HomeSkeleton } from './home';
 import { PublisherPage } from './publisher-page';
-import { doneMarketRequest, putMarketSetup, useMarketRequest } from './store';
+import { SendForReview, SentForReview } from './sent';
+import { doneMarketRequest, putMarketSetup, refreshSubmissions, useMarketRequest } from './store';
 import { SuitePage } from './suite-page';
 
 /**
  * The Marketplace page (M8, Ctrl+7): the home (search, categories, featured, Official, Popular, New), search and
- * browse results, a suite's page and a publisher's page. Suites and publishers open over the home like a stack: the
+ * browse results, a suite's page and a publisher's page, and Send for review with the suites sent from here. Suites
+ * and publishers open over the home like a stack: the
  * top bar's back button or Escape returns to where the user was, scroll position included. A `halfdesk://suite/<slug>`
  * link opens a suite's page here; it never installs anything.
  */
@@ -68,6 +70,8 @@ function Market() {
       setSetup(next);
       putMarketSetup(next);
       if (next.serverUrl) {
+        // The receipts still in review, read again each time the Marketplace opens.
+        refreshSubmissions();
         const loaded = await call('market.home', {});
         seenHomes.set(mode, loaded);
         if (live) setHome(loaded);
@@ -270,34 +274,39 @@ function Market() {
           </p>
         </div>
 
-        <div className="relative mt-4 w-full max-w-[560px]">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
-          <Input
-            ref={search}
-            type="search"
-            aria-label="Search the marketplace"
-            placeholder="Search suites, publishers and what they do"
-            maxLength={100}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') setFilters((current) => ({ ...current, q: typed }));
-              if (event.key !== 'Escape') return;
-              // The first Escape clears the search, the next leaves the field.
-              event.preventDefault();
-              if (typed) {
-                setTyped('');
-                setFilters((current) => ({ ...current, q: '' }));
-              } else event.currentTarget.blur();
-            }}
-            className="peer pr-10 pl-8"
-          />
-          <Kbd
-            aria-hidden
-            className={cn('pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 transition-opacity duration-120 ease-out peer-focus:opacity-0', typed && 'opacity-0')}
-          >
-            /
-          </Kbd>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="relative w-full max-w-[560px] flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
+            <Input
+              ref={search}
+              type="search"
+              aria-label="Search the marketplace"
+              placeholder="Search suites, publishers and what they do"
+              maxLength={100}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') setFilters((current) => ({ ...current, q: typed }));
+                if (event.key !== 'Escape') return;
+                // The first Escape clears the search, the next leaves the field.
+                event.preventDefault();
+                if (typed) {
+                  setTyped('');
+                  setFilters((current) => ({ ...current, q: '' }));
+                } else event.currentTarget.blur();
+              }}
+              className="peer pr-10 pl-8"
+            />
+            <Kbd
+              aria-hidden
+              className={cn('pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 transition-opacity duration-120 ease-out peer-focus:opacity-0', typed && 'opacity-0')}
+            >
+              /
+            </Kbd>
+          </div>
+          <div className="ml-auto">
+            <SendForReview />
+          </div>
         </div>
 
         <div className="mt-3 min-h-7">
@@ -334,6 +343,7 @@ function Market() {
           ) : (
             <HomeSkeleton />
           )}
+          {!browsing && <SentForReview />}
         </div>
       </div>
 

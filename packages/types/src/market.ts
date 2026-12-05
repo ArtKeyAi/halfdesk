@@ -323,12 +323,6 @@ export const MARKET_HTTP = {
 export const MarketSetup = z.object({
   /** The server URL this build talks to; null when the build has none (no domain yet). */
   serverUrl: z.string().nullable(),
-  /** The owner's admin token is in the keychain. */
-  token: z.boolean(),
-  /** This machine's signing key, when one was made: its id and public key (base64 of the raw 32 bytes). */
-  signingKey: z.object({ keyId: z.string(), publicKey: z.string() }).nullable(),
-  /** The signing key is one the app trusts, so packages it signs install. */
-  trusted: z.boolean(),
 });
 export type MarketSetup = z.infer<typeof MarketSetup>;
 
@@ -348,46 +342,9 @@ export type MarketSuitePage = z.infer<typeof MarketSuitePage>;
 export const MarketUpdate = MarketInstalled.extend({ latest: MarketVersion });
 export type MarketUpdate = z.infer<typeof MarketUpdate>;
 
-/** What the Publish dialog starts from. */
-export const PublishPreview = z.object({
-  suiteId: SuiteId,
-  name: z.string(),
-  /** From `suite.yaml`'s `version:`; null when it has none (publishing needs one). */
-  version: z.string().nullable(),
-  /** Set when this suite was published before: its slug and the version listed now. */
-  published: z.object({ slug: MarketSlug, version: MarketVersion, listing: PublishListing.partial() }).nullable(),
-  slugSuggestion: MarketSlug,
-  files: z.number().int().nonnegative(),
-  bytes: z.number().int().nonnegative(),
-  /** Images in the suite folder that can be screenshots, as paths relative to it. */
-  images: z.array(z.string()).max(200),
-  /** What stops a publish (no version, a version not higher than the listed one, secrets found…), in words. */
-  problems: z.array(z.string()),
-});
-export type PublishPreview = z.infer<typeof PublishPreview>;
-
-export const PublishParams = PublishListing.omit({ captions: true }).extend({
-  suiteId: SuiteId,
-  /** Paths relative to the suite folder, in order, each with its caption. */
-  screenshots: z.array(z.object({ path: z.string().min(1).max(500), caption: z.string().max(140) })).max(8),
-});
-export type PublishParams = z.infer<typeof PublishParams>;
-
 export const marketApi = {
-  /** The server URL, and whether this machine can publish. */
+  /** The server URL this build talks to. */
   'market.setup': { params: z.object({}), result: MarketSetup },
-  /**
-   * Settings → Publishing: stores the admin token in the keychain (null removes it), and makes the signing key or takes
-   * an existing one (`signingKey`: the private key the user pasted, base64 PKCS#8 or PEM; an official key only).
-   */
-  'market.setSetup': {
-    params: z.object({
-      token: z.string().min(16).max(500).nullable().optional(),
-      createSigningKey: z.boolean().optional(),
-      signingKey: z.string().min(1).max(1000).optional(),
-    }),
-    result: MarketSetup,
-  },
   'market.home': { params: z.object({}), result: MarketHome },
   'market.search': { params: MarketQuery, result: MarketSuiteList },
   'market.suite': { params: z.object({ slug: MarketSlug }), result: MarketSuitePage },
@@ -409,17 +366,6 @@ export const marketApi = {
     params: z.object({ slug: MarketSlug, stars: z.number().int().min(1).max(5), text: z.string().max(2000) }),
     result: MarketRating,
   },
-  'market.publishPreview': { params: z.object({ suiteId: SuiteId }), result: PublishPreview },
-  /** The owner's publishers, for the Publish dialog. Needs the admin token. */
-  'market.publishers': { params: z.object({}), result: z.array(MarketPublisher) },
-  'market.createPublisher': { params: PublisherInput, result: MarketPublisher },
-  /**
-   * Exports without data or the suite's context, refuses when a file holds a secret (it never removes one), signs on
-   * this machine and uploads. The chat asks the user to confirm first.
-   */
-  'market.publish': { params: PublishParams, result: PublishResult },
-  /** The owner hides a review. Needs the admin token. */
-  'market.hideReview': { params: z.object({ reviewId: z.string().regex(/^[0-9a-f]{24}$/) }), result: z.object({}) },
 } satisfies Contract;
 export type MarketApi = typeof marketApi;
 

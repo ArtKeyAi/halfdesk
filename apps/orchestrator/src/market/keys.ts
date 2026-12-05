@@ -5,12 +5,12 @@ import { z } from 'zod';
  * The public keys whose packages this app installs, by key id. Only keys built into the app are trusted, so a
  * broken-into server can't make a package the app installs.
  *
- * To add a key: copy the key id and public key that Settings → Publishing shows into this record as
- * `'<keyId>': '<publicKey>'`, and ship a build. Keep an old key here while packages it signed are still listed. The
- * server's `SIGNING_KEYS` lists the same keys.
+ * The server signs what the owner approves (2026-12-06); the app holds no private key. To add a key: copy its key id
+ * and public key into this record as `'<keyId>': '<publicKey>'`, and ship a build. Keep an old key here while packages
+ * it signed are still listed. The server's `SIGNING_KEYS` lists the same keys.
  */
 export const OFFICIAL_KEYS: TrustedKeys = {
-  // The official key (2026-12-03). Its private half stays with the owner; Publishing takes it with "Use an existing key".
+  // The official key (2026-12-03). Its private half is the server's, never the app's.
   '7f7dc3a669b6e0ba': 'xTQFbT76a5INaszu6odcQ5Lcy7Z73L6Vs9rZI9UYSvQ=',
 };
 

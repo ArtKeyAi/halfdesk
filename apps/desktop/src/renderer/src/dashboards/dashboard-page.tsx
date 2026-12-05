@@ -655,8 +655,8 @@ function PageMenu({
   // opened (the side panel's header and X); hovering or tabbing to the button still shows it.
   const [tooltip, setTooltip] = useState(false);
   const returning = useRef(false);
-  // M8: "Update available" and "Publish to marketplace…", when they apply.
-  const market = useMarketMenu(suite);
+  // M8: "Update available" and "Send for review…", when they apply. The suite is open, so its receipt is read again.
+  const market = useMarketMenu(suite, true);
   return (
     <>
     <DropdownMenu onOpenChange={onLayer}>

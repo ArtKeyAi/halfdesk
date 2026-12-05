@@ -26,7 +26,6 @@ import { Gallery } from './gallery';
 import { ListingMarkdown } from './markdown';
 import { averageLabel, BadgeMark, MarketIcon, PublisherAvatar, SkeletonLine, Stars } from './parts';
 import { Reviews } from './reviews';
-import { useMarketSetup } from './store';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -44,7 +43,6 @@ export function SuitePage({ slug, onName, onOpenPublisher }: { slug: string; onN
   const [page, setPage] = useState<MarketSuitePage | null>(() => seenSuites.get(seenKey) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const setup = useMarketSetup();
   const [actionError, setActionError] = useState<string | null>(null);
   useEffect(() => {
     if (page) seenSuites.set(seenKey, page);
@@ -147,7 +145,6 @@ export function SuitePage({ slug, onName, onOpenPublisher }: { slug: string; onN
             rating={suite.rating}
             installed={page.installed !== null}
             mine={page.myRating}
-            owner={Boolean(setup?.token)}
             onRated={(rating, mine) => setPage((current) => current && { ...current, suite: { ...current.suite, rating }, myRating: mine })}
           />
           <Releases page={page} />

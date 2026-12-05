@@ -1,5 +1,6 @@
 import {
   marketApi,
+  marketSubmitApi,
   type GateKind,
   type ImportInfo,
   type MarketCategory,
@@ -10,13 +11,14 @@ import {
   type MarketRelease,
   type MarketReview,
   type MarketSetup,
+  type MarketSubmission,
   type MarketSuiteCard,
   type MarketSuiteDetail,
   type MarketUpdate,
   type PublisherBadge,
-  type PublishParams,
-  type PublishPreview,
-  type PublisherInput,
+  type SubmissionListing,
+  type SubmitParams,
+  type SubmitPreview,
 } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 
@@ -24,17 +26,18 @@ import type { DemoContext, Handler } from './backend';
  * Development only: the marketplace (M8), in memory. Every answer goes through the contract's own schema, so the UI is
  * held to what the orchestrator will send.
  * - Demo: 15 synthetic suites from five publishers (official, verified and neither), with screenshots, permissions,
- *   releases and reviews. This machine is an ordinary user's (a server, no token, no key: set them up in Settings to
- *   publish, and the key made is trusted); Weekly newsletter is installed
- *   at 1.0.0 with 1.1.0 listed, and SEO studio is installed and current.
+ *   releases and reviews. Weekly newsletter is installed at 1.0.0 with 1.1.0 listed, and SEO studio is installed and
+ *   current. Product photos was sent for review and is still in review; sending stores a receipt the same way.
  * - Worst case: schema-limit names, taglines and handles, Arabic and Japanese text, emoji in reviews, 0 and 1,234,567
  *   installs, no ratings, no screenshots and eight, 40 permissions, an install refused for its signature and one that
- *   can't reach the server; the first home load fails until Retry; the signing key isn't trusted.
+ *   can't reach the server; the first home load fails until Retry; three sent suites (published, not accepted with a
+ *   long reason, in review) and a preview that three problems stop.
  * - Empty: this build has no marketplace server.
  * Every name, person and URL is made up.
  */
 
-type Method = keyof typeof marketApi;
+type Method = keyof typeof marketApi | keyof typeof marketSubmitApi;
+const contract = { ...marketApi, ...marketSubmitApi };
 
 const day = 86_400_000;
 const PAGE = 24;
@@ -46,15 +49,7 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
   const worst = mode === 'worst';
   const now = Date.now();
 
-  let setup: MarketSetup =
-    mode === 'empty'
-      ? { serverUrl: null, token: false, signingKey: null, trusted: false }
-      : {
-          serverUrl: 'https://market.halfdesk.example',
-          token: worst,
-          signingKey: worst ? { keyId: '9f3c1a2b4d5e6f70', publicKey: base64(32, 7) } : null,
-          trusted: false,
-        };
+  const setup: MarketSetup = { serverUrl: mode === 'empty' ? null : 'https://market.halfdesk.example' };
 
   const publishers = new Map<string, MarketPublisher>();
   for (const publisher of publisherSeeds(worst, now)) publishers.set(publisher.handle, publisher);
@@ -80,7 +75,34 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
   const installing = new Map<string, string>();
   let homeLoads = 0;
 
-  const checked = <M extends Method>(method: M, value: unknown) => marketApi[method].result.parse(value);
+  // Sent for review from here, as the orchestrator keeps them (one per suite, the last one).
+  const longName = 'Wiśniewska-Kowalczyk quarterly investor update with board-approved figures';
+  const receipt = (slug: string, status: 'pending' | 'approved' | 'rejected', daysAgo: number, reason: string | null = null) => ({
+    id: hex(24, hashOf(slug)),
+    status,
+    slug,
+    version: '1.0.0',
+    reason,
+    published: status === 'approved' ? { slug, version: '1.0.0', sha256: hex(64, hashOf(slug)) } : null,
+    createdAt: now - daysAgo * day,
+    decidedAt: status === 'pending' ? null : now - (daysAgo - 1) * day,
+  });
+  const sent = new Map<string, MarketSubmission>(
+    worst
+      ? [
+          ['wrst0001', { suiteId: 'wrst0001', name: longName, receipt: receipt('wisniewska-kowalczyk-quarterly-investor-update-board-approved', 'rejected', 9, 'It sends the board pack to an address written into AGENTS.md, so anyone who installs it would mail their figures to you. Move the address into an input the user fills, add a send gate before the email step, and send it again. The screenshots also show a real client’s ledger: replace them with made-up figures. '.repeat(3).trim()) }],
+          ['wrst0102', { suiteId: 'wrst0102', name: 'تقارير المبيعات الأسبوعية', receipt: receipt('weekly-sales-reports', 'approved', 20) }],
+          ['wrst0103', { suiteId: 'wrst0103', name: 'A', receipt: receipt('a1', 'pending', 0) }],
+        ]
+      : mode === 'demo'
+        ? [['photos01', { suiteId: 'photos01', name: 'Product photos', receipt: receipt('product-photos', 'pending', 2) }]]
+        : [],
+  );
+  const listings = new Map<string, SubmissionListing>();
+  let author = mode === 'demo' ? 'Sam Rivera' : '';
+  const submissions = () => [...sent.values()].sort((a, b) => b.receipt.createdAt - a.receipt.createdAt);
+
+  const checked = <M extends Method>(method: M, value: unknown) => contract[method].result.parse(value);
   const card = (suite: MarketSuiteDetail): MarketSuiteCard => ({
     slug: suite.slug,
     name: suite.name,
@@ -103,9 +125,6 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
   };
   const needsServer = () => {
     if (!setup.serverUrl) throw new Error('The marketplace isn’t set up in this build.');
-  };
-  const needsToken = () => {
-    if (!setup.token) throw new Error('Publishing isn’t set up: add the admin token in Settings → Publishing.');
   };
 
   /** Installed suites whose listed version is newer, as the orchestrator works it out from the public index. */
@@ -130,22 +149,6 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
     'market.setup': async () => {
       await sleep(120);
       return checked('market.setup', setup);
-    },
-    'market.setSetup': async ({ token, createSigningKey, signingKey }: { token?: string | null; createSigningKey?: boolean; signingKey?: string }) => {
-      await sleep(createSigningKey ? 900 : 500);
-      if (signingKey !== undefined) {
-        if (worst) throw new Error("This key's id is 0c4f2a9be17d3856, which isn't an official key this build trusts. Paste the official signing key.");
-        setup = { ...setup, signingKey: { keyId: '7f7dc3a669b6e0ba', publicKey: 'xTQFbT76a5INaszu6odcQ5Lcy7Z73L6Vs9rZI9UYSvQ=' }, trusted: true };
-      }
-      if (token !== undefined) {
-        if (token !== null && worst) throw new Error('The server refused the token: 401 Unauthorized. Check that it matches ADMIN_TOKEN on the server.');
-        setup = { ...setup, token: token !== null };
-      }
-      if (createSigningKey) {
-        if (setup.signingKey) throw new Error('This computer already has a signing key.');
-        setup = { ...setup, signingKey: { keyId: '3e7a90c1d2b4f658', publicKey: base64(32, 3) }, trusted: true };
-      }
-      return checked('market.setSetup', setup);
     },
     'market.home': async () => {
       needsServer();
@@ -269,22 +272,20 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
       reviews.set(slug, [{ id: mineId(slug), stars, text, version: installed.get(slug)!.version, createdAt: Date.now() }, ...list]);
       return checked('market.rate', suite.rating);
     },
-    'market.publishPreview': async ({ suiteId }: { suiteId: string }) => {
+    'market.submitPreview': async ({ suiteId }: { suiteId: string }) => {
+      needsServer();
       await sleep(worst ? 1400 : 700);
-      const record = [...installed].find(([, value]) => value.suiteId === suiteId);
-      const published = record ? suiteOf(record[0]) : null;
-      const preview: PublishPreview = {
+      const last = sent.get(suiteId);
+      const preview: SubmitPreview = {
         suiteId,
-        name: published?.name ?? (worst ? 'Wiśniewska-Kowalczyk quarterly investor update with board-approved figures' : 'Product photos'),
-        version: worst ? null : published ? bump(published.version) : '1.0.0',
-        published: published
-          ? {
-              slug: published.slug,
-              version: published.version,
-              listing: { category: published.category, tagline: published.tagline, description: published.description, publisher: published.publisher.handle },
-            }
-          : null,
-        slugSuggestion: worst ? 'wisniewska-kowalczyk-quarterly-investor-update-board-approved' : 'product-photos-for-small-shops',
+        name: last?.name ?? (worst ? longName : 'Product photos'),
+        version: worst ? null : '1.0.1',
+        slugSuggestion: last?.receipt.slug ?? (worst ? 'wisniewska-kowalczyk-quarterly-investor-update-board-approved' : 'product-photos'),
+        description: worst
+          ? 'Builds the quarterly investor update from the ledger, the board pack and last quarter’s letter. '.repeat(12).trim()
+          : 'Plans the shots each product needs, retouches them to your shop’s style and uploads the finished set.',
+        last: last ? (listings.get(suiteId) ?? null) : null,
+        author: author,
         files: worst ? 4_812 : 38,
         bytes: worst ? 4_812_331 : 184_330,
         images: worst
@@ -292,77 +293,32 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
           : ['screenshots/home.png', 'screenshots/keywords.png', 'screenshots/post-review.png', 'docs/how-it-works.png', 'icon.png'],
         problems: worst
           ? [
-              'suite.yaml has no version: line. Add one, such as version: 1.0.0.',
-              'Something shaped like an OpenAI key is written into context/notes.md, line 14. Remove it, then publish again.',
-              'The package would be 4.6 MB, over the 4 MB limit for a suite without data.',
+              'suite.yaml has no version. Add one, like version: 1.0.0.',
+              "Secrets found, so it can't be sent for review: context/notes.md (line 14, sk-proj-). Move each into a key and use the key instead.",
+              'A .dsuite holds files up to 5 MB each, and 1 file is bigger: assets/board-pack-q3-final-approved.pdf.',
             ]
           : [],
       };
-      return checked('market.publishPreview', preview);
+      return checked('market.submitPreview', preview);
     },
-    'market.publishers': async () => {
-      needsToken();
-      await sleep(300);
-      return checked('market.publishers', [...publishers.values()]);
-    },
-    'market.createPublisher': async (input: PublisherInput) => {
-      needsToken();
-      await sleep(600);
-      if (publishers.has(input.handle)) throw new Error(`The handle ${input.handle} is taken. Pick another.`);
-      const publisher: MarketPublisher = {
-        handle: input.handle,
-        name: input.name,
-        badge: input.badge ?? null,
-        bio: input.bio ?? '',
-        url: input.url ?? null,
-        github: input.github ?? null,
-        avatar: null,
-        suites: 0,
-        joinedAt: Date.now(),
-      };
-      publishers.set(publisher.handle, publisher);
-      return checked('market.createPublisher', publisher);
-    },
-    'market.publish': async (params: PublishParams) => {
-      needsToken();
+    'market.submit': async (params: SubmitParams) => {
+      needsServer();
       await sleep(2400);
-      const publisher = publishers.get(params.publisher);
-      if (!publisher) throw new Error(`There’s no publisher called ${params.publisher}.`);
-      const existing = suites.get(params.slug);
-      const version = existing ? bump(existing.version) : '1.0.0';
-      const seed: Seed = {
-        slug: params.slug,
-        name: existing?.name ?? 'Product photos',
-        tagline: params.tagline,
-        category: params.category,
-        publisher: params.publisher,
-        installs: existing?.installs ?? 0,
-        rating: existing ? [existing.rating.average, existing.rating.count] : [0, 0],
-        age: 0,
-        shots: params.screenshots.length,
-        icon: true,
-        perms: 'shop',
-        releases: [version, ...(existing?.releases.map((r) => r.version) ?? [])].slice(0, 20),
-        featured: existing?.featured,
-        changelog: params.changelog,
-        description: params.description,
-        credits: params.credits ?? undefined,
+      const name = sent.get(params.suiteId)?.name ?? (worst ? longName : 'Product photos');
+      const submission: MarketSubmission = {
+        suiteId: params.suiteId,
+        name,
+        receipt: { id: hex(24, Date.now() % 100_000), status: 'pending', slug: params.slug, version: '1.0.1', reason: null, published: null, createdAt: Date.now(), decidedAt: null },
       };
-      const detail = detailOf(seed, publishers, Date.now());
-      detail.screenshots = detail.screenshots.map((shot, i) => ({ ...shot, caption: params.screenshots[i]?.caption ?? '' }));
-      if (params.sourceUrl !== undefined) detail.sourceUrl = params.sourceUrl;
-      suites.set(params.slug, detail);
-      publisher.suites = listed().filter((s) => s.publisher.handle === publisher.handle).length;
-      if (![...installed.values()].some((value) => value.suiteId === params.suiteId)) installed.set(params.slug, { suiteId: params.suiteId, version });
-      else for (const [slug, value] of installed) if (value.suiteId === params.suiteId) installed.set(slug, { ...value, version });
-      context.emit({ name: 'market.updates', payload: updates() });
-      return checked('market.publish', { slug: params.slug, version, sha256: hex(64, version.length + params.slug.length) });
+      sent.set(params.suiteId, submission);
+      listings.set(params.suiteId, { ...params, captions: params.screenshots.map((shot) => shot.caption), credits: params.credits ?? null, sourceUrl: params.sourceUrl ?? null });
+      author = params.author.name;
+      context.emit({ name: 'market.submissions', payload: submissions() });
+      return checked('market.submit', submission);
     },
-    'market.hideReview': async ({ reviewId }: { reviewId: string }) => {
-      needsToken();
-      await sleep(400);
-      for (const [slug, list] of reviews) reviews.set(slug, list.filter((r) => r.id !== reviewId));
-      return checked('market.hideReview', {});
+    'market.submissions': async ({ refresh }: { refresh?: boolean }) => {
+      if (refresh) await sleep(300);
+      return checked('market.submissions', submissions());
     },
   };
 

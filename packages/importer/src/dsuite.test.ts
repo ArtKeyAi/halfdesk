@@ -24,6 +24,8 @@ beforeAll(async () => {
   cpSync(BLOG, folder, { recursive: true });
   const files: Record<string, string> = {
     '.halfdesk/context/notes.md': 'The blog is for founders.',
+    'rules.md': '# Rules\n\n- Keep posts under 900 words.\n',
+    'preferences.md': '---\nvoice: Warm\n---\nShort sentences.\n',
     '.halfdesk/cache/state.json': '{}',
     'posts/how-to-x/post.md': '# How to x\n',
     'posts/how-to-x/meta.json': '{"title":"How to x"}',
@@ -42,10 +44,10 @@ beforeAll(async () => {
 });
 afterAll(cleanTemps);
 
-async function pack(includeData: boolean): Promise<Uint8Array> {
+async function pack(includeData: boolean, personal = true): Promise<Uint8Array> {
   const loaded = await loadSuite(folder);
   if (!loaded.ok) throw new Error(loaded.problems.map((problem) => problem.message).join('\n'));
-  return (await packDsuite(folder, loaded.suite, { includeData, appVersion: '0.0.0-test', exportedAt: AT })).zip;
+  return (await packDsuite(folder, loaded.suite, { includeData, personal, appVersion: '0.0.0-test', exportedAt: AT })).zip;
 }
 
 async function write(zip: Uint8Array, name: string): Promise<string> {
@@ -78,7 +80,13 @@ describe('.dsuite', () => {
     const listed = Object.keys(manifest.files);
     expect(manifest.includeData).toBe(false);
     expect(listed.filter((path) => /^(data|posts)\/|^tracking\.md$/.test(path))).toEqual([]);
-    expect(listed).toEqual(expect.arrayContaining(['suite.yaml', '.halfdesk/context/notes.md']));
+    expect(listed).toEqual(expect.arrayContaining(['suite.yaml', '.halfdesk/context/notes.md', 'rules.md', 'preferences.md']));
+  });
+
+  it("leaves out the context and the user's rules.md and preferences.md in a package for other people", async () => {
+    const listed = Object.keys(unzipSync(await pack(false, false)));
+    expect(listed).toEqual(expect.arrayContaining(['suite.yaml', 'AGENTS.md', 'agents/write.md']));
+    expect(listed.filter((path) => /^(\.halfdesk\/|rules\.md$|preferences\.md$|data\/|posts\/)/.test(path))).toEqual([]);
   });
 
   it('refuses a tampered, an extra or a missing file, and anything that is no export', async () => {

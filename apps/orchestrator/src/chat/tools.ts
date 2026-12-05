@@ -11,7 +11,6 @@ import {
   type FileDiff,
   type ImportInfo,
   type KeyInfo,
-  type MarketSetup,
   type McpServer,
   type MethodName,
   type OrchestratorApi,
@@ -184,7 +183,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
       "Saves a file to the user's computer: the app shows its Save dialog with name suggested, and writes from (a file of the suite folder, such as reports/q3.csv) or text there, wherever the user chooses. Returns the path. status cancelled: the user closed the dialog; waiting: it's still up. Sending a file anywhere else (email, upload) stays behind the suite's gates.",
   },
   // M8: the marketplace. Installing opens the import review; nothing is added until the user accepts it there.
-  { method: 'market.setup', description: 'Says whether this build has a marketplace server, and whether this machine can publish (admin token stored, signing key made and trusted).' },
+  { method: 'market.setup', description: 'Says whether this build has a marketplace server (serverUrl).' },
   { method: 'market.home', description: "The marketplace's home: featured, official, newest and popular suites, and the categories." },
   { method: 'market.search', description: 'Searches the marketplace: q (words), category, publisher, badge (official or verified), sort (popular, rating, new, name), cursor for the next page.' },
   { method: 'market.suite', description: "A marketplace suite's page: what it does, what it can do (keys, domains, gates, MCP servers), its releases, publisher and rating, and whether it is installed here." },
@@ -201,18 +200,21 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
     method: 'market.rate',
     description: "Rates an installed marketplace suite, 1 to 5 stars with an optional review text, both public. Rating again replaces it. Only on the user's own words; the user confirms it in the chat first.",
   },
-  { method: 'market.publishPreview', description: "What publishing a suite would send: its name and version, the version listed now, its files and size, images that can be screenshots, and what stops it." },
-  { method: 'market.publishers', description: "The owner's marketplace publishers (handle, name, badge), for publishing. Needs publishing set up." },
+  // Send for review (2026-12-06): anyone sends a suite; the Halfdesk team approves it on the website before it's listed.
   {
-    method: 'market.createPublisher',
-    description: 'Creates a public marketplace publisher profile (handle, name, bio, url, github, badge: official, verified or null). Needs publishing set up. The user confirms it in the chat first.',
-  },
-  {
-    method: 'market.publish',
+    method: 'market.submitPreview',
     description:
-      "Publishes a suite to the marketplace: exports it without its data or the suite's context, stops if a file holds a secret (it never removes one), signs it on this computer and uploads it under slug and publisher, with its category, tagline, description, changelog and screenshots. It is public at once. The user confirms it in the chat first.",
+      "What sending a suite for review would send: its name and version, a slug suggestion, suite.yaml's description, the listing it was last sent with, the author name used last, its files and size, images that can be screenshots, and what stops it (no version, secrets found).",
   },
-  { method: 'market.hideReview', description: 'Hides a review from a marketplace suite (the owner only). The user confirms it in the chat first.' },
+  {
+    method: 'market.submit',
+    description:
+      "Sends a suite to the Halfdesk team for review: its own export without data, its context, rules.md or preferences.md, stopped if a file holds a secret (it never removes one), with the listing (slug, category, a tagline of 140 characters at most, description, changelog, screenshots from the suite folder with captions, credits, sourceUrl), author { name, email (optional, only the Halfdesk team sees it) } and a note to the reviewer. Nothing is public until the team approves it. Ask the user for the listing in their words; the user confirms it in the chat first.",
+  },
+  {
+    method: 'market.submissions',
+    description: "The suites sent for review from this computer and each one's status: pending (in review), approved (published at its slug) or rejected (with the reason). refresh: ask the server for the ones still in review.",
+  },
   // M8: Halfdesk's own updates, done by main.
   { method: 'updates.status', description: "Halfdesk's own update status: current version, a newer version when one is found, download progress, and the settings (autoCheck, channel)." },
   { method: 'updates.check', description: 'Checks for a newer Halfdesk now. Nothing downloads until updates_download.' },
@@ -567,18 +569,19 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       ].filter((change): change is string => change !== null);
       return changes.length ? { title: `Change the settings of "${current.name}"`, detail: changes.join('\n') } : null;
     }
-    case 'market.publish': {
+    case 'market.submit': {
       const name = await suiteName(call, String(values['suiteId']));
-      const preview = (await call('market.publishPreview', { suiteId: values['suiteId'] }).catch(() => null)) as { version: string | null } | null;
+      const preview = (await call('market.submitPreview', { suiteId: values['suiteId'] }).catch(() => null)) as { version: string | null } | null;
       const shots = Array.isArray(values['screenshots']) ? values['screenshots'].length : 0;
+      const author = (values['author'] ?? {}) as { name?: unknown; email?: unknown };
       return {
-        title: `Publish ${name} to the marketplace`,
+        title: `Send ${name} for review`,
         detail: [
-          `As ${String(values['slug'])}${preview?.version ? ` ${preview.version}` : ''}, by ${String(values['publisher'])}.`,
+          `As ${String(values['slug'])}${preview?.version ? ` ${preview.version}` : ''}, from ${String(author.name)}${author.email ? ` (${String(author.email)}, only the Halfdesk team sees it)` : ''}.`,
           `Tagline: ${String(values['tagline'])}`,
           `${shots} ${shots === 1 ? 'screenshot' : 'screenshots'}.`,
-          'Leaves out your data and suite context; stops if it finds secrets; signs on this computer.',
-          'Public at once: anyone can see and install it once it is uploaded.',
+          'Leaves out your data, suite context, preferences and learned rules; stops if it finds secrets.',
+          'The Halfdesk team checks every suite before it’s listed.',
         ].join('\n'),
       };
     }
@@ -590,11 +593,6 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
         detail: text ? `Public on the marketplace with your review:\n${text}` : 'Public on the marketplace, with no review text.',
       };
     }
-    case 'market.createPublisher':
-      return {
-        title: `Create the marketplace publisher ${String(values['handle'])}`,
-        detail: `Name: ${String(values['name'])}\nBadge: ${values['badge'] ? String(values['badge']) : 'none'}\nPublic on the marketplace at once.`,
-      };
     case 'updates.download': {
       const status = (await call('updates.status', {}).catch(() => null)) as Partial<UpdateStatus> | null;
       const version = status?.version ? ` ${status.version}` : '';
@@ -623,8 +621,6 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       ].filter((line): line is string => line !== null);
       return changes.length ? { title: "Change Halfdesk's settings", detail: changes.join('\n') } : null;
     }
-    case 'market.hideReview':
-      return { title: 'Hide a marketplace review', detail: `Review ${String(values['reviewId'])} stops showing in the app and on the site.` };
     case 'updates.install': {
       const status = (await call('updates.status', {}).catch(() => null)) as { version: string | null } | null;
       const busy = (await call('updates.restartCheck', {}).catch(() => null)) as { runs: number; imports: number } | null;
@@ -647,9 +643,10 @@ export function dashboardRefusal(method: Method, params: unknown): string | null
   // M6e: a dashboard's message never puts files on the user's desktop or opens windows.
   if (method === 'suites.createShortcut' || method === 'suites.openWindow') return "Only you add a suite to your desktop or open its window: a dashboard's message can't.";
   if (method === 'suites.review') return "Only you keep or discard a reviewed change: a dashboard's message can't. Use the review card in the chat.";
-  // M8: a dashboard's message never installs, publishes, rates or updates anything.
-  if (method.startsWith('market.') && !['market.setup', 'market.home', 'market.search', 'market.suite', 'market.reviews', 'market.publisher', 'market.updates'].includes(method)) {
-    return "Only you install, update, rate or publish marketplace suites: a dashboard's message can't.";
+  // M8: a dashboard's message never installs, rates, updates or sends anything for review.
+  const reads = ['market.setup', 'market.home', 'market.search', 'market.suite', 'market.reviews', 'market.publisher', 'market.updates', 'market.submitPreview', 'market.submissions'];
+  if (method.startsWith('market.') && !reads.includes(method)) {
+    return "Only you install, update, rate or send marketplace suites for review: a dashboard's message can't.";
   }
   // M8b: developer mode applies a folder's saves, so only the user turns it on.
   if (method === 'dev.start') return "Only you turn on developer mode: a dashboard's message can't.";
@@ -824,11 +821,8 @@ export interface ChatToolHooks {
   suiteId?: string | null;
   /** Adds a pending confirm card for the action. The action runs when the user confirms. */
   confirm(method: Method, params: unknown, ask: ConfirmAsk): Promise<void>;
-  /**
-   * Adds a secure key card; for a suite's declared key, the card says what it's for and links it to the suite.
-   * `signingKey`: the card takes publishing's signing key (`market.setSetup`).
-   */
-  keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }, kind?: 'signingKey'): Promise<void>;
+  /** Adds a secure key card; for a suite's declared key, the card says what it's for and links it to the suite. */
+  keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }): Promise<void>;
   /** A run the chat started, for its one line in the chat. */
   runStarted(runId: string): void;
   /** A change the chat asked for waits for the user's Keep or Discard: its review card, in the review's suite. */
@@ -926,19 +920,5 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
       return KEY_REPLY;
     },
   };
-  const useSigningKey: BridgeTool = {
-    name: 'market_useSigningKey',
-    description:
-      "Publishing: adds the official signing key the user already has (made on another computer) to this one, so suites they publish here are signed with it. A secure card in the chat takes the private key and stores it in the system keychain; it takes only an official key this build trusts, and shows the key id. Never ask the user to paste a key into the chat. Settings → Publishing has the same (Use an existing key).",
-    inputSchema: inputSchema(z.object({})),
-    async run() {
-      if (fromDashboard()) throw new Error("Only you set up publishing: a dashboard's message can't.");
-      const setup = (await hooks.call('market.setup', {})) as MarketSetup;
-      if (!setup.serverUrl) throw new Error("The marketplace isn't set up in this build, so there's nothing to publish to.");
-      if (setup.signingKey && setup.trusted) return `This computer already signs with the official key ${setup.signingKey.keyId}.`;
-      await hooks.keyInput('Signing key', null, undefined, 'signingKey');
-      return 'Asked the user to paste the signing key into a secure card in the chat. The key never reaches you or the chat. You will get a note when it is saved or cancelled.';
-    },
-  };
-  return [...generated, keysSet, useSigningKey, rulesAdd, ...suggestionTools(hooks), ...modelTools(hooks), ...requirementTools(hooks), ...contextTools(hooks), ...findTools(hooks), ...providerTools(hooks)];
+  return [...generated, keysSet, rulesAdd, ...suggestionTools(hooks), ...modelTools(hooks), ...requirementTools(hooks), ...contextTools(hooks), ...findTools(hooks), ...providerTools(hooks)];
 }

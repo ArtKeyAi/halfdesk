@@ -7,9 +7,9 @@ import type { z } from 'zod';
 import { appVersion } from '../app-version';
 
 /**
- * The marketplace server's HTTP API (`MARKET_HTTP`). Requests carry only `User-Agent: Halfdesk/<version> (<os>)`: no
- * ids and no cookies (the admin calls add the owner's token). Every answer is checked with the contract's schema
- * before anything reads it.
+ * The marketplace server's public HTTP API (`MARKET_HTTP`, `SUBMISSION_HTTP`). Requests carry only
+ * `User-Agent: Halfdesk/<version> (<os>)`: no ids, no cookies and no tokens. Every answer is checked with the
+ * contract's schema before anything reads it.
  */
 
 export const NOT_SET_UP = "The marketplace isn't set up in this build.";
@@ -42,8 +42,6 @@ export class MarketHttpError extends Error {
 export class TooBigError extends Error {}
 
 interface Options {
-  /** The owner's admin token, for `/admin/*`. */
-  token?: string;
   timeoutMs?: number;
 }
 
@@ -76,7 +74,6 @@ export function createMarketClient(url: string): MarketClient {
 
   async function request({ method, path }: Endpoint, body: object | FormData | undefined, options: Options): Promise<Response> {
     const headers: Record<string, string> = { 'user-agent': userAgent, accept: 'application/json' };
-    if (options.token) headers['authorization'] = `Bearer ${options.token}`;
     if (body !== undefined && !(body instanceof FormData)) headers['content-type'] = 'application/json';
     let response: Response;
     try {
@@ -84,8 +81,8 @@ export function createMarketClient(url: string): MarketClient {
         method,
         headers,
         body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
-        // The token never follows a redirect; public files may come from the storage a redirect names.
-        redirect: options.token ? 'error' : 'follow',
+        // Public files may come from the storage a redirect names.
+        redirect: 'follow',
         signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
       });
     } catch (error) {

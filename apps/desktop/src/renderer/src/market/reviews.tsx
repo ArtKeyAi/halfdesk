@@ -1,13 +1,7 @@
 import type { MarketRating, MarketReview, MarketSlug } from '@halfdesk/types';
-import { EyeOff, Star } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
   Button,
   cn,
   formatAgo,
@@ -16,7 +10,6 @@ import {
   Notice,
   Skeleton,
   Textarea,
-  useInstant,
 } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { averageLabel, Stars } from './parts';
@@ -25,15 +18,14 @@ const starWords = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 
 /**
  * Ratings and reviews: the average, then this machine's own rating when the suite is installed here (stars and an
- * optional review; rating again replaces it), then the reviews, ten at a time. The owner (publishing set up) can hide a
- * review, after a confirm.
+ * optional review; rating again replaces it), then the reviews, ten at a time. The owner hides a review on the
+ * website's admin page, never from the app.
  */
 export function Reviews({
   slug,
   rating,
   installed,
   mine,
-  owner,
   onRated,
 }: {
   slug: MarketSlug;
@@ -41,7 +33,6 @@ export function Reviews({
   /** Only an installed suite can be rated. */
   installed: boolean;
   mine: { stars: number; text: string } | null;
-  owner: boolean;
   onRated: (rating: MarketRating, mine: { stars: number; text: string }) => void;
 }) {
   const [reviews, setReviews] = useState<MarketReview[] | null>(null);
@@ -49,7 +40,6 @@ export function Reviews({
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [hiding, setHiding] = useState<{ review: MarketReview; instant: boolean } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -137,7 +127,7 @@ export function Reviews({
       ) : (
         <ul aria-label="Reviews" className="mt-5 border-t border-border">
           {reviews.map((review) => (
-            <li key={review.id} className="group flex items-start gap-4 border-b border-border py-3.5">
+            <li key={review.id} className="flex items-start gap-4 border-b border-border py-3.5">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-fg-tertiary tabular-nums">
                   <span className="sr-only">{review.stars} out of 5 stars</span>
@@ -152,17 +142,6 @@ export function Reviews({
                   <p className="mt-1.5 text-body text-fg-tertiary">A rating without a review.</p>
                 )}
               </div>
-              {owner && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="-mr-2 shrink-0 opacity-0 transition-opacity duration-120 ease-out group-hover:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none"
-                  onClick={(event) => setHiding({ review, instant: event.detail === 0 })}
-                >
-                  <EyeOff strokeWidth={1.75} aria-hidden />
-                  Hide
-                </Button>
-              )}
             </li>
           ))}
         </ul>
@@ -174,15 +153,6 @@ export function Reviews({
           </LoadingButton>
         </div>
       )}
-
-      <HideReview
-        target={hiding}
-        onClose={() => setHiding(null)}
-        onHidden={(id) => {
-          setReviews((current) => current?.filter((r) => r.id !== id) ?? null);
-          setHiding(null);
-        }}
-      />
     </section>
   );
 }
@@ -318,70 +288,5 @@ function RateForm({ slug, mine, onRated }: { slug: MarketSlug; mine: { stars: nu
         </Notice>
       )}
     </div>
-  );
-}
-
-function HideReview({ target, onClose, onHidden }: { target: { review: MarketReview; instant: boolean } | null; onClose: () => void; onHidden: (id: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const instant = useInstant();
-  const hide = async () => {
-    if (!target) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await call('market.hideReview', { reviewId: target.review.id });
-      onHidden(target.review.id);
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <AlertDialog
-      open={target !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          setError(null);
-          onClose();
-        }
-      }}
-    >
-      <AlertDialogContent instant={target?.instant || instant.instant} {...instant.content}>
-        <AlertDialogTitle>Hide this review?</AlertDialogTitle>
-        <AlertDialogDescription>
-          It leaves the suite’s page in the app and on the website, for everyone.
-        </AlertDialogDescription>
-        {target?.review.text && (
-          <p dir="auto" className="mt-3 line-clamp-3 rounded-sm bg-bg-subtle px-3 py-2 text-body text-fg-secondary [overflow-wrap:anywhere]">
-            {target.review.text}
-          </p>
-        )}
-        {error && (
-          <Notice tone="failed" className="mt-3">
-            Couldn’t hide it: {error}
-          </Notice>
-        )}
-        <div className="mt-6 flex justify-end gap-2">
-          <AlertDialogCancel asChild>
-            <Button variant="ghost">Keep it</Button>
-          </AlertDialogCancel>
-          <AlertDialogAction asChild>
-            <LoadingButton
-              loading={busy}
-              className="text-status-failed"
-              onClick={(event) => {
-                event.preventDefault();
-                void hide();
-              }}
-            >
-              <EyeOff strokeWidth={1.75} aria-hidden />
-              Hide review
-            </LoadingButton>
-          </AlertDialogAction>
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

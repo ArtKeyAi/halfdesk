@@ -273,8 +273,8 @@ export function createChatService(
         await saveMeta(chat);
         add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', at: now() });
       },
-      async keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }, kind?: 'signingKey') {
-        add(chat, { type: 'keyInput', requestId: randomUUID(), name, label, ...(suite ? { suite } : {}), state: 'pending', at: now(), ...(kind ? { kind } : {}) });
+      async keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }) {
+        add(chat, { type: 'keyInput', requestId: randomUUID(), name, label, ...(suite ? { suite } : {}), state: 'pending', at: now() });
       },
       runStarted: (runId: string) => runCard(chat, runId),
       reviewed: (reviewId: string, suiteId: string) => reviewCard(chat, reviewId, suiteId),
@@ -510,7 +510,7 @@ export function createChatService(
   async function answerKey(chat: Chat, requestId: string, saved: boolean): Promise<void> {
     const item = pendingCard(chat, 'keyInput', requestId);
     add(chat, { ...item, state: saved ? 'saved' : 'cancelled', at: now() });
-    const what = item.kind === 'signingKey' ? 'the signing key for publishing (market_setup shows its id)' : `the key ${item.name}`;
+    const what = `the key ${item.name}`;
     const linked = item.suite ? ` and linked it to ${item.suite.name}` : '';
     chat.meta.notes.push(saved ? `The user stored ${what}${linked}.` : `The user cancelled storing ${what}.`);
     await saveMeta(chat);

@@ -66,6 +66,7 @@ import { desktopApi, SuiteDesktopRequest } from './desktop';
 import { FilesAsk, transferApi } from './transfer';
 import { providersApi, ProvidersChanged } from './providers';
 import { marketApi, marketEvents } from './market';
+import { marketSubmitApi, marketSubmitEvents } from './market-submit';
 import { updatesApi, UpdateRequest } from './updates';
 import { appSettingsApi, AppSettingsRequest } from './app-settings';
 import { devApi, devEvents } from './devmode';
@@ -497,6 +498,7 @@ export const orchestratorApi = {
   ...providersApi,
   // M8: the marketplace, and the chat's way to the app's own updates (done by main).
   ...marketApi,
+  ...marketSubmitApi,
   ...updatesApi,
   // The app's own settings (start at login, the theme), done by main.
   ...appSettingsApi,
@@ -569,6 +571,7 @@ export const orchestratorEvents = {
   /** Asks main for the Open or Save dialog on the chat's behalf; main answers with `system.filesDone`. */
   'files.ask': FilesAsk,
   ...marketEvents,
+  ...marketSubmitEvents,
   /** M8: asks main for one app-update action (from the chat); main answers with `system.updateDone`. */
   'app.updateRequest': UpdateRequest,
   /** Asks main for the app's own settings, or to change them (from the chat); main answers with `system.settingsDone`. */

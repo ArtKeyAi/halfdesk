@@ -1,75 +1,58 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { dsuiteFiles, DsuiteError, listFiles, safeBytes, signPackage, skipReason, verifyPackage, type TrustedKeys } from '@halfdesk/importer';
+import { dsuiteFiles, DsuiteError, listFiles, safeBytes, skipReason } from '@halfdesk/importer';
 import { loadSuite, type Suite } from '@halfdesk/suite';
 import {
-  MARKET_HTTP,
   MarketSlug,
-  MarketSuiteDetail,
   MarketVersion,
-  PublishListing,
-  PublishResult,
-  type PublishParams,
-  type PublishPreview,
+  SUBMISSION_HTTP,
+  SubmissionInput,
+  SubmissionListing,
+  SubmissionReceipt,
+  type MarketSubmission,
+  type SubmitParams,
+  type SubmitPreview,
 } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import { removeTree } from '../remove-tree';
 import { exportSuite } from '../suites/export';
-import { endpoint, MarketHttpError, type MarketClient } from './client';
+import { endpoint, type MarketClient } from './client';
 import { imageType } from './media';
-import { compareVersions, latestRelease } from './packages';
-import { adminToken, readSetup, signingKey } from './setup';
 import type { MarketStore } from './store';
 
 /**
- * Publish (only the owner): always exports without data and without the suite's context (the export's own code),
- * refuses when a text file holds a secret (listing where; files are never changed), signs `{slug, version, sha256}` on
- * this machine and uploads the package, the listing and the screenshots to the admin API.
+ * Send for review (2026-12-06): the suite's own Export without data, its context, `rules.md` or `preferences.md`,
+ * refused when a text file holds a secret (listing where; files are never changed), sent with the listing and the
+ * screenshots to `POST /v1/submissions`. The Halfdesk team approves it on the website, where the server signs it. Each
+ * suite's receipt is kept, and read again while it's in review.
  */
 
 const SCREENSHOT_BYTES = 2 * 1024 * 1024;
 const IMAGE_NAME = /\.(png|jpe?g|webp)$/i;
 
-export interface PublishDeps {
+export interface SubmitDeps {
   context: ServiceContext;
   client: MarketClient;
   store: MarketStore;
-  trusted: TrustedKeys;
   /** A folder for the package while it's made and sent. */
   workDir: string;
 }
 
-/** What publishing would send, and what stops it, in words. */
-export async function publishPreview(deps: PublishDeps, suiteId: string): Promise<PublishPreview> {
-  const { context, client, store, trusted } = deps;
+/** What sending would send, and what stops it, in words. */
+export async function submitPreview({ context, store }: SubmitDeps, suiteId: string): Promise<SubmitPreview> {
   const { folder, name } = await context.call('suites.get', { suiteId });
   const problems: string[] = [];
-  const setup = await readSetup(context.keychain, client.url, trusted);
-  if (!setup.token) problems.push("Publishing isn't set up: add the admin token in Settings → Publishing.");
-  if (!setup.signingKey) problems.push("Publishing isn't set up: make a signing key in Settings → Publishing.");
-  else if (!setup.trusted) problems.push("This computer's signing key isn't one this app trusts, so installs of what it signs would be refused.");
-
   const loaded = await loadSuite(folder);
   const version = loaded.ok ? (loaded.suite.version ?? null) : null;
-  const stored = store.published()[suiteId] ?? null;
-  const slug = stored?.slug ?? slugFrom(name);
-  let published: PublishPreview['published'] = null;
-  try {
-    const page = await client.json(endpoint(MARKET_HTTP.suite, { slug }), MarketSuiteDetail);
-    published = { slug, version: latestRelease(page.releases).version, listing: stored?.listing ?? {} };
-  } catch (error) {
-    if (!(error instanceof MarketHttpError && error.status === 404)) problems.push((error as Error).message);
-  }
-
+  const last = store.submissions()[suiteId] ?? null;
   let files = 0;
   let bytes = 0;
   if (!loaded.ok) {
     problems.push(`The suite doesn't load: ${loaded.problems.map((problem) => `${problem.file}: ${problem.message}`).join(' ')}`);
   } else {
-    if (version === null) problems.push('suite.yaml has no version. Add one, like version: 1.0.0.');
-    else if (!MarketVersion.safeParse(version).success) problems.push(`suite.yaml's version ${version} isn't like 1.2.0.`);
-    else if (published && compareVersions(version, published.version) <= 0) problems.push(`Version ${version} isn't higher than the listed ${published.version}. Raise version: in suite.yaml.`);
+    const problem = versionProblem(loaded.suite.version);
+    if (problem) problems.push(problem);
     try {
       const found = await packageFiles(folder, loaded.suite);
       files = found.paths.length;
@@ -84,8 +67,10 @@ export async function publishPreview(deps: PublishDeps, suiteId: string): Promis
     suiteId,
     name,
     version,
-    published,
-    slugSuggestion: slug,
+    slugSuggestion: last?.listing.slug ?? slugFrom(name),
+    description: (loaded.ok ? loaded.suite.description : null)?.trim().slice(0, 20000) ?? '',
+    last: last?.listing ?? null,
+    author: store.author(),
     files,
     bytes,
     images: (await screenshotCandidates(folder)).slice(0, 200),
@@ -93,25 +78,18 @@ export async function publishPreview(deps: PublishDeps, suiteId: string): Promis
   };
 }
 
-export async function publishSuite(deps: PublishDeps, params: PublishParams): Promise<PublishResult> {
-  const { context, client, store, trusted } = deps;
-  const token = await adminToken(context.keychain);
-  const key = await signingKey(context.keychain);
-  if (!key) throw new Error("Publishing isn't set up: make a signing key in Settings → Publishing.");
-  if (trusted[key.keyId] !== key.publicKey) throw new Error("This computer's signing key isn't one this app trusts, so installs of what it signs would be refused.");
-
-  const { folder } = await context.call('suites.get', { suiteId: params.suiteId });
+export async function submitSuite({ context, client, store, workDir }: SubmitDeps, params: SubmitParams): Promise<MarketSubmission> {
+  const { folder, name } = await context.call('suites.get', { suiteId: params.suiteId });
   const loaded = await loadSuite(folder);
   if (!loaded.ok) throw new Error(`The suite doesn't load: ${loaded.problems.map((problem) => `${problem.file}: ${problem.message}`).join(' ')}`);
-  const version = MarketVersion.safeParse(loaded.suite.version);
-  if (!version.success) throw new Error(loaded.suite.version ? `suite.yaml's version ${loaded.suite.version} isn't like 1.2.0.` : 'suite.yaml has no version. Add one, like version: 1.0.0.');
+  const problem = versionProblem(loaded.suite.version);
+  if (problem) throw new Error(problem);
   const { secrets } = await packageFiles(folder, loaded.suite);
   if (secrets.length > 0) throw new Error(secretsProblem(secrets));
   const screenshots = params.screenshots.map((shot) => ({ ...readScreenshot(folder, shot.path), caption: shot.caption }));
 
-  const listing = PublishListing.parse({
+  const listing = SubmissionListing.parse({
     slug: params.slug,
-    publisher: params.publisher,
     category: params.category,
     tagline: params.tagline,
     description: params.description,
@@ -120,34 +98,58 @@ export async function publishSuite(deps: PublishDeps, params: PublishParams): Pr
     credits: params.credits,
     sourceUrl: params.sourceUrl,
   });
+  const input = SubmissionInput.parse({ listing, author: { ...params.author, url: null }, note: params.note });
 
-  const work = join(deps.workDir, randomBytes(6).toString('hex'));
+  const work = join(workDir, randomBytes(6).toString('hex'));
   mkdirSync(work, { recursive: true });
   try {
-    // The user's own Export, always without data and without the suite's context: the files the preview counted.
+    // The user's own Export, without data and without what's theirs alone: the files the preview counted.
     const exported = await exportSuite(context, params.suiteId, false, work, false);
-    const data = readFileSync(exported.path);
-    const claim = { slug: listing.slug, version: version.data, sha256: createHash('sha256').update(data).digest('hex') };
-    const signature = signPackage(claim, key.privateKey);
-    if (!verifyPackage(claim, signature, { [key.keyId]: key.publicKey })) throw new Error("The package's signature didn't check on this computer, so nothing was published.");
-
     const form = new FormData();
-    form.set('package', new Blob([data], { type: 'application/octet-stream' }), `${listing.slug}-${version.data}.dsuite`);
-    form.set('listing', JSON.stringify(listing));
-    form.set('signature', JSON.stringify(signature));
+    form.set('package', new Blob([readFileSync(exported.path)], { type: 'application/octet-stream' }), `${listing.slug}-${loaded.suite.version}.dsuite`);
+    form.set('submission', JSON.stringify(input));
     for (const [index, shot] of screenshots.entries()) form.set(`screenshot${index}`, new Blob([shot.data], { type: shot.type }), shot.name);
-    const result = await client.json(endpoint(MARKET_HTTP.publish), PublishResult, form, { token, timeoutMs: 10 * 60_000 });
-    if (result.slug !== claim.slug || result.version !== claim.version || result.sha256 !== claim.sha256) {
-      throw new Error("The marketplace stored something other than what was sent. Check the listing on the site.");
+    const receipt = await client.json(endpoint(SUBMISSION_HTTP.submit), SubmissionReceipt, form, { timeoutMs: 10 * 60_000 });
+    if (receipt.slug !== listing.slug || receipt.version !== loaded.suite.version) {
+      throw new Error('The marketplace answered about another suite or version. Check with the Halfdesk team before sending it again.');
     }
-    store.savePublished(params.suiteId, { slug: listing.slug, listing });
-    return result;
+    store.saveSubmission(params.suiteId, { name, receipt, listing });
+    store.saveAuthor(input.author.name);
+    return { suiteId: params.suiteId, name, receipt };
   } finally {
     removeTree(work);
   }
 }
 
-/** The files a package holds (as Publish's export picks them), their size as packed, and every literal secret in them. */
+/**
+ * Reads again each receipt still in review (or only `suiteId`'s). One that can't be read (offline, gone) keeps its last
+ * status. True when any changed.
+ */
+export async function refreshReceipts({ client, store }: Pick<SubmitDeps, 'client' | 'store'>, suiteId?: string): Promise<boolean> {
+  let changed = false;
+  for (const [id, kept] of Object.entries(store.submissions())) {
+    if ((suiteId && id !== suiteId) || kept.receipt.status !== 'pending') continue;
+    const receipt = await client.json(endpoint(SUBMISSION_HTTP.receipt, { id: kept.receipt.id }), SubmissionReceipt).catch(() => null);
+    if (!receipt || receipt.id !== kept.receipt.id || JSON.stringify(receipt) === JSON.stringify(kept.receipt)) continue;
+    store.saveSubmission(id, { ...kept, receipt });
+    changed = true;
+  }
+  return changed;
+}
+
+/** This machine's sent suites, newest first. */
+export function listSubmissions(store: MarketStore): MarketSubmission[] {
+  return Object.entries(store.submissions())
+    .map(([suiteId, kept]) => ({ suiteId, name: kept.name, receipt: kept.receipt }))
+    .sort((a, b) => b.receipt.createdAt - a.receipt.createdAt);
+}
+
+function versionProblem(version: string | undefined | null): string | null {
+  if (!version) return 'suite.yaml has no version. Add one, like version: 1.0.0.';
+  return MarketVersion.safeParse(version).success ? null : `suite.yaml's version ${version} isn't like 1.2.0.`;
+}
+
+/** The files a package holds (as the export picks them), their size as packed, and every literal secret in them. */
 async function packageFiles(folder: string, suite: Suite): Promise<{ paths: string[]; bytes: number; secrets: string[] }> {
   const paths = await dsuiteFiles(folder, suite, false, false);
   let bytes = 0;
@@ -161,7 +163,7 @@ async function packageFiles(folder: string, suite: Suite): Promise<{ paths: stri
 }
 
 const secretsProblem = (secrets: string[]) =>
-  `Secrets found, so it can't be published: ${secrets.slice(0, 10).join('; ')}${secrets.length > 10 ? `; and ${secrets.length - 10} more` : ''}. Move each into a key and use the key instead.`;
+  `Secrets found, so it can't be sent for review: ${secrets.slice(0, 10).join('; ')}${secrets.length > 10 ? `; and ${secrets.length - 10} more` : ''}. Move each into a key and use the key instead.`;
 
 /** Images in the folder that can be screenshots: PNG, JPEG or WebP by their bytes, 2 MB at most. */
 async function screenshotCandidates(folder: string): Promise<string[]> {

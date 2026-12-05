@@ -57,7 +57,7 @@ export async function publish({ positionals, flags, cwd }: CommandInput, run: Ru
   const repo = version.success ? await repoFacts(run, { suite: suite.folder, version: version.data, screenshots, cwd }) : null;
   if (repo) problems.push(...repo.problems);
   try {
-    await packDsuite(suite.folder, suite, { includeData: false, context: false, appVersion: `${CLI_NAME} ${VERSION}`, exportedAt: Date.now() });
+    await packDsuite(suite.folder, suite, { includeData: false, personal: false, appVersion: `${CLI_NAME} ${VERSION}`, exportedAt: Date.now() });
   } catch (error) {
     if (!(error instanceof DsuiteError)) throw error;
     problems.push(problem('error', 'package', '.', null, error.message, 'Fix what the message names, then run publish again.'));

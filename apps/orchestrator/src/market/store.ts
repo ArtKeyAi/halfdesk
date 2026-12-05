@@ -1,21 +1,25 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MarketSlug, PublishListing } from '@halfdesk/types';
+import { MarketSlug, SubmissionListing, SubmissionReceipt } from '@halfdesk/types';
 import { z } from 'zod';
 import { writeJsonAtomic } from '../runs/files';
 
 /**
  * What the marketplace keeps on this machine, in `<data>/market/`: the random rating key (made at the first rating and
- * never sent: each rating sends a key derived from it for that suite), this machine's own ratings, and each published
- * suite's slug and last listing.
+ * never sent: each rating sends a key derived from it for that suite), this machine's own ratings, and the suites sent
+ * for review: each one's receipt and listing, and the author name last sent (never the email).
  */
 
 const RatingKey = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const MyRatings = z.record(MarketSlug, z.object({ stars: z.number().int().min(1).max(5), text: z.string() }));
 export type MyRatings = z.infer<typeof MyRatings>;
-const Published = z.record(z.string(), z.object({ slug: MarketSlug, listing: PublishListing.partial() }));
-export type Published = z.infer<typeof Published>;
+const Sent = z.object({
+  author: z.string().max(80).default(''),
+  suites: z.record(z.string(), z.object({ name: z.string(), receipt: SubmissionReceipt, listing: SubmissionListing })).default({}),
+});
+type Sent = z.infer<typeof Sent>;
+const NOTHING_SENT: Sent = { author: '', suites: {} };
 
 function read<T>(file: string, schema: z.ZodType<T>, empty: T): T {
   try {
@@ -27,7 +31,7 @@ function read<T>(file: string, schema: z.ZodType<T>, empty: T): T {
 
 export function openMarketStore(dir: string) {
   const ratingsFile = join(dir, 'ratings.json');
-  const publishedFile = join(dir, 'published.json');
+  const sentFile = join(dir, 'submissions.json');
   /** 32 random bytes, base64url: made the first time it's asked for, then the same. */
   function machineKey(): string {
     const file = join(dir, 'rating-key');
@@ -50,9 +54,14 @@ export function openMarketStore(dir: string) {
     saveRating(slug: string, rating: MyRatings[string]): void {
       writeJsonAtomic(ratingsFile, { ...read(ratingsFile, MyRatings, {}), [slug]: rating });
     },
-    published: () => read(publishedFile, Published, {}),
-    savePublished(suiteId: string, value: Published[string]): void {
-      writeJsonAtomic(publishedFile, { ...read(publishedFile, Published, {}), [suiteId]: value });
+    submissions: () => read(sentFile, Sent, NOTHING_SENT).suites,
+    saveSubmission(suiteId: string, value: Sent['suites'][string]): void {
+      const sent = read(sentFile, Sent, NOTHING_SENT);
+      writeJsonAtomic(sentFile, { ...sent, suites: { ...sent.suites, [suiteId]: value } });
+    },
+    author: () => read(sentFile, Sent, NOTHING_SENT).author,
+    saveAuthor(author: string): void {
+      writeJsonAtomic(sentFile, { ...read(sentFile, Sent, NOTHING_SENT), author });
     },
   };
 }

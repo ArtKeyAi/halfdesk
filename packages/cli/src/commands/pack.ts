@@ -38,7 +38,7 @@ export const packCommand: Command = {
 
     let packed: { zip: Uint8Array; files: number };
     try {
-      packed = await packDsuite(suite.folder, suite, { includeData: false, context: false, appVersion: `${CLI_NAME} ${VERSION}`, exportedAt: Date.now() });
+      packed = await packDsuite(suite.folder, suite, { includeData: false, personal: false, appVersion: `${CLI_NAME} ${VERSION}`, exportedAt: Date.now() });
     } catch (error) {
       if (error instanceof DsuiteError) return stopped(error.message);
       throw error;

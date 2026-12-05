@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { dataPaths, type Suite } from '@halfdesk/suite';
+import { dataPaths, LEARNED_RULES_FILE, PREFERENCES_FILE, type Suite } from '@halfdesk/suite';
 import { SuiteExportManifest } from '@halfdesk/types';
 import { unzipSync, zipSync } from 'fflate';
 import { COPY_LIMITS, safeBytes, skipReason } from './copy';
@@ -18,6 +18,8 @@ import { NATIVE_CONFIG } from './read/suite';
 export const DSUITE_MANIFEST = 'halfdesk-suite.json';
 export const DSUITE_FORMAT = 1;
 const MANIFEST_BYTES = 4 * 1024 * 1024;
+/** The user's own taste and learned rules (M5, M6): the app writes them from the user's words, at the suite's top. */
+const PERSONAL_FILES = new Set([LEARNED_RULES_FILE, PREFERENCES_FILE]);
 
 /** Export can't be made, or a `.dsuite` is refused. The message says why, in words. */
 export class DsuiteError extends Error {
@@ -33,11 +35,13 @@ function damagedError(cause: unknown): DsuiteError {
 
 /**
  * The files a `.dsuite` holds, relative to the folder: everything but what the safe copy skips (`.git`, keys, `.env`,
- * credentials, `.halfdesk` except its context, and the context too unless `context`), the agents' native copies
- * (import regenerates them) and the data (`dataPaths`) unless `includeData`. A file over 5 MB refuses the export, naming it.
+ * credentials, `.halfdesk` except its context), the agents' native copies (import regenerates them) and the data
+ * (`dataPaths`) unless `includeData`. `personal: false` makes a package for other people (Send for review, `halfdesk
+ * pack` and `publish`): it also leaves out the suite's context and the user's `rules.md` and `preferences.md`. A file
+ * over 5 MB refuses the export, naming it.
  */
-export async function dsuiteFiles(folder: string, suite: Pick<Suite, 'bundles' | 'outputs' | 'collections'>, includeData: boolean, context = true): Promise<string[]> {
-  const { files, big } = await dsuiteCandidates(folder, suite, includeData, context);
+export async function dsuiteFiles(folder: string, suite: Pick<Suite, 'bundles' | 'outputs' | 'collections'>, includeData: boolean, personal = true): Promise<string[]> {
+  const { files, big } = await dsuiteCandidates(folder, suite, includeData, personal);
   // Import would leave such a file out, so export refuses rather than drop it unseen.
   if (big.length > 0) throw new DsuiteError(`A .dsuite holds files up to 5 MB each, and ${count(big.length, 'file')} ${big.length === 1 ? 'is' : 'are'} bigger: ${shown(big.map((file) => file.path))}.`);
   return files;
@@ -48,13 +52,14 @@ export async function dsuiteCandidates(
   folder: string,
   suite: Pick<Suite, 'bundles' | 'outputs' | 'collections'>,
   includeData: boolean,
-  context = true,
+  personal = true,
 ): Promise<{ files: string[]; big: Array<{ path: string; bytes: number }> }> {
   const data = dataPaths(suite).map(globRegExp);
   const files: string[] = [];
   const big: Array<{ path: string; bytes: number }> = [];
   for (const path of await listFiles(folder)) {
-    if (path === DSUITE_MANIFEST || skipReason(path, false, context) || NATIVE_CONFIG.test(path)) continue;
+    if (path === DSUITE_MANIFEST || skipReason(path, false, personal) || NATIVE_CONFIG.test(path)) continue;
+    if (!personal && PERSONAL_FILES.has(path.toLowerCase())) continue;
     if (!includeData && data.some((glob) => glob.test(path))) continue;
     const bytes = (await stat(join(folder, ...path.split('/')))).size;
     if (bytes > COPY_LIMITS.maxFileBytes) big.push({ path, bytes });
@@ -67,10 +72,10 @@ export async function dsuiteCandidates(
 export async function packDsuite(
   folder: string,
   suite: Pick<Suite, 'name' | 'bundles' | 'outputs' | 'collections'>,
-  /** `context: false` leaves out `.halfdesk/context/**` too (Publish). */
-  options: { includeData: boolean; context?: boolean; appVersion: string; exportedAt: number },
+  /** `personal: false` leaves out the context, `rules.md` and `preferences.md` too (a package for other people). */
+  options: { includeData: boolean; personal?: boolean; appVersion: string; exportedAt: number },
 ): Promise<{ zip: Uint8Array; files: number }> {
-  const paths = await dsuiteFiles(folder, suite, options.includeData, options.context);
+  const paths = await dsuiteFiles(folder, suite, options.includeData, options.personal);
   if (paths.length > COPY_LIMITS.maxFiles) throw new DsuiteError(`The suite has ${paths.length.toLocaleString('en-US')} files; a .dsuite holds up to 5,000.${options.includeData ? ' Export it without its data.' : ''}`);
   const entries: Record<string, Uint8Array> = {};
   const hashes: Record<string, string> = {};

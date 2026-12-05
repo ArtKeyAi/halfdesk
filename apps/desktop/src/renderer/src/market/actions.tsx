@@ -1,14 +1,14 @@
-import type { ImportInfo, SuiteId } from '@halfdesk/types';
-import { CircleArrowUp, Upload, X } from 'lucide-react';
+import { submissionState, type ImportInfo, type SuiteId } from '@halfdesk/types';
+import { CircleArrowUp, Send, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DropdownMenuItem, DropdownMenuSeparator, Spinner, StatusDot } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { openAppPage } from '@/lib/navigate';
 import { requestImportFollow } from '@/lib/rail';
-import { PublishDialog } from './publish-dialog';
 import { windowSuite } from '@/lib/suite-window';
-import { canPublish, useMarketSetup, useMarketUpdate } from './store';
+import { refreshSubmissions, useMarketSetup, useMarketUpdate, useSubmission } from './store';
+import { SubmitDialog } from './submit-dialog';
 
 /**
  * An install or update the orchestrator has downloaded and checked: its import shows on the Suites page, in the same
@@ -21,19 +21,25 @@ export function showMarketImport(info: ImportInfo): void {
 
 /**
  * The marketplace's items in a suite's More menu (the AI Suites list's row menu and a dashboard's More): "Update
- * available · 1.0.1" when a newer version is listed, and "Publish to marketplace…" once publishing is set up here.
- * `items` go inside the menu; `layers` (the Publish dialog and a failed update's notice) go outside it, because the
- * menu's content unmounts when it closes.
+ * available · 1.0.1" when a newer version is listed, and "Send for review…" in a build with a marketplace, with the
+ * last submission's status at its right. `opened`: the suite itself is open (its dashboard), so a receipt still in
+ * review is read again. `items` go inside the menu; `layers` (the dialog and a failed update's notice) go outside it,
+ * because the menu's content unmounts when it closes.
  */
-export function useMarketMenu(suite: { id: SuiteId; name: string }): { items: ReactNode; layers: ReactNode } {
+export function useMarketMenu(suite: { id: SuiteId; name: string }, opened = false): { items: ReactNode; layers: ReactNode } {
   const setup = useMarketSetup();
   const listed = useMarketUpdate(suite.id);
+  const submission = useSubmission(suite.id);
   const update = windowSuite ? null : listed;
-  const [publishing, setPublishing] = useState<{ open: boolean; instant: boolean } | null>(null);
+  const [sending, setSending] = useState<{ open: boolean; instant: boolean } | null>(null);
   const [updating, setUpdating] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   // A suite's own window has no Marketplace or AI Suites page to show the review on, so these stay in the main window.
-  const publish = canPublish(setup) && !windowSuite;
+  const canSend = Boolean(setup?.serverUrl) && !windowSuite;
+
+  useEffect(() => {
+    if (opened && canSend) refreshSubmissions(suite.id);
+  }, [opened, canSend, suite.id]);
 
   const startUpdate = () => {
     setUpdating(true);
@@ -51,7 +57,7 @@ export function useMarketMenu(suite: { id: SuiteId; name: string }): { items: Re
   };
 
   const items =
-    update || publish ? (
+    update || canSend ? (
       <>
         <DropdownMenuSeparator />
         {update && (
@@ -60,10 +66,11 @@ export function useMarketMenu(suite: { id: SuiteId; name: string }): { items: Re
             Update available · {update.latest}
           </DropdownMenuItem>
         )}
-        {publish && (
-          <DropdownMenuItem onSelect={() => setPublishing({ open: true, instant: false })}>
-            <Upload strokeWidth={1.75} aria-hidden />
-            Publish to marketplace…
+        {canSend && (
+          <DropdownMenuItem onSelect={() => setSending({ open: true, instant: false })}>
+            <Send strokeWidth={1.75} aria-hidden />
+            Send for review…
+            {submission && <span className="ml-auto pl-4 text-caption text-fg-tertiary">{submissionState(submission.receipt).label}</span>}
           </DropdownMenuItem>
         )}
       </>
@@ -72,12 +79,12 @@ export function useMarketMenu(suite: { id: SuiteId; name: string }): { items: Re
   // Events from the dialog bubble through the React tree; a right-click in it must not open the list row's menu.
   const layers = (
     <span className="contents" onContextMenu={(event) => event.stopPropagation()}>
-      {publishing && (
-        <PublishDialog
+      {sending && (
+        <SubmitDialog
           suiteId={suite.id}
-          open={publishing.open}
-          instant={publishing.instant}
-          onOpenChange={(open) => setPublishing((current) => current && { ...current, open })}
+          open={sending.open}
+          instant={sending.instant}
+          onOpenChange={(open) => setSending((current) => current && { ...current, open })}
         />
       )}
       {(updating || failed) && (

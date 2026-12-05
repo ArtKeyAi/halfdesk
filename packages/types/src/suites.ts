@@ -733,8 +733,6 @@ export const ChatItem = z.discriminatedUnion('type', [
     suite: z.object({ id: SuiteId, name: z.string(), why: z.string().nullable() }).optional(),
     state: z.enum(['pending', 'saved', 'cancelled']),
     at: z.number(),
-    /** M8: the official signing key for publishing; the card stores it with `market.setSetup`, not `keys.set`. */
-    kind: z.literal('signingKey').optional(),
   }),
   /** Something the app says in the chat, for example that the agent couldn't start. */
   z.object({ type: z.literal('notice'), level: z.enum(['info', 'error']), text: z.string(), at: z.number() }),

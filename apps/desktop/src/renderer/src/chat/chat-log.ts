@@ -55,8 +55,6 @@ export type ChatPart = { key: string; at: number } & (
       /** A suite's declared key: the card says what it's for and links what it saves. */
       suite?: { id: string; name: string; why: string | null };
       state: 'pending' | 'saved' | 'cancelled';
-      /** M8: publishing's signing key, stored with `market.setSetup`. */
-      kind?: 'signingKey';
     }
   | { type: 'notice'; level: 'info' | 'error'; text: string }
 );
@@ -116,7 +114,7 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
       return replaceCard(log, item.requestId, card) ?? addPart(log, item.at, card);
     }
     case 'keyInput': {
-      const card = { type: 'keyInput' as const, requestId: item.requestId, name: item.name, label: item.label, ...(item.suite ? { suite: item.suite } : {}), state: item.state, kind: item.kind };
+      const card = { type: 'keyInput' as const, requestId: item.requestId, name: item.name, label: item.label, ...(item.suite ? { suite: item.suite } : {}), state: item.state };
       return replaceCard(log, item.requestId, card) ?? addPart(log, item.at, card);
     }
     case 'notice':

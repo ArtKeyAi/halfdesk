@@ -5,9 +5,19 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createSigningKey, packDsuite, readDsuite, signPackage, verifyPackage, type SigningKey } from '@halfdesk/importer';
+import { createSigningKey, packDsuite, readDsuite, signPackage, type SigningKey } from '@halfdesk/importer';
 import { loadSuite } from '@halfdesk/suite';
-import { PublishListing, type ImportInfo, type MarketRelease, type MarketSuiteDetail, type MarketUpdate, type PublishPreview, type SuiteDetail } from '@halfdesk/types';
+import {
+  SubmissionInput,
+  type ImportInfo,
+  type MarketRelease,
+  type MarketSubmission,
+  type MarketSuiteDetail,
+  type MarketUpdate,
+  type SubmissionReceipt,
+  type SubmitPreview,
+  type SuiteDetail,
+} from '@halfdesk/types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Keychain } from '../keychain';
 import { createService } from '../service';
@@ -15,7 +25,6 @@ import { defaultSettings, type Settings, type SettingsStore } from '../settings'
 import { compareVersions, newerVersions } from './packages';
 
 const SAMPLE = fileURLToPath(new URL('../../../../packages/suite/examples/sample', import.meta.url));
-const TOKEN = 'admin-token-0123456789abcdef';
 
 interface Seen {
   method: string;
@@ -24,7 +33,7 @@ interface Seen {
   body: Buffer;
 }
 
-/** A tiny marketplace on 127.0.0.1: suite pages, packages, the index, ratings, media and the admin upload. */
+/** A tiny marketplace on 127.0.0.1: suite pages, packages, the index, ratings, media and submissions. */
 function fakeServer() {
   const seen: Seen[] = [];
   const state = {
@@ -33,7 +42,7 @@ function fakeServer() {
     index: { suites: {} as Record<string, { version: string; sha256: string }>, generatedAt: 1 } as unknown,
     home: null as unknown,
     media: new Map<string, Buffer>(),
-    published: [] as Array<{ form: FormData; auth: string | undefined }>,
+    submissions: new Map<string, { form: FormData; auth: string | undefined; receipt: SubmissionReceipt | null }>(),
   };
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -67,13 +76,19 @@ function fakeServer() {
           res.writeHead(200);
           return res.end(data);
         }
-        if (req.method === 'POST' && url.pathname === '/admin/suites') {
+        if (req.method === 'POST' && url.pathname === '/v1/submissions') {
           const form = await new Request('http://x/', { method: 'POST', headers: { 'content-type': req.headers['content-type']! }, body }).formData();
-          state.published.push({ form, auth: req.headers.authorization });
-          const listing = PublishListing.parse(JSON.parse(String(form.get('listing'))));
+          const input = SubmissionInput.parse(JSON.parse(String(form.get('submission'))));
           const pkg = Buffer.from(await (form.get('package') as File).arrayBuffer());
           const version = (await loadSuiteVersion(pkg)) ?? '0.0.0';
-          return json(200, { slug: listing.slug, version, sha256: sha256(pkg) });
+          const id = (state.submissions.size + 1).toString(16).padStart(24, '0');
+          const receipt: SubmissionReceipt = { id, status: 'pending', slug: input.listing.slug, version, reason: null, published: null, createdAt: 5, decidedAt: null };
+          state.submissions.set(id, { form, auth: req.headers.authorization, receipt });
+          return json(201, receipt);
+        }
+        if (req.method === 'GET' && (match = /^\/v1\/submissions\/([0-9a-f]{24})$/.exec(url.pathname))) {
+          const receipt = state.submissions.get(match[1]!)?.receipt;
+          return receipt ? json(200, receipt) : json(404, { error: 'There is no such submission.' });
         }
         json(404, { error: 'Not found.' });
       })();
@@ -236,10 +251,10 @@ describe('market', () => {
 
   it("says it isn't set up without a server URL", async () => {
     const { call, service } = open({});
-    expect(await call('market.setup', {})).toEqual({ serverUrl: null, token: false, signingKey: null, trusted: false });
+    expect(await call('market.setup', {})).toEqual({ serverUrl: null });
     await expect(call('market.home', {})).rejects.toThrow("The marketplace isn't set up in this build.");
     await expect(call('market.install', { slug: 'sample' })).rejects.toThrow("The marketplace isn't set up in this build.");
-    // The services refuse a dashboard's install or publish too, whatever the chat's tools do.
+    // The services refuse a dashboard's install or submission too, whatever the chat's tools do.
     await expect(service.call('market.install', { slug: 'sample' }, { by: 'dashboard' })).rejects.toThrow('Only you install');
     await expect(service.call('market.rate', { slug: 'sample', stars: 5, text: '' }, { by: 'chat', fromDashboard: true })).rejects.toThrow('Only you install');
     await service.closeAll();
@@ -370,10 +385,10 @@ describe('market', () => {
     await service.closeAll();
   });
 
-  it('publishes without data or context, refuses secrets, and signs what it uploads', { timeout: 60_000 }, async () => {
+  it("sends a suite for review without data, context, rules.md or preferences.md, refuses secrets, and keeps the receipt", { timeout: 60_000 }, async () => {
     const key = createSigningKey();
-    const keychain = memoryKeychain({ 'market:signing-key': key.privateKey });
-    const { call, service } = open(testEnv(key), keychain);
+    const keychain = memoryKeychain();
+    const { call, service, events } = open(testEnv(key), keychain);
     const folder = join(base, 'mine', 'sample');
     cpSync(SAMPLE, folder, { recursive: true });
     writeFileSync(join(folder, 'suite.yaml'), `version: 1.0.0\n${readFileSync(join(folder, 'suite.yaml'), 'utf8')}`);
@@ -383,60 +398,68 @@ describe('market', () => {
     const secret = `sk-ant-api03-${'Q'.repeat(30)}`;
     writeFileSync(join(folder, 'agents', 'helper.md'), `Use this: ${secret}\n`);
     const suite = await call<SuiteDetail>('suites.add', { path: folder });
-    // The suite's context: Export keeps it, Publish never sends it.
+    // What's the user's alone: the suite's context, the rules it learned and their taste settings. Export keeps them.
     mkdirSync(join(suite.folder, '.halfdesk', 'context'), { recursive: true });
     writeFileSync(join(suite.folder, '.halfdesk', 'context', 'notes.md'), 'My private notes.\n');
+    writeFileSync(join(suite.folder, 'rules.md'), '# Rules\n\n- Never mention my clients.\n');
+    writeFileSync(join(suite.folder, 'preferences.md'), '---\ntone: Dry\n---\nI run a tea shop.\n');
     const exported = await call<{ path: string }>('suites.export', { suiteId: suite.id, includeData: false, path: join(base, 'exported') });
-    expect((await unpack(readFileSync(exported.path))).files).toContain('.halfdesk/context/notes.md');
+    expect((await unpack(readFileSync(exported.path))).files).toEqual(expect.arrayContaining(['.halfdesk/context/notes.md', 'rules.md', 'preferences.md']));
     const params = {
       suiteId: suite.id,
       slug: 'sample',
-      publisher: 'halfdesk',
-      category: 'content',
+      category: 'content' as const,
       tagline: 'Short notes about a topic.',
       description: 'Writes notes.',
       changelog: 'First release.',
       screenshots: [{ path: 'shots/one.png', caption: 'The notes' }],
+      author: { name: 'Ada', email: null },
+      note: 'My first suite.',
     };
 
-    // The token isn't stored yet; making a key again keeps the one there.
-    let preview = await call<PublishPreview>('market.publishPreview', { suiteId: suite.id });
-    expect(preview).toMatchObject({ version: '1.0.0', published: null, slugSuggestion: 'sample-suite', images: ['shots/one.png'] });
-    expect(preview.problems).toEqual([
-      "Publishing isn't set up: add the admin token in Settings → Publishing.",
-      expect.stringMatching(/^Secrets found, so it can't be published: agents\/helper\.md \(.+, sk-ant-\)\./),
-    ]);
-    const setup = await call('market.setSetup', { token: TOKEN, createSigningKey: true });
-    expect(setup).toEqual({ serverUrl: url, token: true, signingKey: { keyId: key.keyId, publicKey: key.publicKey }, trusted: true });
-    expect(keychain.values['market:signing-key']).toBe(key.privateKey);
-    await expect(call('market.publish', params)).rejects.toThrow(/^Secrets found, so it can't be published: agents\/helper\.md/);
-    await expect(call('market.publish', { ...params, screenshots: [{ path: '../outside.png', caption: '' }] })).rejects.toThrow();
-    expect(server.state.published).toEqual([]);
+    let preview = await call<SubmitPreview>('market.submitPreview', { suiteId: suite.id });
+    expect(preview).toMatchObject({ version: '1.0.0', last: null, author: '', slugSuggestion: 'sample-suite', images: ['shots/one.png'] });
+    expect(preview.problems).toEqual([expect.stringMatching(/^Secrets found, so it can't be sent for review: agents\/helper\.md \(.+, sk-ant-\)\./)]);
+    await expect(call('market.submit', params)).rejects.toThrow(/^Secrets found, so it can't be sent for review: agents\/helper\.md/);
+    await expect(call('market.submit', { ...params, screenshots: [{ path: '../outside.png', caption: '' }] })).rejects.toThrow();
+    expect(server.state.submissions.size).toBe(0);
     // The suite's own folder (adding copied it) still holds the secret: nothing was changed.
     expect(readFileSync(join(suite.folder, 'agents', 'helper.md'), 'utf8')).toContain(secret);
+    await expect(service.call('market.submit', params, { by: 'chat', fromDashboard: true })).rejects.toThrow('Only you install');
 
     rmSync(join(suite.folder, 'agents', 'helper.md'));
-    const result = await call<{ slug: string; version: string; sha256: string }>('market.publish', params);
-    const [sent] = server.state.published;
-    expect(sent!.auth).toBe(`Bearer ${TOKEN}`);
-    const pkg = Buffer.from(await (sent!.form.get('package') as File).arrayBuffer());
-    expect(result).toEqual({ slug: 'sample', version: '1.0.0', sha256: sha256(pkg) });
-    const { files } = await unpack(pkg);
+    const sent = await call<MarketSubmission>('market.submit', params);
+    expect(sent).toMatchObject({ suiteId: suite.id, name: suite.name, receipt: { status: 'pending', slug: 'sample', version: '1.0.0' } });
+    const [stored] = [...server.state.submissions.values()];
+    // No token and no signature: the server signs what the owner approves.
+    expect(stored!.auth).toBeUndefined();
+    expect(stored!.form.get('signature')).toBeNull();
+    const { files } = await unpack(Buffer.from(await (stored!.form.get('package') as File).arrayBuffer()));
     expect(files).toEqual(expect.arrayContaining(['suite.yaml', 'AGENTS.md', 'shots/one.png']));
-    expect(files.some((path) => path.startsWith('notes/'))).toBe(false);
-    expect(files.filter((path) => path.startsWith('.halfdesk/'))).toEqual([]);
-    const signature = JSON.parse(String(sent!.form.get('signature')));
-    expect(verifyPackage({ slug: 'sample', version: '1.0.0', sha256: sha256(pkg) }, signature, { [key.keyId]: key.publicKey })).toBe(true);
-    expect(JSON.parse(String(sent!.form.get('listing')))).toMatchObject({ slug: 'sample', publisher: 'halfdesk', captions: ['The notes'], credits: null });
-    expect(sent!.form.get('screenshot0')).toBeInstanceOf(File);
+    expect(files.filter((path) => /^(notes\/|\.halfdesk\/|rules\.md$|preferences\.md$)/.test(path))).toEqual([]);
+    expect(JSON.parse(String(stored!.form.get('submission')))).toEqual({
+      listing: { slug: 'sample', category: 'content', tagline: 'Short notes about a topic.', description: 'Writes notes.', changelog: 'First release.', captions: ['The notes'], credits: null, sourceUrl: null },
+      author: { name: 'Ada', email: null, url: null },
+      note: 'My first suite.',
+    });
+    expect(stored!.form.get('screenshot0')).toBeInstanceOf(File);
+    expect(events.filter((event) => event.name === 'market.submissions').at(-1)?.payload).toEqual([sent]);
 
-    // The next publish starts from the listing, and the same version is refused.
-    server.state.pages.set('sample', page('sample', [release('sample', '1.0.0', pkg, key)]));
-    preview = await call<PublishPreview>('market.publishPreview', { suiteId: suite.id });
-    expect(preview.published).toMatchObject({ slug: 'sample', version: '1.0.0', listing: { tagline: 'Short notes about a topic.', publisher: 'halfdesk' } });
-    expect(preview.problems).toEqual(["Version 1.0.0 isn't higher than the listed 1.0.0. Raise version: in suite.yaml."]);
-    // The preview counts exactly what was uploaded.
+    // The next one starts from this listing and author, and counts exactly what was sent.
+    preview = await call<SubmitPreview>('market.submitPreview', { suiteId: suite.id });
+    expect(preview).toMatchObject({ slugSuggestion: 'sample', author: 'Ada', last: { tagline: 'Short notes about a topic.' }, problems: [] });
     expect(preview.files).toBe(files.length);
+
+    // A receipt read again only while in review; one the server can't answer keeps its status.
+    const receipts = () => server.seen.filter((request) => request.url.startsWith('/v1/submissions/')).length;
+    server.state.submissions.set(sent.receipt.id, { ...stored!, receipt: null });
+    expect((await call<MarketSubmission[]>('market.submissions', { refresh: true }))[0]!.receipt.status).toBe('pending');
+    server.state.submissions.set(sent.receipt.id, { ...stored!, receipt: { ...sent.receipt, status: 'rejected', reason: 'Add a screenshot of the dashboard.', decidedAt: 9 } });
+    expect((await call<MarketSubmission[]>('market.submissions', { refresh: true }))[0]!.receipt).toMatchObject({ status: 'rejected', reason: 'Add a screenshot of the dashboard.' });
+    const asked = receipts();
+    await call('market.submissions', { refresh: true });
+    expect(receipts()).toBe(asked);
+    expect(keychain.values).toEqual({});
     await service.closeAll();
   });
 });
