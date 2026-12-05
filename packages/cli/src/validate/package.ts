@@ -6,9 +6,9 @@ import type { Problem } from '../problems';
 import { problem } from './problem';
 
 /**
- * The package checks, over exactly the files `pack` and the app's Publish would put in the `.dsuite` (no data, no
- * context): a literal secret in any of them (the scan the app's copy, Export and Publish use), with its line, and the
- * size limits pack would refuse.
+ * The package checks, over exactly the files `pack`, `publish` and the app's Send for review put in the `.dsuite` (no
+ * data, no context, no `rules.md` or `preferences.md`): a literal secret in any of them (the scan the app's copy,
+ * Export and Send for review use), with its line, and the size limits pack would refuse.
  */
 
 const MB = 1024 * 1024;

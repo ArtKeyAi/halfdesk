@@ -1,8 +1,8 @@
 import { MarketSlug } from '@halfdesk/types';
 
 /**
- * A marketplace slug from a suite's name: lowercase letters, digits and dashes. The same rule as the app's Publish
- * (`apps/orchestrator/src/market/publish.ts`), which a package can't import.
+ * A marketplace slug from a suite's name: lowercase letters, digits and dashes. The same rule as the app's Send for
+ * review (`apps/orchestrator/src/market/submit.ts`), which a package can't import.
  */
 export function slugFrom(name: string): string {
   const slug = name

@@ -26,7 +26,7 @@ teaches the agent the loop, the rules and what done means, and a skill for every
 | `run` | One action on the dev data, without a page |
 | `open` | The suite in the app, with developer mode |
 | `pack` | A `.dsuite` file, the app's own export format |
-| `publish` | A pull request that submits the suite to the marketplace for review |
+| `publish` | Sends the suite to the Halfdesk team for review, as the app's Send for review does |
 | `docs` | All the docs in one file, or one topic |
 | `skill add` | The `halfdesk-suite` skill for every coding agent |
 

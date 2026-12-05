@@ -13,7 +13,7 @@ export const DEEP_LINK_SCHEME = 'halfdesk';
 export const SDK_IMPORT = '@halfdesk/dashboard';
 /** The skill's folder name under `.claude/skills/` and `.agents/skills/`. */
 export const SKILL_NAME = 'halfdesk-suite';
-/** Where `halfdesk publish` sends a suite for review (a pull request adding `suites/<slug>.yaml`). */
-export const SUBMISSIONS_REPO = 'ArtKeyAi/awesome-suites';
+/** Where `halfdesk publish` sends a suite for review (`POST /v1/submissions`), as the app does. */
+export const SERVER_URL = 'https://api.halfdesk.io';
 /** The developer kit's own folder in a project: the dev log, the scratch copy, the type check's config. Git-ignored. */
 export const DEV_DIR = '.halfdesk-dev';

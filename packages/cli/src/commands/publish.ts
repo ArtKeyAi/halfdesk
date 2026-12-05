@@ -1,35 +1,41 @@
 import type { Command } from '../command';
-import { SUBMISSIONS_REPO } from '../names';
+import { SERVER_URL } from '../names';
 import { EXIT } from '../output';
 import { publish } from '../publish';
-import { publishDeps } from '../publish/runner';
 
 export const publishCommand: Command = {
   name: 'publish',
-  summary: `Send the suite for review: a pull request to ${SUBMISSIONS_REPO} that adds suites/<slug>.yaml.`,
-  usage: 'halfdesk publish [folder] --tagline <text> --category <name> [--description <text>] [--changelog <text>] [--screenshot <path>]... [--repo <owner/name>] [--yes]',
+  summary: 'Send the suite for review: the same submission the app sends, to the Halfdesk team.',
+  usage:
+    'halfdesk publish [folder] --tagline <text> --category <name> [--author <name>] [--email <address>] [--description <text>] [--changelog <text>] [--screenshot <path>]... [--source <url>] [--note <text>] [--server <url>] [--yes]',
   details:
-    "The suite must be in a GitHub repo with its version tagged (v<version>) and pushed. Validates and packs it, then prepares the submission: the repo, the suite's path in it, the tag and commit, the version and the listing. Without --yes it changes nothing and prints what it would do. With --yes and the GitHub CLI signed in, it forks the submissions repo and opens the pull request on the author's account; without gh it prints the file and the link to open it by hand. A maintainer reviews it and publishes it to the marketplace. Coding agents: never pass --yes; the author does.",
+    "Validates and packs the suite the way the app's Send for review does (no data, no .halfdesk/context, no rules.md or preferences.md; a literal secret stops it), then sends the package, the listing, the author and the screenshots to POST /v1/submissions. Without --yes nothing leaves the computer: it prints what it would send. The Halfdesk team reviews every suite on the website and publishes it once approved; the server signs it. Coding agents: never pass --yes; the author does.",
   flags: {
-    tagline: { type: 'string', value: '<text>', description: 'One line for the listing.' },
+    tagline: { type: 'string', value: '<text>', description: 'One line for the listing, 140 characters at most.' },
     category: { type: 'string', value: '<name>', description: 'The marketplace category, such as marketing or sales.' },
+    author: { type: 'string', value: '<name>', description: "Who it's from, 80 characters at most. Default: suite.yaml's author." },
+    email: { type: 'string', value: '<address>', description: 'Optional. Only the Halfdesk team sees it, to reply about the suite.' },
     description: { type: 'string', value: '<text>', description: "The listing's longer text (Markdown). Default: suite.yaml's description." },
     changelog: { type: 'string', value: '<text>', description: "What's new in this version." },
-    screenshot: { type: 'string', multiple: true, value: '<path>', description: 'A PNG, JPEG or WebP in the repo, 2 MB at most; repeat for more.' },
-    repo: { type: 'string', value: '<owner/name>', description: `Where to send it. Default: ${SUBMISSIONS_REPO}.` },
-    yes: { type: 'boolean', description: 'Open the pull request. Without it nothing changes.' },
+    screenshot: { type: 'string', multiple: true, value: '<path>', description: 'A PNG, JPEG or WebP, 2 MB at most; repeat for up to 8.' },
+    source: { type: 'string', value: '<url>', description: 'Where its files can be read, such as its GitHub repo (https://).' },
+    note: { type: 'string', value: '<text>', description: 'A note to the reviewer.' },
+    server: { type: 'string', value: '<url>', description: `Where to send it. Default: ${SERVER_URL}.` },
+    yes: { type: 'boolean', description: 'Send it. Without it nothing leaves the computer.' },
   },
   output: {
-    submission: 'The suites/<slug>.yaml content.',
     slug: "The suite's marketplace slug.",
-    pullRequest: "The pull request's URL once opened, else null.",
-    steps: 'What it did, or would do, in order.',
-    problems: "What isn't ready, as in validate (the repo, the tag and the listing included).",
+    version: "suite.yaml's version.",
+    submission: 'The submission JSON it sends (listing, author, note).',
+    receipt: 'Once sent: the submission id and its status (pending until the Halfdesk team decides); else null.',
+    steps: 'What it did, or would do.',
+    problems: "What isn't ready, as in validate (the listing included).",
   },
   exits: {
-    [EXIT.ok]: 'The pull request is open.',
-    [EXIT.problems]: "Validate found errors, or the repo, tag or listing isn't ready.",
-    [EXIT.waiting]: 'Prepared only: the author runs it again with --yes, or opens the printed link.',
+    [EXIT.ok]: 'Sent for review.',
+    [EXIT.problems]: "Validate found errors, the listing isn't ready, or the server refused it.",
+    [EXIT.environment]: "The server couldn't be reached.",
+    [EXIT.waiting]: 'Prepared only: the author runs it again with --yes.',
   },
-  run: (input) => publish(input, publishDeps.runner),
+  run: (input) => publish(input),
 };

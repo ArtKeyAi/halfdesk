@@ -33,6 +33,7 @@
 export { ignoredOnDisk } from './gitignore';
 export { copySource, skipReason, safeBytes, CopyError, COPY_LIMITS, type CopyInput, type CopyLimits, type CopyOptions, type CopyReport } from './copy';
 export { dsuiteFiles, packDsuite, readDsuite, DsuiteError, DSUITE_MANIFEST } from './dsuite';
+export { imageType } from './image';
 export { scrubSecrets, type SecretHit } from './secrets';
 export { packageFacts, PackageFactsError, type PackageFacts } from './market-facts';
 export * from './sign';

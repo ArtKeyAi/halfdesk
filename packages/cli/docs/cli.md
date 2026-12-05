@@ -248,9 +248,9 @@ Exit codes:
 halfdesk pack [folder] [--out <file-or-folder>]
 ```
 
-Validate, then write the suite as one .dsuite file, the way the app exports it (no data, no context).
+Validate, then write the suite as one .dsuite file, the way the app sends it for review (no data, no context).
 
-Uses the app's own packer: every file's hash, literal secrets refused, no data files and no .halfdesk/context. Errors from validate stop it.
+Uses the app's own packer: every file's hash, literal secrets refused, no data files, no .halfdesk/context and no rules.md or preferences.md (the app user's own learned rules and taste). Errors from validate stop it.
 
 Flags:
 
@@ -271,36 +271,42 @@ Exit codes:
 ### `publish`
 
 ```
-halfdesk publish [folder] --tagline <text> --category <name> [--description <text>] [--changelog <text>] [--screenshot <path>]... [--repo <owner/name>] [--yes]
+halfdesk publish [folder] --tagline <text> --category <name> [--author <name>] [--email <address>] [--description <text>] [--changelog <text>] [--screenshot <path>]... [--source <url>] [--note <text>] [--server <url>] [--yes]
 ```
 
-Send the suite for review: a pull request to ArtKeyAi/awesome-suites that adds suites/<slug>.yaml.
+Send the suite for review: the same submission the app sends, to the Halfdesk team.
 
-The suite must be in a GitHub repo with its version tagged (v<version>) and pushed. Validates and packs it, then prepares the submission: the repo, the suite's path in it, the tag and commit, the version and the listing. Without --yes it changes nothing and prints what it would do. With --yes and the GitHub CLI signed in, it forks the submissions repo and opens the pull request on the author's account; without gh it prints the file and the link to open it by hand. A maintainer reviews it and publishes it to the marketplace. Coding agents: never pass --yes; the author does.
+Validates and packs the suite the way the app's Send for review does (no data, no .halfdesk/context, no rules.md or preferences.md; a literal secret stops it), then sends the package, the listing, the author and the screenshots to POST /v1/submissions. Without --yes nothing leaves the computer: it prints what it would send. The Halfdesk team reviews every suite on the website and publishes it once approved; the server signs it. Coding agents: never pass --yes; the author does.
 
 Flags:
 
-- `--tagline <text>`: One line for the listing.
+- `--tagline <text>`: One line for the listing, 140 characters at most.
 - `--category <name>`: The marketplace category, such as marketing or sales.
+- `--author <name>`: Who it's from, 80 characters at most. Default: suite.yaml's author.
+- `--email <address>`: Optional. Only the Halfdesk team sees it, to reply about the suite.
 - `--description <text>`: The listing's longer text (Markdown). Default: suite.yaml's description.
 - `--changelog <text>`: What's new in this version.
-- `--screenshot <path>`, repeatable: A PNG, JPEG or WebP in the repo, 2 MB at most; repeat for more.
-- `--repo <owner/name>`: Where to send it. Default: ArtKeyAi/awesome-suites.
-- `--yes`: Open the pull request. Without it nothing changes.
+- `--screenshot <path>`, repeatable: A PNG, JPEG or WebP, 2 MB at most; repeat for up to 8.
+- `--source <url>`: Where its files can be read, such as its GitHub repo (https://).
+- `--note <text>`: A note to the reviewer.
+- `--server <url>`: Where to send it. Default: https://api.halfdesk.io.
+- `--yes`: Send it. Without it nothing leaves the computer.
 
 JSON fields, besides `ok` and `command`:
 
-- `submission`: The suites/<slug>.yaml content.
 - `slug`: The suite's marketplace slug.
-- `pullRequest`: The pull request's URL once opened, else null.
-- `steps`: What it did, or would do, in order.
-- `problems`: What isn't ready, as in validate (the repo, the tag and the listing included).
+- `version`: suite.yaml's version.
+- `submission`: The submission JSON it sends (listing, author, note).
+- `receipt`: Once sent: the submission id and its status (pending until the Halfdesk team decides); else null.
+- `steps`: What it did, or would do.
+- `problems`: What isn't ready, as in validate (the listing included).
 
 Exit codes:
 
-- `0`: The pull request is open.
-- `1`: Validate found errors, or the repo, tag or listing isn't ready.
-- `4`: Prepared only: the author runs it again with --yes, or opens the printed link.
+- `0`: Sent for review.
+- `1`: Validate found errors, the listing isn't ready, or the server refused it.
+- `3`: The server couldn't be reached.
+- `4`: Prepared only: the author runs it again with --yes.
 
 ### `docs`
 

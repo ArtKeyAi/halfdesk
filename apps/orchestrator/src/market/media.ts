@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { imageType } from '@halfdesk/importer';
 import { MARKET_HTTP } from '@halfdesk/types';
 import { endpoint, type MarketClient } from './client';
 
@@ -11,15 +12,6 @@ import { endpoint, type MarketClient } from './client';
 const MEDIA_BYTES = 4 * 1024 * 1024;
 const CACHE_FILES = 300;
 const CACHE_BYTES = 64 * 1024 * 1024;
-
-/** The image type the bytes start with, or null for anything else. */
-export function imageType(data: Uint8Array): 'image/png' | 'image/jpeg' | 'image/webp' | null {
-  const starts = (bytes: number[], at = 0) => bytes.every((byte, index) => data[at + index] === byte);
-  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
-  if (starts([0xff, 0xd8, 0xff])) return 'image/jpeg';
-  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
-  return null;
-}
 
 export async function mediaDataUrl(client: MarketClient, dir: string, id: string): Promise<string> {
   const file = join(dir, id);

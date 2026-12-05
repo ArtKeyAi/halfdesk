@@ -146,15 +146,15 @@ npx halfdesk pack
 writes `leads-desk-0.1.0.dsuite`, the app's own export format: every file with its hash, no data and no keys. Anyone
 can import it in Halfdesk (Import → a file).
 
-To list it on the marketplace, put the project on GitHub, tag the version (`git tag v0.1.0 && git push --tags`) and
-run:
+To list it on the marketplace, send it for review:
 
 ```sh
-npx halfdesk publish --tagline "A small sales pipeline" --category sales
+npx halfdesk publish --tagline "A small sales pipeline" --category sales --author "Your name"
 ```
 
-It checks everything and shows the submission it would send. Run it again with `--yes` to open a pull request to the
-submissions repo; a maintainer reviews the suite and publishes it.
+It checks everything and shows what it would send: the suite without its data, context, `rules.md` or
+`preferences.md`, the listing and any `--screenshot`s. Run it again with `--yes` to send it. The Halfdesk team checks
+every suite before it's listed, the same queue as the app's Send for review; add `--email` if you'd like a reply.
 
 ## With a coding agent
 
@@ -164,7 +164,7 @@ loop: edit, `validate --json`, `dev`, `log --errors --json`, `screenshot`, fix. 
 fix the agent can apply.
 
 Two things it never does on its own: approve a gate (a gated action waits for your click, in `dev` and in the app),
-and publish (`publish --yes` acts on your GitHub account, so you run it).
+and publish (`publish --yes` sends the suite in your name, so you run it).
 
 ## Next
 

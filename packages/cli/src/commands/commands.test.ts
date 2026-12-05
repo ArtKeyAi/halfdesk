@@ -1,14 +1,13 @@
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dsuiteFiles, readDsuite } from '@halfdesk/importer/dsuite';
 import { foldLogs, loadSuite, parseRecordsOut, recordsInText } from '@halfdesk/suite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parse } from 'yaml';
 import { assets } from '../assets';
 import { CliError, EXIT } from '../output';
-import { publishDeps, realRunner, type Runner } from '../publish/runner';
-import { Submission } from '../publish/submission';
 import { cli, suiteFiles, tempDir, writeFiles } from '../test-helpers';
 import { readDoc } from './docs';
 import { filterLog, logFilter, parseLog } from './log';
@@ -204,87 +203,97 @@ describe('open', () => {
 });
 
 describe('publish', () => {
-  afterEach(() => {
-    publishDeps.runner = realRunner;
-  });
-
-  const commit = 'c'.repeat(40);
-  /** A repo on GitHub with v1.0.0 tagged and pushed, and gh signed in: answers by the command, records every call. */
-  function fakeRepo(root: string, calls: string[][]): Runner {
-    return async (program, args) => {
-      calls.push([program, ...args]);
-      const ok = (stdout = '') => ({ code: 0, stdout, stderr: '', missing: false });
-      const line = args.join(' ');
-      if (program === 'git') {
-        if (line === 'rev-parse --show-toplevel') return ok(`${root.replaceAll('\\', '/')}\n`);
-        if (line === 'rev-parse --show-prefix') return ok('suite/\n');
-        if (line === 'remote get-url origin') return ok('git@github.com:example-author/tiny-suite.git\n');
-        if (line.startsWith('rev-parse -q --verify refs/tags/v1.0.0')) return ok(`${commit}\n`);
-        if (line.startsWith('ls-remote')) return ok(`${'d'.repeat(40)}\trefs/tags/v1.0.0\n${commit}\trefs/tags/v1.0.0^{}\n`);
-        return ok();
-      }
-      if (line === 'api user --jq .login') return ok('example-author\n');
-      if (line.endsWith('--jq .default_branch')) return ok('main\n');
-      if (line.includes('git/ref/heads/main')) return ok(`${'e'.repeat(40)}\n`);
-      if (line.includes('/forks')) return ok('example-author/awesome-suites\n');
-      if (line.startsWith('pr create')) return ok('https://github.com/ArtKeyAi/awesome-suites/pull/7\n');
-      if (line.includes('--jq .sha')) return { code: 1, stdout: '', stderr: 'Not Found', missing: false };
-      return ok();
-    };
+  /** A stand-in for the marketplace's `POST /v1/submissions`: keeps each request's multipart form, answers a receipt. */
+  async function stubServer(answer: (form: FormData) => { status: number; body: unknown }) {
+    const forms: Array<{ form: FormData; headers: Record<string, unknown> }> = [];
+    const server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        void (async () => {
+          if (req.method !== 'POST' || req.url !== '/v1/submissions') {
+            res.writeHead(404, { 'content-type': 'application/json' });
+            return res.end('{"error":"Not found."}');
+          }
+          const form = await new Request('http://x/', { method: 'POST', headers: { 'content-type': req.headers['content-type']! }, body: Buffer.concat(chunks) }).formData();
+          forms.push({ form, headers: req.headers });
+          const { status, body } = answer(form);
+          res.writeHead(status, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(body));
+        })();
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, forms, close: () => new Promise<void>((done) => server.close(() => done())) };
   }
+  const receipt = { id: 'ab'.repeat(12), status: 'pending', slug: 'tiny', version: '1.0.0', reason: null, published: null, createdAt: 1, decidedAt: null };
   const project = () =>
     writeFiles(tempDir(), {
       'package.json': '{}',
       'screenshots/home.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]),
       ...Object.fromEntries(Object.entries(suiteFiles()).map(([path, data]) => [`suite/${path}`, data])),
+      // What's the user's alone never goes: the context, learned rules and taste settings.
+      'suite/.halfdesk/context/notes.md': 'Private notes.\n',
+      'suite/rules.md': '# Rules\n\n- Mine only.\n',
+      'suite/preferences.md': '---\ntone: Dry\n---\n',
     });
-  const flags = (dir: string) => [dir, '--tagline', 'Keeps notes tidy.', '--category', 'operations', '--screenshot', join(dir, 'screenshots', 'home.png')];
+  const flags = (dir: string, server: string) => [dir, '--tagline', 'Keeps notes tidy.', '--category', 'operations', '--author', 'Ada', '--email', 'ada@example.com', '--screenshot', join(dir, 'screenshots', 'home.png'), '--server', server];
 
-  it('without --yes changes nothing, exits 4 and prepares a submission that parses', async () => {
-    const dir = project();
-    const before = readdirSync(dir).sort();
-    const calls: string[][] = [];
-    publishDeps.runner = fakeRepo(dir, calls);
-    const result = await cli(['publish', ...flags(dir)]);
-    expect(result.code).toBe(EXIT.waiting);
-    expect(result.json).toMatchObject({ ok: false, command: 'publish', slug: 'tiny', pullRequest: null });
-    expect(calls.every(([program]) => program === 'git')).toBe(true);
-    expect(readdirSync(dir).sort()).toEqual(before);
-    const submission = Submission.parse(parse(result.json['submission'] as string));
-    expect(submission).toMatchObject({
-      slug: 'tiny',
-      version: '1.0.0',
-      repo: 'https://github.com/example-author/tiny-suite',
-      path: 'suite',
-      tag: 'v1.0.0',
-      commit,
-      listing: { tagline: 'Keeps notes tidy.', category: 'operations', screenshots: ['screenshots/home.png'] },
-      author: { name: 'example-author' },
-    });
-    expect((result.json['steps'] as string[]).at(-1)).toContain('https://github.com/ArtKeyAi/awesome-suites/new/main?filename=suites%2Ftiny.yaml');
+  it('without --yes sends nothing, exits 4 and shows the submission', async () => {
+    const stub = await stubServer(() => ({ status: 201, body: receipt }));
+    try {
+      const result = await cli(['publish', ...flags(project(), stub.url)]);
+      expect(result.code).toBe(EXIT.waiting);
+      expect(result.json).toMatchObject({ ok: false, command: 'publish', slug: 'tiny', version: '1.0.0', receipt: null, submission: { author: { name: 'Ada', email: 'ada@example.com' } } });
+      expect(stub.forms).toEqual([]);
+    } finally {
+      await stub.close();
+    }
   });
 
-  it("exits 1 with what isn't ready: no tagline, an unknown category, an unpushed tag", async () => {
+  it("exits 1 with what isn't ready: no tagline, an unknown category, a screenshot that isn't an image", async () => {
     const dir = project();
-    publishDeps.runner = async (program, args) =>
-      args[0] === 'ls-remote' ? { code: 0, stdout: '', stderr: '', missing: false } : fakeRepo(dir, [])(program, args, { cwd: dir });
-    const result = await cli(['publish', dir, '--category', 'nope']);
+    const result = await cli(['publish', dir, '--category', 'nope', '--screenshot', join(dir, 'package.json'), '--server', 'http://127.0.0.1:9']);
     expect(result).toMatchObject({ code: EXIT.problems, json: { ok: false, command: 'publish', submission: null } });
     const messages = (result.json['problems'] as Array<{ message: string }>).map((problem) => problem.message).join('\n');
     expect(messages).toContain('needs a tagline');
     expect(messages).toContain('category "nope"');
-    expect(messages).toContain("isn't on GitHub yet");
+    expect(messages).toContain("isn't a PNG, JPEG or WebP");
   });
 
-  it('with --yes and gh signed in, adds the file in a fork and opens the pull request', async () => {
-    const dir = project();
-    const calls: string[][] = [];
-    publishDeps.runner = fakeRepo(dir, calls);
-    const result = await cli(['publish', ...flags(dir), '--yes']);
-    expect(result).toMatchObject({ code: EXIT.ok, json: { ok: true, pullRequest: 'https://github.com/ArtKeyAi/awesome-suites/pull/7' } });
-    const put = calls.find((call) => call.includes('PUT'))!;
-    expect(put).toContain('repos/example-author/awesome-suites/contents/suites/tiny.yaml');
-    const content = put.find((arg) => arg.startsWith('content='))!.slice('content='.length);
-    expect(Buffer.from(content, 'base64').toString('utf8')).toBe(result.json['submission']);
+  it('with --yes sends the package, the submission and the screenshots as multipart, and prints the receipt', async () => {
+    const stub = await stubServer(() => ({ status: 201, body: receipt }));
+    try {
+      const dir = project();
+      const result = await cli(['publish', ...flags(dir, stub.url), '--yes']);
+      expect(result).toMatchObject({ code: EXIT.ok, json: { ok: true, receipt } });
+      const [{ form, headers }] = stub.forms as [{ form: FormData; headers: Record<string, unknown> }];
+      expect(headers['authorization']).toBeUndefined();
+      expect([...form.keys()].sort()).toEqual(['package', 'screenshot0', 'submission']);
+      expect(JSON.parse(String(form.get('submission')))).toEqual({
+        listing: { slug: 'tiny', category: 'operations', tagline: 'Keeps notes tidy.', description: expect.any(String), changelog: '', captions: [''], credits: null, sourceUrl: null },
+        author: { name: 'Ada', email: 'ada@example.com', url: null },
+        note: '',
+      });
+      expect((form.get('screenshot0') as File).type).toBe('image/png');
+      const pkg = form.get('package') as File;
+      writeFileSync(join(dir, 'sent.dsuite'), Buffer.from(await pkg.arrayBuffer()));
+      const files = Object.keys((await readDsuite(join(dir, 'sent.dsuite'), join(dir, 'sent'))).files);
+      expect(files).toContain('suite.yaml');
+      expect(files.filter((path) => /^(\.halfdesk\/|rules\.md$|preferences\.md$)/.test(path))).toEqual([]);
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("says the server's refusal in its own words", async () => {
+    const stub = await stubServer(() => ({ status: 409, body: { error: 'Version 1.0.0 of tiny is already in review.' } }));
+    try {
+      const result = await cli(['publish', ...flags(project(), stub.url), '--yes']);
+      expect(result.code).toBe(EXIT.problems);
+      expect(result.json['problems']).toEqual(expect.arrayContaining([expect.objectContaining({ message: 'The server refused the submission: Version 1.0.0 of tiny is already in review.' })]));
+    } finally {
+      await stub.close();
+    }
   });
 });

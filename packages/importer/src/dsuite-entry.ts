@@ -9,3 +9,4 @@ export { packageFacts, PackageFactsError, type PackageFacts } from './market-fac
 export { COPY_LIMITS, safeBytes, skipReason } from './copy';
 export { detectSource, type Detection, type DetectResult } from './detect';
 export * from './sign';
+export { imageType } from './image';

@@ -47,8 +47,8 @@ When the person tries the suite in the app (`halfdesk open`, developer mode), th
 - **Approve a gate.** A gated action waits for a person's click on the dev page or in the app. No command approves
   one, and the agent doesn't look for a way around it. (On the dev page this is a convention, not enforcement: a local
   page can't tell a click from a script. The app's gates are the real ones.)
-- **Run `halfdesk publish --yes`.** It forks a repo and opens a pull request on the author's GitHub account. The
-  agent may run `publish` without `--yes` to show what would happen.
+- **Run `halfdesk publish --yes`.** It sends the suite to the Halfdesk team for review, in the author's name. The
+  agent may run `publish` without `--yes` to show what would be sent.
 - **Write a key's value anywhere.** Keys are declared in `suite.yaml` and read from the environment. In `dev` each key
   is a placeholder unless the person writes `.halfdesk-dev/keys.env`. A coding agent can read that file, so a
   person who keeps real keys there accepts that; the agent never reads or writes it.

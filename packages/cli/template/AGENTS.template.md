@@ -55,8 +55,8 @@ When the person tries it in the app (`npx halfdesk open`), read what they see wi
   send | delete, label }`), and its keys are listed on that action alone. A quick action can't be gated.
 - **Never approve a gate yourself.** A gated action waits for a person's click on the dev page or in the app. No
   command approves it; don't try to get around that.
-- **Never run `npx halfdesk publish --yes`.** It opens a pull request on the author's GitHub account: the author runs
-  it. You may run `publish` without `--yes` to see what it would do.
+- **Never run `npx halfdesk publish --yes`.** It sends the suite to the Halfdesk team for review in the author's name:
+  the author runs it. You may run `publish` without `--yes` to see what it would send.
 - **Data is synthetic.** Sample rows in `suite/data/` are made up; never put real people's data in the project.
 - **Don't edit** `node_modules/`, `.halfdesk-dev/` or the skill's `references/` (copies of the CLI's docs).
 

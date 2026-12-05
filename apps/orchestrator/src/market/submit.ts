@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { dsuiteFiles, DsuiteError, listFiles, safeBytes, skipReason } from '@halfdesk/importer';
+import { dsuiteFiles, DsuiteError, imageType, listFiles, safeBytes, skipReason } from '@halfdesk/importer';
 import { loadSuite, type Suite } from '@halfdesk/suite';
 import {
   MarketSlug,
@@ -18,7 +18,6 @@ import type { ServiceContext } from '../context';
 import { removeTree } from '../remove-tree';
 import { exportSuite } from '../suites/export';
 import { endpoint, type MarketClient } from './client';
-import { imageType } from './media';
 import type { MarketStore } from './store';
 
 /**
