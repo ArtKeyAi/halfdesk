@@ -7,7 +7,7 @@ import { call, errorMessage } from '@/lib/data';
 import { openAppPage } from '@/lib/navigate';
 import { requestImportFollow } from '@/lib/rail';
 import { windowSuite } from '@/lib/suite-window';
-import { refreshSubmissions, useMarketSetup, useMarketUpdate, useSubmission } from './store';
+import { useMarketSetup, useMarketUpdate, useSubmission } from './store';
 import { SubmitDialog } from './submit-dialog';
 
 /**
@@ -22,11 +22,10 @@ export function showMarketImport(info: ImportInfo): void {
 /**
  * The marketplace's items in a suite's More menu (the AI Suites list's row menu and a dashboard's More): "Update
  * available · 1.0.1" when a newer version is listed, and "Send for review…" in a build with a marketplace, with the
- * last submission's status at its right. `opened`: the suite itself is open (its dashboard), so a receipt still in
- * review is read again. `items` go inside the menu; `layers` (the dialog and a failed update's notice) go outside it,
- * because the menu's content unmounts when it closes.
+ * last submission's status at its right (read again when the suite opens: `SuiteView`). `items` go inside the menu;
+ * `layers` (the dialog and a failed update's notice) go outside it, because the menu's content unmounts when it closes.
  */
-export function useMarketMenu(suite: { id: SuiteId; name: string }, opened = false): { items: ReactNode; layers: ReactNode } {
+export function useMarketMenu(suite: { id: SuiteId; name: string }): { items: ReactNode; layers: ReactNode } {
   const setup = useMarketSetup();
   const listed = useMarketUpdate(suite.id);
   const submission = useSubmission(suite.id);
@@ -36,10 +35,6 @@ export function useMarketMenu(suite: { id: SuiteId; name: string }, opened = fal
   const [failed, setFailed] = useState<string | null>(null);
   // A suite's own window has no Marketplace or AI Suites page to show the review on, so these stay in the main window.
   const canSend = Boolean(setup?.serverUrl) && !windowSuite;
-
-  useEffect(() => {
-    if (opened && canSend) refreshSubmissions(suite.id);
-  }, [opened, canSend, suite.id]);
 
   const startUpdate = () => {
     setUpdating(true);

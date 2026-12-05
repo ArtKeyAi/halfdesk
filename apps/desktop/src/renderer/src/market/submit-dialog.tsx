@@ -235,12 +235,18 @@ function SubmitForm({
             Send {preview.name} for review
           </DialogTitle>
           <DialogDescription className="mt-1">The Halfdesk team checks every suite before it’s listed. Nothing is public until then.</DialogDescription>
-          {submission && <SubmissionStatus submission={submission} onLeave={onClose} className="mt-3 border-t border-border pt-3" />}
         </div>
         <CloseButton onClose={onClose} disabled={sending} />
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 pb-6">
+        {submission && (
+          <section aria-label="Last sent" className="flex flex-col gap-1.5 border-b border-border pb-4">
+            <p className="text-label text-fg">Last sent</p>
+            <SubmissionStatus submission={submission} onLeave={onClose} />
+          </section>
+        )}
+
         {blocked && (
           <div role="alert" className="rounded-md bg-status-waiting-subtle px-4 py-3">
             <p className="flex items-center gap-2 text-body font-medium text-fg">

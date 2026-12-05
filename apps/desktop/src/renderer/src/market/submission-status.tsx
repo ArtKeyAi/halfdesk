@@ -1,5 +1,5 @@
 import { submissionState, type MarketSubmission } from '@halfdesk/types';
-import { ArrowUpRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { cn, StatusDot, type StatusTone } from '@halfdesk/ui';
 import { openAppPage } from '@/lib/navigate';
 import { requestMarketSuite } from './store';
@@ -40,7 +40,7 @@ export function SubmissionStatus({ submission, onLeave, className }: { submissio
             }}
           >
             View its page
-            <ArrowUpRight className="size-3.5 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
+            <ChevronRight className="size-3.5 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
           </button>
         )}
       </p>

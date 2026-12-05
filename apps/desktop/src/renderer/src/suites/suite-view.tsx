@@ -19,6 +19,7 @@ import { useHotkey } from '@/lib/use-hotkey';
 import { whenLeaving } from '@/lib/leave-guard';
 import { showDashboard } from '@/lib/rail';
 import { windowSuite } from '@/lib/suite-window';
+import { refreshSubmissions } from '@/market/store';
 import type { Focus } from '@/editor/context';
 import { cn } from '@halfdesk/ui';
 import { ActionPanel } from './action-panel';
@@ -74,9 +75,10 @@ export function SuiteView({
     }
   };
 
-  // Loads once per suite; later changes arrive through `suites.changed`.
+  // Loads once per suite; later changes arrive through `suites.changed`. A receipt still in review is read again.
   useEffect(() => {
     if (!initial) void load();
+    refreshSubmissions(suiteId);
   }, [suiteId]);
 
   const current = useRef(suite);
