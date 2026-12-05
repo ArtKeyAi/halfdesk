@@ -4,6 +4,35 @@ A running log of progress and decisions. Newest entries at the bottom of the log
 
 ## Now
 
+- **Send for review replaces owner publishing, in the app, the chat and `halfdesk publish`: on `main`, not in an
+  installer yet** (2026-12-06, `suites\_fixes\app-submit-brief.md`; your words: "i don't like that a normal user will
+  see publishing i am ok with him have the way to publish and it goes to me in request but not liking that he have the
+  way to add keys i think its confusing").
+  - **Gone from the app:** Settings → Publishing (admin token, Make a key, Use an existing key), New publisher, Hide
+    review, the chat's `market_publish`, `market_publishers`, `market_create_publisher`, `market_hide_review` and
+    `market_useSigningKey` (the secure signing-key card). The orchestrator no longer reads `market:admin-token` or
+    `market:signing-key`; it deletes neither, since the keychain may hold the only copy of the official private key.
+    `OFFICIAL_KEYS` and the signature check on install stay.
+  - **Send for review** ("Send for review…" in a suite's menu; "Send for review" beside the Marketplace's search):
+    slug, category, tagline (140), description from `suite.yaml`, what's new, screenshots from the suite folder with
+    captions, credits, source link, your name (remembered on this computer), an optional email only the Halfdesk team
+    sees, and a note. It sends `POST /v1/submissions`. "Sent for review. The Halfdesk team checks every suite before
+    it's listed."
+  - **Receipts:** each suite's last submission is kept in `<data>/market/submissions.json` and shown as "In review",
+    "Published" (with its page) or "Not accepted" (with the reason): in the suite's menu, the dialog and a "Sent for
+    review" list at the end of the Marketplace home. Receipts still in review are read again when the suite or the
+    Marketplace opens, never on a timer; one that can't be read keeps its status.
+  - **Chat:** `market_submit_preview`, `market_submit` (a confirm card first) and `market_submissions`.
+  - **What a submission leaves out:** data, the suite's context, `rules.md` (learned rules) and `preferences.md` (your
+    taste settings), and a literal secret stops it.
+  - **Decision: Export keeps `rules.md` and `preferences.md`,** with or without data, as it keeps the context. An Export
+    is your suite as you made it, for another computer of yours or someone you hand it to; a submission is for
+    strangers. Both files are app-owned (the learning loop and the dashboard's parameters write them; no suite ships
+    one), and an update never removes yours when a package lacks them (they're not in the merge's base).
+  - **`halfdesk publish`** packs the same way and sends the same submission to `--server` (default
+    `https://api.halfdesk.io`) with `--author`, `--email`, `--source`, `--note`; `--yes` is still the go-ahead. The
+    pull requests to `ArtKeyAi/awesome-suites` are gone, so every request reaches one queue. Not published to npm.
+
 - **Halfdesk starts with the computer by default, on Windows, macOS and Linux: on `main`, not in an installer yet**
   (2026-12-04, `suites\_fixes\startup-brief.md`; your words: "now i want the app start with device startup on windows ,
   Linux and macOS").
