@@ -25,6 +25,7 @@ export * from './desktop';
 export * from './transfer';
 export * from './providers';
 export * from './market';
+export * from './submissions';
 export * from './updates';
 export * from './app-settings';
 export * from './devlog';
