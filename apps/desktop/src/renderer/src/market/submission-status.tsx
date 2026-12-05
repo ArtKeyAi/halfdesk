@@ -35,7 +35,8 @@ export function SubmissionStatus({ submission, onLeave, className }: { submissio
             className="pressable ml-auto inline-flex shrink-0 items-center gap-0.5 rounded-xs text-body text-fg hover:underline"
             onClick={() => {
               onLeave?.();
-              requestMarketSuite(receipt.slug);
+              // The owner may change the slug when approving: the published one is the page.
+              requestMarketSuite(receipt.published?.slug ?? receipt.slug);
               openAppPage('market');
             }}
           >

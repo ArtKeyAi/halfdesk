@@ -66,7 +66,8 @@ export async function submitPreview({ context, store }: SubmitDeps, suiteId: str
     suiteId,
     name,
     version,
-    slugSuggestion: last?.listing.slug ?? slugFrom(name),
+    // The owner may change the slug on approval: the published one wins.
+    slugSuggestion: last?.receipt.published?.slug ?? last?.listing.slug ?? slugFrom(name),
     description: (loaded.ok ? loaded.suite.description : null)?.trim().slice(0, 20000) ?? '',
     last: last?.listing ?? null,
     author: store.author(),
@@ -109,11 +110,12 @@ export async function submitSuite({ context, client, store, workDir }: SubmitDep
     form.set('submission', JSON.stringify(input));
     for (const [index, shot] of screenshots.entries()) form.set(`screenshot${index}`, new Blob([shot.data], { type: shot.type }), shot.name);
     const receipt = await client.json(endpoint(SUBMISSION_HTTP.submit), SubmissionReceipt, form, { timeoutMs: 10 * 60_000 });
-    if (receipt.slug !== listing.slug || receipt.version !== loaded.suite.version) {
-      throw new Error('The marketplace answered about another suite or version. Check with the Halfdesk team before sending it again.');
-    }
+    // The server holds it now, so the receipt is kept whatever it says.
     store.saveSubmission(params.suiteId, { name, receipt, listing });
     store.saveAuthor(input.author.name);
+    if (receipt.slug !== listing.slug || receipt.version !== loaded.suite.version) {
+      throw new Error(`The marketplace took it as ${receipt.slug} ${receipt.version}, not ${listing.slug} ${loaded.suite.version}. It's in review as that; tell the Halfdesk team in a note if it's wrong.`);
+    }
     return { suiteId: params.suiteId, name, receipt };
   } finally {
     removeTree(work);
