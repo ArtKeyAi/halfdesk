@@ -10,7 +10,8 @@ installs only packages signed with a key built into it.
   - Development runs and test instances (`HALFDESK_TEST_INSTANCE=1`) never use the built-in server. They use only
     `HALFDESK_SERVER_URL`, and a release build takes that only in the update self-test.
 - **The official signing key** is `7f7dc3a669b6e0ba`. Its public half is in `OFFICIAL_KEYS`
-  (`apps/orchestrator/src/market/keys.ts`). Its private half stays with the owner and never goes into the repo.
+  (`apps/orchestrator/src/market/keys.ts`). Its private half never goes into the repo, and since 2026-12-06 never into
+  the app either: the server signs what the owner approves.
 
 ## The server's settings
 
@@ -21,7 +22,8 @@ SIGNING_KEYS={"7f7dc3a669b6e0ba":"xTQFbT76a5INaszu6odcQ5Lcy7Z73L6Vs9rZI9UYSvQ="}
 ```
 
 It also needs `ADMIN_TOKEN`, the owner's admin token (at least 32 characters). Without it the admin API is off, and
-neither a release nor a publish works.
+neither a release nor an approval works. To sign the submissions the owner approves, it needs the official key's
+private half too; the server's README names that setting.
 
 ## Publish an app update
 
@@ -55,15 +57,16 @@ A Mac build without a Developer ID can't install updates itself, so its app offe
 
 ## Publish a suite
 
-1. **On the publishing computer**, open Settings → Publishing → Set up publishing:
-   - paste the admin token; it goes straight to the keychain;
-   - under Signing key, click **Use an existing key** and paste the official key's private half (base64 PKCS#8). It
-     goes straight to the keychain. The app shows the key id it derived (`7f7dc3a669b6e0ba`) and refuses any key that
-     isn't official.
+The app has no owner publishing (2026-12-06): every suite, Halfdesk's own included, goes through the same review.
 
-   The chat can do the same: ask it to use your signing key, and it opens a secure card for the key. The key never
-   goes into the chat.
-2. **Set a version** in the suite's `suite.yaml` (`version:`), higher than the one listed now.
-3. **Publish it:** on the suite, open More → **Publish to marketplace…**. The dialog shows the files and size and
-   anything that blocks publishing, such as a missing version or secrets it found. The package is signed on this
-   computer and uploaded.
+1. **Set a version** in the suite's `suite.yaml` (`version:`), higher than the one listed now.
+2. **Send it for review,** from any computer:
+   - in the app, on the suite, More → **Send for review…** (or ask the chat). The dialog shows the files and size and
+     anything that blocks it, such as a missing version or secrets it found;
+   - or from a suite project, `npx halfdesk publish --tagline … --category … --author … --yes`.
+
+   Both send `POST /v1/submissions`: the export without data, context, `rules.md` or `preferences.md`, the listing and
+   the screenshots.
+3. **Approve it** on the website's admin page (`/admin`, with the admin token), picking the publisher. The server
+   signs it with the official key and lists it. The sender's app shows "Published" the next time the suite or the
+   Marketplace opens.
