@@ -20,7 +20,8 @@ jobs:
   build:
     name: ${{ matrix.dist }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # The Mac job waits for Apple's notarization, and a new Developer ID's first submissions take over 20 minutes.
+    timeout-minutes: ${{ matrix.dist == 'mac' && 120 || 20 }}
     env:
       # M8: code signing turns on only once its secrets exist. Nothing is bought yet (Apple Developer ID, Azure
       # Artifact Signing). `secrets` can't be read in a step's `if`, so these say whether they're set.
