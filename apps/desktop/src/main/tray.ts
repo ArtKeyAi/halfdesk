@@ -52,8 +52,8 @@ export async function createAppTray(actions: TrayActions) {
 export type AppTray = Awaited<ReturnType<typeof createAppTray>>;
 
 /**
- * There's no icon asset yet. Windows uses the executable's own icon; macOS gets a drawn template image (the menu bar
- * colours it), and Linux the same mark in a grey that reads on light and dark panels.
+ * Windows uses the executable's own icon (`build/icon.ico`); macOS gets the Halfdesk mark as a template image (the menu
+ * bar colours it), and Linux the same mark in a grey that reads on light and dark panels.
  */
 async function trayIcon(): Promise<NativeImage> {
   if (process.platform === 'win32') {
@@ -69,37 +69,24 @@ async function trayIcon(): Promise<NativeImage> {
     }
   }
   const template = process.platform === 'darwin';
-  const grey = template ? 0 : 0x8f;
-  const image = nativeImage.createFromBitmap(drawMark(16, grey), { width: 16, height: 16 });
-  image.addRepresentation({ scaleFactor: 2, width: 32, height: 32, buffer: drawMark(32, grey) });
+  const [one, two] = TRAY_MARK[template ? 'black' : 'grey'];
+  const image = nativeImage.createFromBuffer(Buffer.from(one, 'base64'), { scaleFactor: 1 });
+  image.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(two, 'base64') });
   if (template) image.setTemplateImage(true);
   return image;
 }
 
-/** A rounded square with a dot, as premultiplied BGRA pixels, 4×4 supersampled. Drawn on a 16-unit grid. */
-function drawMark(size: number, grey: number): Buffer {
-  const unit = size / 16;
-  const pixels = Buffer.alloc(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let hits = 0;
-      for (let sy = 0; sy < 4; sy++) {
-        for (let sx = 0; sx < 4; sx++) {
-          if (inMark((x + (sx + 0.5) / 4) / unit - 8, (y + (sy + 0.5) / 4) / unit - 8)) hits++;
-        }
-      }
-      const alpha = Math.round((hits / 16) * 255);
-      const value = Math.round((grey * alpha) / 255);
-      pixels.set([value, value, value, alpha], (y * size + x) * 4);
-    }
-  }
-  return pixels;
-}
-
-/** `x` and `y` from the centre: a 1.5-unit outline of a 13-unit square with 3.5-unit corners, and a dot. */
-function inMark(x: number, y: number): boolean {
-  const qx = Math.abs(x) - 3;
-  const qy = Math.abs(y) - 3;
-  const box = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - 3.5;
-  return (box <= 0 && box >= -1.5) || Math.hypot(x, y) <= 2.25;
-}
+/**
+ * The Halfdesk mark (the website's logo, `logo/halfdesk-mark.svg`) as 16 and 32 px PNGs: black for the macOS template
+ * image, grey (#8f8f8f) for Linux panels. Small enough to keep in code, so no asset path differs between dev and builds.
+ */
+const TRAY_MARK = {
+  black: [
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAoUlEQVR4nMyRMQqEMBBFk7Bss9tttcfRi3gGr+IFRDvPYONxLKxEUbTQr0xEhkTEIPjhMXHy52MSJRylqIagJsLdvu5PjM0nydiAD61b8DX0uVafDpjYpq3PJZVw1G0BP6qFuBjgU/XAHwSgNBlfloAIvEFOgynoQcaNZ267oD9ZjlXx+dPPZfE96Bm7A093tNYBCRgNwwOId9/at/WlcNQMAAD//4wl01oAAAAGSURBVAMAWw4mIFhAbSsAAAAASUVORK5CYII=',
+    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABOElEQVR4nOyVu2oCQRSGz5oybUIkr5AiL5AqJF0gTSCB2PgMtoJvYqEiCiqCpYKFPoMg2ApeS2v9xxuHmXFnZhXXYn74inOZsz+7szMJilkJilncQBIUwASs90z2uaRmra7fhDIvYAMr4Jf0qoI/KRfWb9JxHjcwBw8nFizAo5QL6zfpOI8bWBsWBVJs6jdpO++mNqE34A3cvIEnKR7QBeRi4FWKc2BEZ8rlIKqDH01enOtv4BukyPHZLgaE3kE3pP4JiqR+rpMGXDdhGXyE1Nvgnxzk+gYOKoEm6IGZpp4HabJ4dlQDXEOQBTWW+wItupIBIfFLvrD4GYzpigbkWTbz/HXsDXgDioElRdfSMqfUuIEORVdbk+vY9N+xZJ92J5i4Xu/JTlPQABmwkmq6eUp/QDEr9k24AQAA//842te/AAAABklEQVQDAHE2Q817hpd+AAAAAElFTkSuQmCC',
+  ],
+  grey: [
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA2klEQVR4nLRRSwrCMBBNSshGXLnR26gX8QLdpNC1SPcNSPeiuPEMInocXbhyoZjSOlNSGEqU0tgHzRvevHnNJ2CeELikaaqAVlZbRlGkqc45H9KhsiwftS+wWoIma0yIN2kOI6hPWGFAms7aEVL1AuaJfgKyLBvZ8sK6BOR5PkdWSs2MMRM47wJu/uryCpdYFMVaay0h6BjHMQ7u4ElfwIdWO4A/joH2QogbBJ1Rk1KeWNsjNDDFJQzDe9eAn/hPANzw85uB9lx1vYMtfMYx/AbaEKnyUZ0zT3wAAAD//xBv2EYAAAAGSURBVAMABsBSCmr+dDoAAAAASUVORK5CYII=',
+    'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABlklEQVR4nOxXu0rEQBSdvPwCRf0AEWz8B3X9AkVBLWzsAnmQbcU2RZIvsFGsFrHVXbCwtxQLa3GF/YJg4omYMJtkkkkMBGEODJk7596bkzuTGyKTniGTnqGmE9d1VzRNczHdxVj+XZ5iPIRhOAQ+6ECGfx0K+TIBSBbgcpALSBKfgFvA9ZAmGP51KOTLtiCO421WVBlX5V8HOjargCRJi6yAMq7Kvw50bO+HUAgQAv6PgCAI5rod3uUX0gG4BURRtEnbeJfPIeKN/BFNtuCMNkzTHFmWtYa+vgpzH2KuSQtI6cT3/bjOGVXYsm37kcVjmwYQckU4Pk54gJ97NzqEKPuN53k7LN4wjDFEHpEmOdMJTwVSJOXGuMPNnhzH+czzEHkJsadVOVpVIAWSH8uyPFJVdQrhrxh7NA/uljdXF31gHdW4oBcURXnmjO2mEaEiG7St6/o7Z6hoxUKAEDAnYEbaY8a5VuBoARPSEmhE45LlCY9/9l+Az6qB1vqFpjKAuUT4kPxq3aP1DvMEI1/BXyI9o/dD+A0AAP//jC+/SQAAAAZJREFUAwBB9JDBuiX3BgAAAABJRU5ErkJggg==',
+  ],
+} as const;

@@ -1,4 +1,5 @@
 import { BookOpenText, CalendarClock, Layers, ListChecks, MessageSquare, Plus, Settings, SquareTerminal, Store, Workflow, X, type LucideIcon } from 'lucide-react';
+import { HalfdeskMark } from '@/components/halfdesk-mark';
 import { UpdateNotice } from '@/components/update-notice';
 import type { ReactElement } from 'react';
 import { platform } from '@/lib/api';
@@ -69,7 +70,10 @@ export function Sidebar({
       <div className={cn(layer, rail || hidden ? 'pointer-events-none opacity-0' : 'opacity-100')} style={{ width: SIDEBAR_WIDTH }} inert={rail || hidden}>
         {/* On macOS the traffic lights sit at the left of this row. */}
         <div className={cn('drag flex h-11 shrink-0 items-center pr-4', platform === 'darwin' ? 'pl-20' : 'pl-4')}>
-          <span className="text-body font-semibold tracking-[-0.01em] text-fg">Halfdesk</span>
+          <span className="flex items-center gap-2 text-body font-semibold tracking-[-0.01em] text-fg">
+            <HalfdeskMark className="size-4 shrink-0" />
+            Halfdesk
+          </span>
         </div>
         <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 px-2 pt-2 pb-2">
           {pages.map(({ id, label, icon }, index) => (
