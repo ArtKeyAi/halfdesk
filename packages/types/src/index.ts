@@ -28,6 +28,7 @@ export * from './market';
 export * from './submissions';
 export * from './market-submit';
 export * from './updates';
+export * from './releases';
 export * from './app-settings';
 export * from './devlog';
 export * from './devmode';
