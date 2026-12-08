@@ -37,21 +37,26 @@ private half too; the server's README names that setting.
 
    For Windows only, a local build works too: `pnpm --filter @halfdesk/desktop run dist --win` writes
    `apps/desktop/release/`.
-3. **Upload each folder to the feed** from the server repo's `api` folder, with `SERVER_URL` and `ADMIN_TOKEN` in
-   `api/.env` or the environment:
+3. **Upload each folder to the feed** from the server repo's `api` folder. The live server's address and admin token
+   go in `api/.env.live`, which is git-ignored and read only by the `:live` commands:
 
    ```
    SERVER_URL=https://api.halfdesk.io
    ADMIN_TOKEN=<the admin token>
-   pnpm release stable <folder>
+   ```
+
+   Then, once per folder (win, mac, linux):
+
+   ```
+   pnpm release:live beta <folder>
    ```
 
    The script uploads the installers first and the `latest*.yml` files last, so no app sees a version before its
-   files are there. Run it once per folder (win, mac, linux). Use `beta` instead of `stable` to try a release on the
-   beta channel first.
+   files are there. Try a release on `beta` first, then run the same commands with `stable`. Plain `pnpm release`
+   reads `api/.env`, which is a local server's.
 4. **Check the feed:** `https://api.halfdesk.io/updates/stable/latest.yml` shows the new version. Installed apps find it
    within 4 hours, or at once with Settings → Updates → Check now.
-5. **Roll out gradually (optional):** run `pnpm admin rollout stable <0-100>`.
+5. **Roll out gradually (optional):** run `pnpm admin:live rollout stable <0-100>`.
 
 A Mac build without a Developer ID can't install updates itself, so its app offers the `.dmg` to download instead.
 
