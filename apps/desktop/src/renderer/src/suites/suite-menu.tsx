@@ -35,7 +35,7 @@ export function SuiteMenu({
     toDialog.current = action === 'remove';
     onAction(action);
   };
-  // M8: "Update available" and "Publish to marketplace…", when they apply.
+  // M8: "Update available" and "Send for review…", when they apply.
   const market = useMarketMenu({ id: suiteId, name });
   return (
     <>

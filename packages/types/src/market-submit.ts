@@ -19,7 +19,7 @@ export const SubmitPreview = z.object({
   slugSuggestion: MarketSlug,
   /** `suite.yaml`'s description, the listing's to start from. */
   description: z.string(),
-  /** The listing this suite was last sent with, to start from again. */
+  /** The listing this suite was last sent with, to start from again; its changelog only when it was this version. */
   last: SubmissionListing.nullable(),
   /** The author name last sent from this machine; '' the first time. */
   author: z.string(),

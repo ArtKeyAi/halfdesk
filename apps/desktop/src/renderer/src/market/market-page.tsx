@@ -1,7 +1,7 @@
 import type { MarketHome, MarketSetup } from '@halfdesk/types';
 import { ChevronLeft, CloudOff, Import, Search, Store } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, cn, EmptyState, formatCount, Input, Kbd, LoadingButton, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
+import { Button, cn, EmptyState, Input, Kbd, LoadingButton, plural, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { ServiceDown } from '@/components/ui/service-down';
 import { call, errorMessage, useDataMode, useServiceRunning, type DataMode } from '@/lib/data';
 import { DataScope } from '@/lib/data-scope';
@@ -264,7 +264,7 @@ function Market() {
           {/* Until the totals come, a bar of their width holds the line, so the row wraps as it will when they arrive. */}
           <p className="text-caption text-fg-tertiary tabular-nums">
             {home ? (
-              `${formatCount(home.totals.suites)} suites from ${formatCount(home.totals.publishers)} publishers`
+              `${plural(home.totals.suites, 'suite', 'suites')} from ${plural(home.totals.publishers, 'publisher', 'publishers')}`
             ) : (
               <>
                 {' '}

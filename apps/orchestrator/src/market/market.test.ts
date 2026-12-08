@@ -445,9 +445,10 @@ describe('market', () => {
     expect(stored!.form.get('screenshot0')).toBeInstanceOf(File);
     expect(events.filter((event) => event.name === 'market.submissions').at(-1)?.payload).toEqual([sent]);
 
-    // The next one starts from this listing and author, and counts exactly what was sent.
+    // The next one starts from this listing and author (its What's new too, as the version is the same), and counts
+    // exactly what was sent.
     preview = await call<SubmitPreview>('market.submitPreview', { suiteId: suite.id });
-    expect(preview).toMatchObject({ slugSuggestion: 'sample', author: 'Ada', last: { tagline: 'Short notes about a topic.' }, problems: [] });
+    expect(preview).toMatchObject({ slugSuggestion: 'sample', author: 'Ada', last: { tagline: 'Short notes about a topic.', changelog: 'First release.' }, problems: [] });
     expect(preview.files).toBe(files.length);
 
     // A receipt read again only while in review; one the server can't answer keeps its status.
@@ -459,6 +460,9 @@ describe('market', () => {
     const asked = receipts();
     await call('market.submissions', { refresh: true });
     expect(receipts()).toBe(asked);
+    // A new version starts with an empty What's new.
+    writeFileSync(join(suite.folder, 'suite.yaml'), readFileSync(join(suite.folder, 'suite.yaml'), 'utf8').replace('version: 1.0.0', 'version: 1.0.1'));
+    expect((await call<SubmitPreview>('market.submitPreview', { suiteId: suite.id })).last).toMatchObject({ tagline: 'Short notes about a topic.', changelog: '' });
     expect(keychain.values).toEqual({});
     await service.closeAll();
   });

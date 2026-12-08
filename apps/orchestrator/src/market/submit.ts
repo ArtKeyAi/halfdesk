@@ -69,7 +69,8 @@ export async function submitPreview({ context, store }: SubmitDeps, suiteId: str
     // The owner may change the slug on approval: the published one wins.
     slugSuggestion: last?.receipt.published?.slug ?? last?.listing.slug ?? slugFrom(name),
     description: (loaded.ok ? loaded.suite.description : null)?.trim().slice(0, 20000) ?? '',
-    last: last?.listing ?? null,
+    // "What's new" belongs to a version: kept only when this version is sent again (after "Not accepted").
+    last: last ? { ...last.listing, changelog: last.receipt.version === version ? last.listing.changelog : '' } : null,
     author: store.author(),
     files,
     bytes,

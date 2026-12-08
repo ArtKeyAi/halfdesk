@@ -165,7 +165,7 @@ function SubmitForm({
   const [tagline, setTagline] = useState(last?.tagline ?? '');
   const [description, setDescription] = useState(last?.description ?? preview.description);
   const [descView, setDescView] = useState<'write' | 'preview'>('write');
-  const [changelog, setChangelog] = useState(last ? '' : 'First release.');
+  const [changelog, setChangelog] = useState(last ? last.changelog : 'First release.');
   const [sourceUrl, setSourceUrl] = useState(last?.sourceUrl ?? '');
   const [creditName, setCreditName] = useState(last?.credits?.name ?? '');
   const [creditUrl, setCreditUrl] = useState(last?.credits?.url ?? '');
