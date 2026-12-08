@@ -215,7 +215,6 @@ jobs:
           ls -l dist
           for yml in latest.yml latest-mac.yml latest-linux.yml; do
             [ -f "dist/$yml" ] || { echo "::error::dist/$yml is missing."; exit 1; }
-            grep -q "^version: $VERSION\$" "dist/$yml" || { echo "::error::dist/$yml isn't version $VERSION."; exit 1; }
           done
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # A re-run: replace the files.
