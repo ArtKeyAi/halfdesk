@@ -27,38 +27,55 @@ private half too; the server's README names that setting.
 
 ## Publish an app update
 
-1. **Raise the version** in `apps/desktop/package.json`. The app updates only to a higher version.
-2. **Build the installers.** Push to `main`: CI builds Windows, macOS and Linux and keeps them as the run's artifacts
-   `halfdesk-win`, `halfdesk-mac` and `halfdesk-linux`. Download each into its own folder:
+Since 2026-12-08 a version tag builds the release, and the owner's click on the website's admin page puts it in the
+feed. No admin token or signing key goes into GitHub.
+
+1. **Raise the version** in `apps/desktop/package.json`, and commit. The app updates only to a higher version.
+2. **Tag it and push the tag:**
 
    ```
-   gh run download <run id> -n halfdesk-win -D release\win
+   git tag v0.1.2
+   git push origin v0.1.2
    ```
 
-   For Windows only, a local build works too: `pnpm --filter @halfdesk/desktop run dist --win` writes
-   `apps/desktop/release/`.
-3. **Upload each folder to the feed** from the server repo's `api` folder. The live server's address and admin token
-   go in `api/.env.live`, which is git-ignored and read only by the `:live` commands:
+   The tag must be the version with a `v`, or the release job fails.
+3. **Wait for CI** (the Build workflow on the tag). It builds and signs Windows, macOS and Linux, runs the update
+   self-test, then the `release` job makes a GitHub **pre-release** "Halfdesk 0.1.2" with every feed file: the
+   installers, blockmaps, the mac zip and dmg, the AppImage and deb, and `latest.yml`, `latest-mac.yml`,
+   `latest-linux.yml`. A pre-release reaches no one: apps read only the server's feed, and the website's download band
+   reads GitHub's `/releases/latest`, which skips pre-releases.
+4. **Release to Beta:** on the website's admin page (`/admin`) → **Releases**, pick the version → **Release to Beta**.
+   - The server copies each installer from GitHub into its storage, at `https://api.halfdesk.io/updates/beta/`, and
+     checks its size and sha512 against the release's `latest*.yml`.
+   - It writes the `latest*.yml` files last, and only if every file matched. A failed copy shows why and changes
+     nothing apps see.
+5. **Test it** on a beta install (Settings → Updates → channel Beta → Check now).
+6. **Release to Stable** the same way. Pick a rollout percentage there to start a staged rollout with the release, or
+   change it later from the Releases tab (`PATCH /admin/updates/stable/rollout`). A stable release newer than beta's
+   also becomes beta's.
+7. **Check the feed:** `https://api.halfdesk.io/updates/stable/latest.yml` shows the new version. Installed apps find it
+   within 4 hours, or at once with Settings → Updates → Check now.
+
+A Mac build without a Developer ID can't install updates itself, so its app offers the `.dmg` to download instead.
+
+### The manual fallback: `pnpm release:live`
+
+When GitHub or the copy can't be used, upload a build's files yourself from the server repo's `api` folder.
+
+1. Download each CI artifact (`halfdesk-win`, `halfdesk-mac`, `halfdesk-linux`) into its own folder:
+   `gh run download <run id> -n halfdesk-win -D release\win`. For Windows only, a local build works too:
+   `pnpm --filter @halfdesk/desktop run dist --win` writes `apps/desktop/release/`.
+2. Put the live server's address and admin token in `api/.env.live`. It's git-ignored and read only by the `:live`
+   commands:
 
    ```
    SERVER_URL=https://api.halfdesk.io
    ADMIN_TOKEN=<the admin token>
    ```
 
-   Then, once per folder (win, mac, linux):
-
-   ```
-   pnpm release:live beta <folder>
-   ```
-
-   The script uploads the installers first and the `latest*.yml` files last, so no app sees a version before its
-   files are there. Try a release on `beta` first, then run the same commands with `stable`. Plain `pnpm release`
-   reads `api/.env`, which is a local server's.
-4. **Check the feed:** `https://api.halfdesk.io/updates/stable/latest.yml` shows the new version. Installed apps find it
-   within 4 hours, or at once with Settings → Updates → Check now.
-5. **Roll out gradually (optional):** run `pnpm admin:live rollout stable <0-100>`.
-
-A Mac build without a Developer ID can't install updates itself, so its app offers the `.dmg` to download instead.
+3. Run `pnpm release:live beta <folder>` once per folder, then the same with `stable`. It uploads the installers first
+   and the `latest*.yml` files last. Plain `pnpm release` reads `api/.env`, which is a local server's.
+4. Roll out with `pnpm admin:live rollout stable <0-100>`.
 
 ## Publish a suite
 
