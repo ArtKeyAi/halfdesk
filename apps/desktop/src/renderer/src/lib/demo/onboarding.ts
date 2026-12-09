@@ -1,4 +1,5 @@
 import {
+  AGENT_PROGRAMS,
   RpcError,
   ToolId,
   type AgentServerMatch,
@@ -104,7 +105,6 @@ interface Plan {
 const failure =
   'Couldn’t finish: the orchestrator answered EACCES: permission denied, open \'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\AppData\\Roaming\\Halfdesk\\suites\\wrst0009\\setup.json\'. Another program (often an antivirus scan or a synced folder) has the file open. Close it, then try again.';
 
-const AGENT_LABEL: Record<ConfigAgent, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' };
 
 export function onboardingDemo(context: DemoContext, base: Record<string, Handler>): Record<string, Handler> {
   const { sleep, fixture, emit } = context;
@@ -480,7 +480,7 @@ export function onboardingDemo(context: DemoContext, base: Record<string, Handle
           continue;
         }
         // Values go straight to the keychain; a server the user signed in to there gets Halfdesk's own sign-in.
-        for (const slot of match.slots) await context.request('keys.set', { name: slot, value: 'demo-value', label: `Imported from ${AGENT_LABEL[match.agent]}` });
+        for (const slot of match.slots) await context.request('keys.set', { name: slot, value: 'demo-value', label: `Imported from ${AGENT_PROGRAMS[match.agent]}` });
         addServer(plan, item.need, {
           id: `srv_agent_${item.need}`,
           name: item.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 64) || item.need,
@@ -576,7 +576,7 @@ export function onboardingDemo(context: DemoContext, base: Record<string, Handle
       const find: McpFind = { id, suiteId, need: name, status: 'searching', progress: [], modelLabel: null, proposal: null, error: null, startedAt: Date.now() };
       const host = typeof need.found === 'string' ? `${name}.com` : (safeHost(need.found.source.url) ?? 'the vendor’s site');
       const steps: Array<[number, Partial<McpFind>]> = [
-        [400, { modelLabel: worst ? 'GPT-5 mini (Codex, ChatGPT plan, low effort, a long label for the worst case)' : 'GPT-5 mini' }],
+        [400, { modelLabel: worst ? 'GPT-5 mini (OpenAI subscription, ChatGPT plan, low effort, a long label for the worst case)' : 'GPT-5 mini' }],
         [900, { progress: [`Searching the MCP Registry for “${name}”`] }],
         [1800, { progress: [`Searching the MCP Registry for “${name}”`, `Reading ${host}`] }],
         [2600, { progress: [`Searching the MCP Registry for “${name}”`, `Reading ${host}`, 'Checking what it proposes'] }],

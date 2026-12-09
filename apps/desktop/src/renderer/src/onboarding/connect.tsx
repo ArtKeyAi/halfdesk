@@ -1,4 +1,4 @@
-import { ToolId, type AgentServerMatch, type KeyInfo, type McpFind, type McpServer, type RequirementFix, type RequirementItem } from '@halfdesk/types';
+import { AGENT_PROGRAMS, ToolId, type AgentServerMatch, type KeyInfo, type McpFind, type McpServer, type RequirementFix, type RequirementItem } from '@halfdesk/types';
 import { Check, ChevronDown, CircleCheck, Info, Play } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import {
@@ -32,7 +32,6 @@ import { AgentServers, type AgentImport } from './agent-servers';
 import { ConnectConfirm, planConnect, plannedRows, stepFor, summaryLine, type ConnectPlan } from './connect-all';
 import {
   agentLabel,
-  agentNames,
   agentOf,
   canSkip,
   isMissing,
@@ -494,7 +493,7 @@ export function Connect({
   const agentsImported = async ({ imported, missing, chosen }: AgentImport): Promise<string> => {
     await data.settle();
     void loadKeys();
-    const from = sentence([...new Set(chosen.map((match) => agentNames[match.agent]))]);
+    const from = sentence([...new Set(chosen.map((match) => AGENT_PROGRAMS[match.agent]))]);
     const keys = chosen.some((match) => match.slots.length > 0 && !match.signIn);
     const text = `Imported ${sentence(chosen.filter((match) => !missing.includes(match.name)).map((match) => match.name)) || 'nothing'} from ${from}.${keys ? ' Its values are in your keychain.' : ''}${missing.length > 0 ? ` Not there any more: ${missing.join(', ')}.` : ''}`;
     void imported;
@@ -651,13 +650,13 @@ export function Connect({
       if (plan.agents.length > 0 && !token.stopped) {
         const list = plan.agents.map((each) => each.item);
         setRunning('Importing from your agents’ config');
-        for (const { item, match } of plan.agents) say([item], `Importing from ${agentNames[match.agent]}`);
+        for (const { item, match } of plan.agents) say([item], `Importing from ${AGENT_PROGRAMS[match.agent]}`);
         try {
           const result = await call('env.importFromAgents', {
             suiteId,
             items: plan.agents.map(({ match }) => ({ agent: match.agent, name: match.name, need: match.need })),
           });
-          for (const { item, match } of plan.agents) if (result.missing.includes(match.name)) mark('error', item.id, `${match.name} isn’t in ${agentNames[match.agent]}’s config any more.`);
+          for (const { item, match } of plan.agents) if (result.missing.includes(match.name)) mark('error', item.id, `${match.name} isn’t in ${AGENT_PROGRAMS[match.agent]}’s config any more.`);
         } catch (cause) {
           failed(list, cause);
         }

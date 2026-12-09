@@ -1,9 +1,8 @@
-import type { AgentServerMatch, RequirementFix, RequirementItem } from '@halfdesk/types';
+import { AGENT_PROGRAMS, type AgentServerMatch, type RequirementFix, type RequirementItem } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { Checkbox } from 'radix-ui';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Button, cn, Notice } from '@halfdesk/ui';
-import { agentNames } from './describe';
 
 /**
  * Connect everything (Connect round 2, decision 12): one confirm that names every step, then the steps in the plan's
@@ -143,7 +142,7 @@ export function ConnectConfirm({
             note="Halfdesk read only the server names just now, never sign-in or token files. Values go straight to your keychain."
           >
             {plan.agents.map(({ item, match }) => (
-              <Name key={item.id} title={match.name} detail={match.file} aside={`${agentNames[match.agent]}, for ${item.title}`} />
+              <Name key={item.id} title={match.name} detail={match.file} aside={`${AGENT_PROGRAMS[match.agent]}, for ${item.title}`} />
             ))}
             {plan.agentsError && (
               <li>

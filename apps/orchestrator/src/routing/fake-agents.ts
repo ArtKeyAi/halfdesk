@@ -1,5 +1,5 @@
 import { usageLimitError, type AgentAdapter, type AgentSession, type McpLaunch } from '@halfdesk/agents';
-import type { AgentEvent, AgentId, ModelInfo, Tiers, UsageLimits } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentEvent, type AgentId, type ModelInfo, type Tiers, type UsageLimits } from '@halfdesk/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -128,14 +128,14 @@ export function fakeAgent(agent: FakeAgent): AgentAdapter {
 export function twoAgents(seen: FakeTurn[]) {
   const claude: FakeAgent = {
     id: 'claude',
-    name: 'Claude Code',
+    name: AGENT_NAMES.claude,
     models: [model('opus', 3, { family: 'claude-opus' }), model('sonnet', 2, { family: 'claude-sonnet' }), model('haiku', 1, { family: 'claude-haiku' })],
     tiers: { strong: 'opus', standard: 'sonnet', fast: 'haiku' },
     seen,
   };
   const codex: FakeAgent = {
     id: 'codex',
-    name: 'Codex',
+    name: AGENT_NAMES.codex,
     models: [model('gpt-big', 3, { family: 'gpt-astra' }), model('gpt-mid', 2, { family: 'gpt-sol' }), model('gpt-small', 1, { family: 'gpt-luna' })],
     tiers: { strong: 'gpt-big', standard: 'gpt-mid', fast: 'gpt-small' },
     seen,

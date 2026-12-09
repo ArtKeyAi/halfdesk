@@ -201,7 +201,7 @@ function demo(): Scenario {
       startedAt: r15,
       startedBy: 'schedule',
       inputs: { topic: 'Cold brew at home', tone: 'Friendly', images: true },
-      held: { until: Math.ceil((NOW + 2 * hour) / (5 * minute)) * 5 * minute, agentId: 'claude', reason: 'Claude Code’s 5-hour limit is used up' },
+      held: { until: Math.ceil((NOW + 2 * hour) / (5 * minute)) * 5 * minute, agentId: 'claude', reason: 'Claude subscription’s 5-hour limit is used up' },
       steps: [
         step(demoSteps[0]!, { status: 'done', summary: 'Found 4 angles; “cold brew at home” has the clearest intent.', usage: usage(48_000, 0.0209, 9400), startedAt: r15, endedAt: r15 + 48_000 }),
         step(demoSteps[1]!),
@@ -500,7 +500,7 @@ function worst(): Scenario {
     status: 'running',
     endedAt: null,
     startedBy: 'schedule',
-    held: { until: null, agentId: 'claude', reason: 'Claude Code’s usage limit is reached, and it gave no time for the reset.' },
+    held: { until: null, agentId: 'claude', reason: 'Claude subscription’s usage limit is reached, and it gave no time for the reset.' },
     steps: runs[4]!.steps.map((s, i) => ({ ...s, status: i === 0 ? 'done' : i === 1 ? 'running' : 'pending', summary: i === 0 ? s.summary : null, usage: i === 0 ? s.usage : null })),
     outputs: [],
   };

@@ -311,7 +311,7 @@ const significant = (rule: string) => new Set(rule.toLowerCase().match(/[a-z]{4,
 
 function learn(current: string[], text: string, worst: boolean): Learned {
   if (worst && /fail/i.test(text)) {
-    return { error: 'Claude Code’s fast tier didn’t answer within 60 seconds. Your words are kept with the run; leave the feedback again to retry.' };
+    return { error: 'Claude subscription’s fast tier didn’t answer within 60 seconds. Your words are kept with the run; leave the feedback again to retry.' };
   }
   if (text.trim().length < 12 || /^(thanks|thank you|great|looks good|nice|ok|okay|perfect|good job)\b/i.test(text.trim())) {
     return { rules: current, change: 'none', summary: 'That reads as a reaction to this run, not a lasting preference.' };
@@ -415,7 +415,7 @@ function worstRules(now: number): Array<[string, Rules]> {
           job('lrnwrst2', 'wrst0006', now - 3 * hour, {
             status: 'failed',
             text: 'Stop it.',
-            error: 'Codex’s fast tier returned a list that wasn’t one rule per line (line 14 had 1,284 characters), so nothing changed. Your words are kept with the run.',
+            error: 'OpenAI subscription’s fast tier returned a list that wasn’t one rule per line (line 14 had 1,284 characters), so nothing changed. Your words are kept with the run.',
           }),
         ],
       },

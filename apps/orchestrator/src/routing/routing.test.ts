@@ -51,8 +51,8 @@ describe('routing (M6b): the facade over the router', () => {
   it("refuses an agent that isn't signed in, and says when none is ready", async () => {
     const seen: FakeTurn[] = [];
     const { routing } = routingWith([{ ...twoAgents(seen).claude, signedIn: false }]);
-    await expect(routing.pick({ ...STEP, wanted: 'claude' })).rejects.toThrow("Claude Code isn't signed in");
-    await expect(routing.pick({ kind: 'chat', tier: 'standard', wanted: 'claude' })).rejects.toThrow("Claude Code isn't signed in.");
+    await expect(routing.pick({ ...STEP, wanted: 'claude' })).rejects.toThrow("Claude subscription isn't signed in");
+    await expect(routing.pick({ kind: 'chat', tier: 'standard', wanted: 'claude' })).rejects.toThrow("Claude subscription isn't signed in.");
     await expect(routing.pick(STEP)).rejects.toThrow('No agent is ready. Install one and sign in on the Agents page.');
     await expect(routing.pick({ kind: 'import', tier: 'strong' })).rejects.toThrow('No agent is ready to import. Install one and sign in on the Agents page.');
   });
@@ -65,10 +65,10 @@ describe('routing (M6b): the facade over the router', () => {
   });
 
   it("runs an agent that lists no models on its tier model, and never throws on a fixed agent", async () => {
-    const { routing } = routingWith([{ id: 'claude', name: 'Claude Code', models: [], tiers: { strong: 'big', standard: 'mid', fast: 'small' }, seen: [] }]);
+    const { routing } = routingWith([{ id: 'claude', name: 'Claude subscription', models: [], tiers: { strong: 'big', standard: 'mid', fast: 'small' }, seen: [] }]);
     // Nothing checked yet: no tiers, so the agent's own default runs.
-    expect(routing.on('claude', STEP)).toMatchObject({ agentId: 'claude', model: null, modelLabel: "Claude Code's default model" });
-    expect(routing.on('antigravity', STEP)).toMatchObject({ model: null, modelLabel: "Antigravity's default model" });
+    expect(routing.on('claude', STEP)).toMatchObject({ agentId: 'claude', model: null, modelLabel: "Claude subscription's default model" });
+    expect(routing.on('antigravity', STEP)).toMatchObject({ model: null, modelLabel: "Google AI subscription's default model" });
     expect(await routing.pick({ kind: 'rule', tier: 'fast' })).toMatchObject({ model: 'small', role: 'extraction' });
     expect(routing.on('claude', { kind: 'chat', tier: 'standard' })).toMatchObject({ model: 'mid', role: 'general' });
   });
@@ -87,7 +87,7 @@ describe('routing (M6b): the facade over the router', () => {
     const route = await routing.pick(STEP);
     expect(await routing.session(STEP, route, run, (error) => error)).toBeNull();
     expect(used.map((item) => item.agentId)).toEqual(['claude', 'codex']);
-    expect(used[1]).toMatchObject({ model: 'gpt-mid', movedFrom: 'claude', reason: 'moved from Claude Code (it hit its usage limit)' });
+    expect(used[1]).toMatchObject({ model: 'gpt-mid', movedFrom: 'claude', reason: 'moved from Claude subscription (it hit its usage limit)' });
     expect(events.some((event) => event.name === 'models.changed')).toBe(true);
     // Claude is limited now: movable work starts elsewhere; a pin stays and isn't retried.
     expect(await routing.pick(STEP)).toMatchObject({ agentId: 'codex', movedFrom: 'claude' });

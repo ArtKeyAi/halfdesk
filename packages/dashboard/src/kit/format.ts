@@ -9,7 +9,7 @@ import type {
   StepEstimate,
   Usage,
 } from '@halfdesk/types';
-import { isDeclined } from '@halfdesk/types';
+import { AGENT_NAMES, isDeclined } from '@halfdesk/types';
 import { formatCount, formatUsd, type StatusTone } from '@halfdesk/ui';
 import { formatFire } from './schedule';
 
@@ -39,13 +39,8 @@ export function formatTokens(tokens: number): string {
   return `${tokens < 10_000 ? formatCount(tokens) : compact.format(tokens)} tokens`;
 }
 
-/** Agents by name. `opencode` is the app's own engine behind the model providers, never shown by its own name. */
-export const agentNames: Record<AgentId, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  opencode: 'Model providers',
-  antigravity: 'Antigravity',
-};
+/** Agents by name, as the app shows them: each by the subscription it runs on ("Claude subscription"). */
+export const agentNames: Readonly<Record<AgentId, string>> = AGENT_NAMES;
 
 /** A status as the kit shows it: the dot's tone, whether it pulses, a check once finished well, and its label. */
 export interface Mark {
@@ -84,7 +79,7 @@ export function heldUntil(held: Held, now = Date.now()): string {
   return `Held until ${when.startsWith('today at ') ? when.slice('today at '.length) : when}`;
 }
 
-/** Why it's held, as a sentence: "Claude Code’s 5-hour limit is used up." */
+/** Why it's held, as a sentence: "Claude subscription’s 5-hour limit is used up." */
 export const heldReason = (held: Held) => `${held.reason.replace(/\.$/, '')}.`;
 
 export function runMark(run: RunInfo): Mark {

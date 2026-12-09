@@ -1,5 +1,5 @@
 import type { AdapterContext, AgentAdapter } from '@halfdesk/agents';
-import type { AgentId } from '@halfdesk/types';
+import { AGENT_PROGRAMS, type AgentId } from '@halfdesk/types';
 import type { Activity } from '../activity';
 import type { Emit, HandlerGroup } from '../handlers';
 import type { Keychain } from '../keychain';
@@ -88,11 +88,11 @@ export function createAgents({
               payload: { agentId, state: 'failed', receivedBytes: 0, totalBytes: null, error: (error as Error).message },
             });
           });
-        return { started: true, command: agentId === 'opencode' ? 'Download the model engine' : `Download ${adapter.name}`, error: null };
+        return { started: true, command: agentId === 'opencode' ? 'Download the model engine' : `Download ${AGENT_PROGRAMS[agentId]}`, error: null };
       }
       const script = adapter.installScript(process.platform);
-      if (!script) return { started: false, command: '', error: `${adapter.name} has no installer for this system.` };
-      return launchTerminal(script, `Install ${adapter.name}`);
+      if (!script) return { started: false, command: '', error: `${AGENT_PROGRAMS[agentId]} has no installer for this system.` };
+      return launchTerminal(script, `Install ${AGENT_PROGRAMS[agentId]}`);
     },
 
     'agents.signIn': async ({ agentId }) => {
@@ -100,8 +100,8 @@ export function createAgents({
       const adapter = registry.adapter(agentId);
       const detection = registry.detection(agentId);
       const script = detection?.installed ? adapter.signInScript(detection, process.platform) : null;
-      if (!script) return { started: false, command: '', error: `${adapter.name} has no sign-in command to run.` };
-      return launchTerminal(script, `Sign in to ${adapter.name}`);
+      if (!script) return { started: false, command: '', error: `${AGENT_PROGRAMS[agentId]} has no sign-in command to run.` };
+      return launchTerminal(script, `Sign in to ${AGENT_PROGRAMS[agentId]}`);
     },
 
     'agents.connect': async ({ agentId, provider, keyName }) => {

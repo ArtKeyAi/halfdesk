@@ -5,6 +5,28 @@ import { z } from 'zod';
 export const AgentId = z.enum(['claude', 'codex', 'opencode', 'antigravity']);
 export type AgentId = z.infer<typeof AgentId>;
 
+/**
+ * Agents by name, wherever the app or the chat says who does the work: each by the subscription it runs on.
+ * `opencode` is the app's own engine behind the model providers, never shown by its own name (M6f).
+ */
+export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
+  claude: 'Claude subscription',
+  codex: 'OpenAI subscription',
+  opencode: 'Model providers',
+  antigravity: 'Google AI subscription',
+};
+
+/**
+ * The program each agent runs, where the user acts on the program itself: installing it, signing in to it, importing
+ * from its files. `opencode` here is the user's own OpenCode install, read only to import its MCP config.
+ */
+export const AGENT_PROGRAMS: Readonly<Record<AgentId, string>> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  antigravity: 'Antigravity',
+};
+
 /** The three suite modes from build-plan 2.2. Each adapter maps them onto its agent's own settings. */
 export const PermissionMode = z.enum(['manual', 'acceptEdits', 'auto']);
 export type PermissionMode = z.infer<typeof PermissionMode>;

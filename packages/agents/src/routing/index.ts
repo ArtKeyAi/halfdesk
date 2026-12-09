@@ -20,7 +20,6 @@ export { ROLE_TARGET, ROLE_WORDS, guessReason, guessRole, inferRole, type RoleGu
 export { nudgesFor, route, targetStrength, type NudgeInput, type RouteAgent, type RouteRequest, type RouteResult } from './route';
 export { catalogStrengths, clampStrength, tierStrengths, type CatalogEntry, type Strength, type TieredEntry } from './strength';
 export {
-  AGENT_NAMES,
   agentWords,
   LIMIT_WITHOUT_RESET_MS,
   NUDGE_PERCENT,

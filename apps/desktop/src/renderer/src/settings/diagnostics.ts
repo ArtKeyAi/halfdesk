@@ -1,5 +1,4 @@
-import type { AgentInfo, AppAbout, OrchestratorStatus } from '@halfdesk/types';
-import { agentNames } from '@/suites/describe';
+import { AGENT_NAMES, AGENT_PROGRAMS, type AgentInfo, type AppAbout, type OrchestratorStatus } from '@halfdesk/types';
 
 const systems: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
 
@@ -23,7 +22,7 @@ export function diagnosticsText(about: AppAbout, status: OrchestratorStatus | nu
     `Orchestrator: ${orchestrator}`,
     'Agents:',
     ...(agents
-      ? agents.map((agent) => `- ${agentNames[agent.id]}: ${agent.installed ? version(agent.version) : 'not installed'}`)
+      ? agents.map((agent) => `- ${AGENT_NAMES[agent.id]}: ${agent.installed ? `${agent.id === 'opencode' ? '' : `${AGENT_PROGRAMS[agent.id]} `}${version(agent.version)}` : 'not installed'}`)
       : ["- unknown (the orchestrator isn't running)"]),
   ].join('\n');
 }

@@ -1,20 +1,21 @@
-import type {
-  AgentId,
-  LimitedAgent,
-  ModelInfo,
-  ModelPick,
-  PaidFallback,
-  Role,
-  RouteInfo,
-  RouteMove,
-  RouteNudge,
-  Tiers,
-  UsageWindow,
+import {
+  AGENT_NAMES,
+  type AgentId,
+  type LimitedAgent,
+  type ModelInfo,
+  type ModelPick,
+  type PaidFallback,
+  type Role,
+  type RouteInfo,
+  type RouteMove,
+  type RouteNudge,
+  type Tiers,
+  type UsageWindow,
 } from '@halfdesk/types';
 import { automatic, billingOf, effortFor, keysAllowed, pickHinted, pickModel, resolveModel, strengthOf, unmetered } from './pick';
 import { ROLE_TARGET, ROLE_WORDS } from './roles';
 import { clampStrength, type Strength } from './strength';
-import { AGENT_NAMES, NUDGE_PERCENT, agentWords, exhausted, usedPercent, windowKind, windowWords, windowsFor, type UsageByAgent } from './usage';
+import { NUDGE_PERCENT, agentWords, exhausted, usedPercent, windowKind, windowWords, windowsFor, type UsageByAgent } from './usage';
 
 /** One agent as routing sees it: its models carry strength, family, price and billing from its adapter. */
 export interface RouteAgent {

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { AGENT_NAMES } from '@halfdesk/types';
 import type { AdapterContext, AgentAdapter, Detection, Inspection, ProviderEndpoint } from '../adapter';
 import { activeProviders, connectedDefault, defaultTiers, toModels } from './catalog';
 import { engineSetup } from './providers';
@@ -12,9 +13,6 @@ export { launch } from './session';
 export { endpointKeyEnv, engineSetup, PROVIDER_PRESETS, presetOf, type ProviderPreset } from './providers';
 
 const notInstalled: Detection = { installed: false, path: null, version: null, source: null };
-
-/** The engine's name wherever the user reads it. */
-export const ENGINE_NAME = 'Model providers';
 
 /** Test seams for the live contract script. The app passes none. */
 export interface OpenCodeSeams {
@@ -36,7 +34,7 @@ export function createOpenCodeAdapter(context: AdapterContext, seams: OpenCodeSe
 
   return {
     id: 'opencode',
-    name: ENGINE_NAME,
+    name: AGENT_NAMES.opencode,
 
     async detect() {
       // The folder is the pinned version; running it outside its sealed profile could touch the user's folders.

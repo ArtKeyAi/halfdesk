@@ -1,5 +1,5 @@
 import { billingOf, estimateCost, type AgentAdapter, type Detection, type Inspection } from '@halfdesk/agents';
-import type { AgentId, AgentInfo, ModelInfo, Tiers } from '@halfdesk/types';
+import { AGENT_PROGRAMS, type AgentId, type AgentInfo, type ModelInfo, type Tiers } from '@halfdesk/types';
 import type { Emit } from '../handlers';
 import type { SettingsStore } from '../settings';
 import { createUsageCache } from '../usage/cache';
@@ -36,7 +36,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
 const tooSlow = (item: AgentAdapter) =>
   item.id === 'opencode'
     ? `The model engine didn't answer within ${INSPECT_TIMEOUT_MS / 1000} seconds. Check again in a moment.`
-    : `${item.name} didn't answer within ${INSPECT_TIMEOUT_MS / 1000} seconds. Check again, or start it in a terminal to see why.`;
+    : `${AGENT_PROGRAMS[item.id]} didn't answer within ${INSPECT_TIMEOUT_MS / 1000} seconds. Check again, or start it in a terminal to see why.`;
 
 const notInstalled: Detection = { installed: false, path: null, version: null, source: null };
 

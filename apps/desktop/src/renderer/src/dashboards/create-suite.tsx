@@ -1,4 +1,4 @@
-import type { AgentId, AgentInfo, EditJob, SuiteDetail, SuiteSettings, Tier } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type AgentInfo, type EditJob, type SuiteDetail, type SuiteSettings, type Tier } from '@halfdesk/types';
 import { ChevronDown, LayoutDashboard } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import {
@@ -23,7 +23,6 @@ import { formatDuration } from '@/lib/format';
 import { EffortPicker } from '@/agents/effort-picker';
 import { ModelPicker } from '@/agents/model-picker';
 import { modelOf, modelOn, pickName, placeName } from '@/agents/models';
-import { agentNames } from '@/suites/describe';
 import { useAgentList, useModels } from '@/agents/use-models';
 import { useNow } from '@/suites/use-runs';
 
@@ -157,7 +156,7 @@ function Working({ job, suiteId }: { job: EditJob; suiteId: SuiteDetail['id'] })
       </div>
       {/* The last few lines, newest at the bottom; the box keeps its height so the panel doesn't jump. */}
       <ol aria-label="Progress" aria-live="polite" className="mt-1.5 flex h-[72px] flex-col overflow-hidden pl-4">
-        {lines.length === 0 && <li className="text-caption text-fg-tertiary">Starting {job.route ? placeName(job.route.agentId, { id: job.route.model, label: job.route.modelLabel }) : agentNames[job.agentId]}.</li>}
+        {lines.length === 0 && <li className="text-caption text-fg-tertiary">Starting {job.route ? placeName(job.route.agentId, { id: job.route.model, label: job.route.modelLabel }) : AGENT_NAMES[job.agentId]}.</li>}
         {lines.map((line, index) => (
           <li
             key={first + index}
@@ -178,7 +177,7 @@ function Working({ job, suiteId }: { job: EditJob; suiteId: SuiteDetail['id'] })
       )}
       <div className="mt-3 flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-caption text-fg-tertiary">
-          {job.route ? modelOn(job.route) : agentNames[job.agentId]}
+          {job.route ? modelOn(job.route) : AGENT_NAMES[job.agentId]}
         </span>
         <LoadingButton size="sm" loading={stopping} onClick={() => void stop()}>
           Stop
@@ -198,7 +197,7 @@ export const useAgents = useAgentList;
 function describeChoice(choice: CreateChoice, agents: AgentInfo[] | null, suiteAgent: AgentId | null): { agent: string; model: string | null; full: string } {
   const agentId = agentOfChoice(choice, agents, suiteAgent);
   if (!agentId) return { agent: 'Default agent', model: null, full: 'Default agent' };
-  if (!choice.model) return { agent: agentNames[agentId], model: null, full: agentNames[agentId] };
+  if (!choice.model) return { agent: AGENT_NAMES[agentId], model: null, full: AGENT_NAMES[agentId] };
   // A model of the model providers reads by its provider ("OpenRouter · GLM-5"); the thinking level is in the title.
   const name = pickName({ agentId, model: choice.model, ...(choice.effort ? { effort: choice.effort } : {}) }, agents);
   return { agent: name.agent, model: name.model, full: name.text };
@@ -290,17 +289,17 @@ export function CreateOptions({
           <SelectContent instant={select.instant} {...select.content}>
             {suiteAgent ? (
               <SelectItem value={DEFAULT} description="The agent set in this suite’s Settings.">
-                This suite’s agent ({agentNames[suiteAgent]})
+                This suite’s agent ({AGENT_NAMES[suiteAgent]})
               </SelectItem>
             ) : (
               <SelectItem value={DEFAULT} description="Follows the default you set on the Agents page.">
-                Default agent{fallback ? ` (${agentNames[fallback.id]})` : ''}
+                Default agent{fallback ? ` (${AGENT_NAMES[fallback.id]})` : ''}
               </SelectItem>
             )}
             {installed.length > 0 && <SelectSeparator />}
             {installed.map((agent) => (
               <SelectItem key={agent.id} value={agent.id}>
-                {agentNames[agent.id]}
+                {AGENT_NAMES[agent.id]}
               </SelectItem>
             ))}
           </SelectContent>

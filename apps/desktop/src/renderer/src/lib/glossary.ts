@@ -5,7 +5,7 @@
 export const glossary = {
   agent: {
     term: 'Agent',
-    definition: 'An AI agent installed on this computer, such as Claude Code or Codex. Halfdesk runs suites on it, signed in as you.',
+    definition: 'An AI subscription you already have, such as your Claude or OpenAI subscription, through its program on this computer (Claude Code or Codex). Halfdesk runs suites on it, signed in as you.',
   },
   suite: {
     term: 'AI Suite',

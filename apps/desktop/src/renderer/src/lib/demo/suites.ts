@@ -1425,7 +1425,7 @@ function demoEntries(now: number): Entry[] {
     pastRun(newsletter, 8, now - 23 * day, {
       kind: 'failed',
       at: 1,
-      error: 'Claude Code stopped: the usage limit for this window was reached. Try again after it resets, or pick another agent for this suite.',
+      error: 'Claude subscription stopped: the usage limit for this window was reached. Try again after it resets, or pick another agent for this suite.',
     }, { inputs: { ...tea, topic: 'Chai' } }),
   ];
 
@@ -1757,7 +1757,7 @@ function seoEntry(now: number): Entry {
   ];
   // M6: this morning's scheduled rankings check waits for Claude Code's plan limit to reset.
   const resets = Math.ceil((now + 2 * hour) / (5 * minute)) * 5 * minute;
-  seo.runs.unshift(heldRun(seo, 10, now - 25 * minute, 'track-rankings', { day: 4 }, 'sch00001', { until: resets, agentId: 'claude', reason: 'Claude Code’s 5-hour limit is used up' }));
+  seo.runs.unshift(heldRun(seo, 10, now - 25 * minute, 'track-rankings', { day: 4 }, 'sch00001', { until: resets, agentId: 'claude', reason: 'Claude subscription’s 5-hour limit is used up' }));
   return seo;
 }
 
@@ -2223,7 +2223,7 @@ function worstSeo(now: number): Entry {
     heldRun(seo, 62, now - 10 * minute, 'a', {}, 'wsch0001', {
       until: null,
       agentId: 'codex',
-      reason: 'Codex’s weekly limit is used up, and Codex didn’t say when it resets. The run continues once a reading shows room again',
+      reason: 'OpenAI subscription’s weekly limit is used up, and it didn’t say when it resets. The run continues once a reading shows room again',
     }),
   );
   return seo;

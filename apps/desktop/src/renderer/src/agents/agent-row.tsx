@@ -1,4 +1,4 @@
-import type { AgentInfo, DownloadProgress, TerminalLaunch, UsageWindow } from '@halfdesk/types';
+import { AGENT_NAMES, AGENT_PROGRAMS, type AgentInfo, type DownloadProgress, type TerminalLaunch, type UsageWindow } from '@halfdesk/types';
 import { Ellipsis, KeyRound, Play, RotateCw, SlidersHorizontal, SquareTerminal } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
@@ -6,7 +6,6 @@ import { Badge, Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
 import { call, errorMessage } from '@/lib/data';
 import { ConnectForm } from './connect-form';
 import { providerName } from '@/providers/names';
-import { agentNames } from '@/suites/describe';
 import { actionLabel, connectableProviders, type AgentDisplay, type RowAction } from './describe';
 import { TestPanel } from './test-panel';
 import { AgentModels } from './agent-models';
@@ -48,7 +47,7 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
     try {
       await call('agents.usage', { agentId: agent.id });
     } catch (error) {
-      setNotice({ kind: 'error', message: `Couldn't check ${agentNames[agent.id]}: ${errorMessage(error)}` });
+      setNotice({ kind: 'error', message: `Couldn't check ${AGENT_NAMES[agent.id]}: ${errorMessage(error)}` });
     } finally {
       setChecking(false);
     }
@@ -100,8 +99,9 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
       ? { tone: 'idle' as const, label: stillChecking ? 'Still checking…' : 'Checking…', detail: firstCheck ? null : display.detail }
       : display;
   const action = firstCheck ? null : display.action;
-  const name = agentNames[agent.id];
-  const meta = agent.version;
+  const name = AGENT_NAMES[agent.id];
+  // The program the subscription runs, so the row still says what to install and sign in to: "Runs Claude Code 2.1.3".
+  const program = `Runs ${AGENT_PROGRAMS[agent.id]}${agent.version ? ` ${agent.version}` : ''}`;
   const windows = agent.usage?.windows ?? [];
   const downloadActive = download?.state === 'downloading' || download?.state === 'verifying';
   const showProviders = agent.installed && agent.providers.length > 0;
@@ -117,18 +117,16 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
           <span className="truncate text-body font-medium text-fg">{name}</span>
           {agent.isDefault && <Badge>Default</Badge>}
         </div>
-        {meta && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <p className="w-fit max-w-full truncate text-caption text-fg-tertiary tabular-nums">{meta}</p>
-            </TooltipTrigger>
-            {agent.path && (
-              <TooltipContent side="bottom" align="start" className="max-w-[min(560px,calc(100vw-32px))] font-mono [overflow-wrap:anywhere]">
-                {agent.path}
-              </TooltipContent>
-            )}
-          </Tooltip>
-        )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <p className="w-fit max-w-full truncate text-caption text-fg-tertiary tabular-nums">{program}</p>
+          </TooltipTrigger>
+          {agent.path && (
+            <TooltipContent side="bottom" align="start" className="max-w-[min(560px,calc(100vw-32px))] font-mono [overflow-wrap:anywhere]">
+              {agent.path}
+            </TooltipContent>
+          )}
+        </Tooltip>
       </div>
 
       <div className="min-w-0 self-center">

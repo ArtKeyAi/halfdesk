@@ -1,4 +1,4 @@
-import type { ImportInfo, ImportSource } from '@halfdesk/types';
+import { AGENT_NAMES, type ImportInfo, type ImportSource } from '@halfdesk/types';
 import { File, FolderOpen, Server } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@halfdesk/ui';
@@ -7,7 +7,6 @@ import { Input } from '@halfdesk/ui';
 import { LoadingButton } from '@halfdesk/ui';
 import { platform } from '@/lib/api';
 import { call, errorMessage } from '@/lib/data';
-import { agentNames } from '@/suites/describe';
 import { parseSource } from './describe';
 import type { DialogState } from './import-flow';
 import { ImportProgress } from './import-progress';
@@ -238,7 +237,7 @@ function useDefaultReader(): string | null {
       (agents) => {
         const agent = agents.find((candidate) => candidate.isDefault);
         if (!live || !agent) return;
-        setName(agent.id === 'opencode' ? 'A model from your providers reads it.' : `Your default agent, ${agentNames[agent.id]}, reads it.`);
+        setName(agent.id === 'opencode' ? 'A model from your providers reads it.' : `Your default agent, ${AGENT_NAMES[agent.id]}, reads it.`);
       },
       () => {},
     );

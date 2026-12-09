@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { AGENT_NAMES } from '@halfdesk/types';
 import type { AdapterContext, AgentAdapter, Detection, Inspection } from '../adapter';
 import { findOnPath, needsShell, runCommand } from '../process';
 import { invokeScript } from '../terminal';
@@ -21,7 +22,7 @@ function findClaude(): string | null {
 export function createClaudeAdapter(context: AdapterContext): AgentAdapter {
   return {
     id: 'claude',
-    name: 'Claude Code',
+    name: AGENT_NAMES.claude,
 
     async detect() {
       const file = findClaude();

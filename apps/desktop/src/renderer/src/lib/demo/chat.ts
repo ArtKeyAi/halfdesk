@@ -267,7 +267,7 @@ function keptSeed(worst: boolean): Array<{ id: string; items: ChatItem[] }> {
   const now = Date.now();
   if (!worst) {
     return [
-      keptConversation(now - 2 * 3600_000, ['Which of my agents are ready to run suites?', 'Make Codex the default']),
+      keptConversation(now - 2 * 3600_000, ['Which of my agents are ready to run suites?', 'Make my OpenAI subscription the default']),
       keptConversation(now - 26 * 3600_000, ['Run Weekly newsletter with the topic “matcha”']),
       keptConversation(now - 9 * 86400_000, ['Add my OpenAI key', 'Now check that it works', 'Thanks']),
     ];
@@ -364,12 +364,12 @@ const showcaseReply: Script = async (s) => {
       '',
       '| Agent | Version | Signed in | Runs suites |',
       '| --- | --- | --- | --- |',
-      '| Claude Code | 2.1 | claude.ai (Max), your default | Yes |',
+      '| Claude subscription | Claude Code 2.1 | claude.ai (Max), your default | Yes |',
       allowed ? '| Model providers | Ollama, OpenRouter | 9 models | Yes |' : '| Model providers | Not checked | Not checked | Probably |',
-      '| Codex | 0.160 | Signed out | Yes, on `OPENAI_API_KEY` |',
-      '| Antigravity | — | Not installed | No |',
+      '| OpenAI subscription | Codex 0.160 | Signed out | Yes, on `OPENAI_API_KEY` |',
+      '| Google AI subscription | — | Not installed | No |',
       '',
-      '**Antigravity** isn’t installed. Once it is, check it from the terminal:',
+      '**Google AI subscription** needs Antigravity, which isn’t installed. Once it is, check it from the terminal:',
       '',
       '```powershell',
       'agy --version',
@@ -475,7 +475,7 @@ const keyReply: Script = async (s) => {
   s.chat.cards.delete(requestId);
   await pause(300);
   agent(tool('k1', bridge('keys.set'), 'keys_set', saved ? 'done' : 'declined'));
-  await stream(saved ? '\n\nSaved. Codex and the OpenAI provider can use `OPENAI_API_KEY` now.' : '\n\nNo problem, nothing was saved.');
+  await stream(saved ? '\n\nSaved. Your OpenAI subscription and the OpenAI provider can use `OPENAI_API_KEY` now.' : '\n\nNo problem, nothing was saved.');
   finish(s, 0.0019);
 };
 
@@ -599,7 +599,7 @@ function worstHistory(runId: string): ChatItem[] {
     agent({ type: 'turnEnd', status: 'completed', error: null }),
     agent({ type: 'exit', code: 0 }),
     { type: 'user', id: 'w-u3', text: '?', at: at() },
-    { type: 'notice', level: 'error', text: `The agent couldn't start: spawn C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\.local\\bin\\claude.exe ENOENT. Check Claude Code on the Agents page.`, at: at() },
+    { type: 'notice', level: 'error', text: `The agent couldn't start: spawn C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\.local\\bin\\claude.exe ENOENT. Check Claude subscription on the Agents page.`, at: at() },
   ].map((item) => ({ at: at(), ...item }) as ChatItem);
 }
 

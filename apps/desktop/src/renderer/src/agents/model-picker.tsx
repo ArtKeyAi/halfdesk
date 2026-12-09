@@ -1,10 +1,9 @@
-import type { AgentId, AgentInfo, ModelPick } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type AgentInfo, type ModelPick } from '@halfdesk/types';
 import { Check, ChevronDown, Pin, Search } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { cn, formatCount, plural, Spinner, useInstant } from '@halfdesk/ui';
 import { providerName, providerOfInfo } from '@/providers/names';
-import { agentNames } from '@/suites/describe';
 import { canPickOn, encodePick, modelFacts, pickName, placeName } from './models';
 
 const AUTO = 'auto';
@@ -92,7 +91,7 @@ export function ModelPicker({
         const key = provider ? `${agent.id}:${provider}` : agent.id;
         let group = result.find((g) => g.key === key);
         if (!group) {
-          group = { key, label: provider ? providerName(provider) : agentNames[agent.id], rows: [] };
+          group = { key, label: provider ? providerName(provider) : AGENT_NAMES[agent.id], rows: [] };
           result.push(group);
         }
         group.rows.push({
@@ -257,7 +256,7 @@ export function ModelPicker({
                   : only === 'opencode'
                     ? 'No model provider is connected yet. Connect one on the Agents page.'
                     : only
-                      ? `${agentNames[only]} lists no models to pick now.`
+                      ? `${AGENT_NAMES[only]} lists no models to pick now.`
                       : 'No signed-in agent lists models yet. Sign in on the Agents page to pick one.'}
               </p>
             )}

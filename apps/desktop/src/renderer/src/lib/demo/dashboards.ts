@@ -169,7 +169,7 @@ export function dashboardsDemo(context: DemoContext, previous: Record<string, Ha
         finish(suiteId, dash, {
           status: 'failed',
           error:
-            'Claude Code stopped: the usage limit for this window was reached. Try again after it resets, or pick another agent for this suite.',
+            'Claude subscription stopped: the usage limit for this window was reached. Try again after it resets, or pick another agent for this suite.',
         });
         return;
       }

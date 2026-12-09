@@ -1,4 +1,4 @@
-import type { ImportInfo, ImportStatus, MarketplaceChoice } from '@halfdesk/types';
+import { AGENT_NAMES, type ImportInfo, type ImportStatus, type MarketplaceChoice } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { LoadingButton } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { formatDuration } from '@/lib/format';
 import { cn } from '@halfdesk/ui';
-import { agentNames, type Mark } from '@/suites/describe';
+import type { Mark } from '@/suites/describe';
 import { StatusMark } from '@/suites/status-mark';
 import { isWorking, shortLabel, sourceKindLabel } from './describe';
 import { useImport } from './use-imports';
@@ -214,7 +214,7 @@ function stageStates(info: ImportInfo, failedAt: StageId, stages: StageId[]): Re
 
 function Stages({ info, failedAt }: { info: ImportInfo; failedAt: StageId }) {
   const update = info.updateOf !== null;
-  const agent = info.agentId ? agentNames[info.agentId] : null;
+  const agent = info.agentId ? AGENT_NAMES[info.agentId] : null;
   const dsuite = isDsuite(info);
   const stages: Array<{ id: StageId; label: string; meta: string | null }> = [
     { id: 'fetching', label: dsuite ? 'Check the .dsuite file' : info.source.type === 'github' ? 'Fetch the repository' : 'Make a safe copy', meta: null },

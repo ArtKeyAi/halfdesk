@@ -26,7 +26,7 @@ describe('plan windows', () => {
 describe('limitedAgents', () => {
   it('lists an agent with a window at 100% until its reset, and not after it', () => {
     const usage = { claude: [window('fiveHour', 40), window('weekly', 100)] };
-    expect(limitedAgents({ usage, now: NOW })).toEqual([{ agentId: 'claude', until: NOW + 24 * HOUR, reason: "Claude Code's weekly window is used up" }]);
+    expect(limitedAgents({ usage, now: NOW })).toEqual([{ agentId: 'claude', until: NOW + 24 * HOUR, reason: "Claude subscription's weekly window is used up" }]);
     expect(limitedAgents({ usage, now: NOW + 25 * HOUR })).toEqual([]);
   });
 
@@ -37,7 +37,7 @@ describe('limitedAgents', () => {
       { agentId: 'antigravity' as const, error: 'Something else failed.', at: NOW },
     ];
     expect(limitedAgents({ usage: {}, errors, now: NOW })).toEqual([
-      { agentId: 'codex', until: NOW + 2 * HOUR, reason: 'Codex hit its usage limit' },
+      { agentId: 'codex', until: NOW + 2 * HOUR, reason: 'OpenAI subscription hit its usage limit' },
       { agentId: 'opencode', until: NOW + 10 * 60_000, reason: 'Model providers hit their usage limit' },
     ]);
   });
@@ -47,7 +47,7 @@ describe('limitedAgents', () => {
     expect(limitedAgents({ usage: { antigravity: gemini }, now: NOW })).toEqual([]);
     const both = gemini.map((item) => (item.id === '3p-5h' ? { ...item, usedPercent: 100, resetsAt: NOW + 3 * HOUR } : item));
     expect(limitedAgents({ usage: { antigravity: both }, now: NOW })).toEqual([
-      { agentId: 'antigravity', until: NOW + HOUR, reason: "Antigravity's model groups are all used up" },
+      { agentId: 'antigravity', until: NOW + HOUR, reason: "Google AI subscription's model groups are all used up" },
     ]);
   });
 });

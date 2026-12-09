@@ -58,7 +58,7 @@ export function preamble(
 const GLOSSARY = [
   "## The app's words",
   '',
-  '- Agent: an AI agent installed on this computer (Claude Code, Codex or Antigravity), run with the user\'s own sign-in, or Model providers. Suites run on the default agent, unless a suite picks another.',
+  '- Agent: an AI subscription the user already has, through its program installed on this computer and the user\'s own sign-in: Claude subscription (runs Claude Code), OpenAI subscription (runs Codex) or Google AI subscription (runs Antigravity); or Model providers. Call an agent by its subscription name, and name its program only to install it, sign in to it or import from its files. Suites run on the default agent, unless a suite picks another.',
   '- Model providers: models the user connects in the app and the app runs itself (agent id "opencode", never called OpenCode): models on this computer (Ollama, LM Studio), providers such as OpenCode Go, OpenRouter or Anthropic on a stored key, and any OpenAI-compatible provider added by address. A model reads "GLM-5 on OpenRouter".',
   '- AI Suite: an agent workflow kept in a folder: its SOP, its subagents and its actions. Imported from a GitHub repo, a folder, a Claude Code, Codex or Cowork plugin, a skill, an MCP server or a .dsuite file; a Created suite also has a dashboard.',
   "- SOP: a suite's standard operating procedure, its AGENTS.md: what the suite is for and how its work runs, stage by stage. The orchestrator follows it, and every agent reads it first.",

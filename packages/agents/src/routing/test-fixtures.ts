@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { AgentId, ModelInfo, PaidFallback, Tiers, UsageWindow } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type ModelInfo, type PaidFallback, type Tiers, type UsageWindow } from '@halfdesk/types';
 import { antigravityModels, defaultTiers as agyTiers } from '../acp/antigravity';
 import { toModelInfo as acpModels } from '../acp/models';
 import { replyTo, readUsageFixture } from '../acp/test-fixtures';
@@ -11,7 +11,6 @@ import { ModelListReply } from '../codex/protocol';
 import { resultOf } from '../codex/test-fixtures';
 import { activeProviders, defaultModelId, defaultTiers as opencodeTiers, toModels } from '../opencode/catalog';
 import type { RouteAgent, RouteRequest } from './route';
-import { AGENT_NAMES } from './usage';
 
 /**
  * The four agents' model lists, built by each adapter's own code from its recorded fixtures (Claude's `initialize`,

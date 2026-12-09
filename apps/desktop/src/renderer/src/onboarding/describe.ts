@@ -1,4 +1,4 @@
-import { ConfigAgent, type RequirementFix, type RequirementItem, type RequirementKind } from '@halfdesk/types';
+import { AGENT_PROGRAMS, ConfigAgent, type RequirementFix, type RequirementItem, type RequirementKind } from '@halfdesk/types';
 import { formatCount } from '@halfdesk/ui';
 
 /** How Connect reads. Wording only: every state and fix comes from `suites.requirements`. */
@@ -93,8 +93,6 @@ export function sourceLabel(fixes: RequirementFix[]): string {
   return label && /^import from /i.test(label) ? label : 'Import from the source project';
 }
 
-export const agentNames: Record<ConfigAgent, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity' };
-
 /** Where each agent keeps its MCP config, for the sentence that says what's read. */
 const agentFiles: Record<ConfigAgent, string> = {
   claude: '~/.claude.json and its plugins',
@@ -118,13 +116,13 @@ export function agentLabel(fixes: RequirementFix[]): string {
   const label = labels.size === 1 ? [...labels][0]! : null;
   if (label && /^look in /i.test(label)) return label;
   const agent = agentOf(fixes);
-  return agent ? `Look in ${agentNames[agent]}` : 'Look in your agents’ MCP config';
+  return agent ? `Look in ${AGENT_PROGRAMS[agent]}` : 'Look in your agents’ MCP config';
 }
 
 /** "Claude Code’s MCP config (~/.claude.json and its plugins)", or all four agents' when none is named. */
 export function agentConfigWords(agent: ConfigAgent | null): string {
-  if (agent) return `${agentNames[agent]}’s MCP config (${agentFiles[agent]})`;
-  return `the MCP config of ${sentence(Object.values(agentNames), 4)}`;
+  if (agent) return `${AGENT_PROGRAMS[agent]}’s MCP config (${agentFiles[agent]})`;
+  return `the MCP config of ${sentence(Object.values(AGENT_PROGRAMS), 4)}`;
 }
 
 /** A link a model or a config gave: shown only when it's https, with its host as the words. */

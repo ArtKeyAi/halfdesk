@@ -9,7 +9,7 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from '@assistant-ui/react';
-import type { AgentInfo, ChatId, ChatInfo, ChatItem } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentInfo, type ChatId, type ChatInfo, type ChatItem } from '@halfdesk/types';
 import { ArrowDown, Info, RotateCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
 import { Button } from '@halfdesk/ui';
@@ -39,7 +39,6 @@ import { Composer } from './composer';
 import { aboutFor, ComposerPrefill, forgetAbout } from './composer-prefill';
 import { ChatHeader, type Pending } from './conversations';
 import { MarkdownText } from './markdown';
-import { agentNames } from '@/suites/describe';
 
 /**
  * One chat: a suite's, or the app chat. Its transcript comes from the orchestrator (`chat.open`, then
@@ -306,7 +305,7 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
     const agentId = chat.info.agentId ?? agents?.find((candidate) => candidate.isDefault)?.id ?? null;
     const agent = agents?.find((candidate) => candidate.id === agentId) ?? null;
     // The engine behind the model providers asks as "The model" ("The model wants to run…").
-    const agentName = agentId === 'opencode' ? 'The model' : agentId ? agentNames[agentId] : 'The agent';
+    const agentName = agentId === 'opencode' ? 'The model' : agentId ? AGENT_NAMES[agentId] : 'The agent';
     const firstChecks = agents === null || agents.some((candidate) => candidate.checkedAt === 0);
     const reason = composerReason(service, { ...chat.info, agentId }, agent, firstChecks);
 
@@ -569,9 +568,9 @@ function composerReason(
   if (!info.agentId && firstChecks) return 'Checking your agents…';
   if (!info.agentId) return `No agent is set up for this chat yet. Choose one on the Agents page (${agentsShortcut}).`;
   if (agent?.id === 'opencode' && !agent.models.length) return `No model provider is connected yet. Connect one on the Agents page (${agentsShortcut}).`;
-  if (agent && !agent.installed) return `${agentNames[agent.id]} isn't installed. Set it up on the Agents page (${agentsShortcut}).`;
+  if (agent && !agent.installed) return `${AGENT_NAMES[agent.id]} isn't installed. Set it up on the Agents page (${agentsShortcut}).`;
   if (agent && agent.auth.state === 'signedOut' && agent.connections.length === 0) {
-    return `${agentNames[agent.id]} is signed out. Sign in on the Agents page (${agentsShortcut}).`;
+    return `${AGENT_NAMES[agent.id]} is signed out. Sign in on the Agents page (${agentsShortcut}).`;
   }
   return null;
 }

@@ -33,17 +33,6 @@ export const modes: Array<{ value: PermissionMode; label: string; hint: string }
 
 export const modeLabel = (mode: PermissionMode) => modes.find((m) => m.value === mode)?.label ?? mode;
 
-/**
- * Agents by name. `opencode` is the app's own engine behind the model providers (M6f), never shown by its own name:
- * where a model is known, it reads "GLM-5 on OpenRouter" (`agents/models.ts`).
- */
-export const agentNames: Record<AgentId, string> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  opencode: 'Model providers',
-  antigravity: 'Antigravity',
-};
-
 /** A status as the UI shows it: the dot's tone, whether it pulses, a check once finished well, and its label. */
 export interface Mark {
   tone: StatusTone;

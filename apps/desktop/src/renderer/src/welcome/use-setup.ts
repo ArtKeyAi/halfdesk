@@ -1,7 +1,6 @@
-import type { AgentId, AgentInfo, SuiteSummary } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type AgentInfo, type SuiteSummary } from '@halfdesk/types';
 import { useEffect, useMemo, useState } from 'react';
 import { call, listen, useDataMode } from '@/lib/data';
-import { agentNames } from '@/suites/describe';
 
 /** How far the user is on the way to a first run: the Welcome page's checklist and the sidebar's Getting started. */
 export interface Setup {
@@ -61,6 +60,6 @@ export function useSetup(): Setup | null {
     if (agents === null || suites === null) return null;
     const ran = suites.reduce<SuiteSummary | null>((last, suite) => (suite.lastRunAt !== null && suite.lastRunAt > (last?.lastRunAt ?? 0) ? suite : last), null);
     const agent = agents.find((candidate) => candidate.isDefault);
-    return { agent: agent ? agentNames[agent.id] : null, agentId: agent?.id ?? null, suites, ran };
+    return { agent: agent ? AGENT_NAMES[agent.id] : null, agentId: agent?.id ?? null, suites, ran };
   }, [agents, suites]);
 }

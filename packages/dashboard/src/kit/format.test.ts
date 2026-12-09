@@ -16,7 +16,7 @@ const step = (status: RunStep['status']): RunStep => ({
 });
 
 const held = (until: number | null) =>
-  ({ status: 'running', gates: [], requests: [], held: { until, agentId: 'claude', reason: 'Claude Code’s 5-hour limit is used up' } }) as unknown as RunInfo;
+  ({ status: 'running', gates: [], requests: [], held: { until, agentId: 'claude', reason: 'Claude subscription’s 5-hour limit is used up' } }) as unknown as RunInfo;
 
 describe('a run held for the agent’s plan limit', () => {
   it('reads as held in the idle grey, and none of its steps as working', () => {

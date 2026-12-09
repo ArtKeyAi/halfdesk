@@ -1,20 +1,21 @@
-import type {
-  AgentId,
-  AgentInfo,
-  AppEvent,
-  ModelInfo,
-  ModelPick,
-  ModelPreviewItem,
-  ModelTarget,
-  ModelsState,
-  PaidFallback,
-  SuiteDetail,
-  Role,
-  RouteInfo,
-  RouteMove,
-  RouteNudge,
-  LimitedAgent,
-  UsageWindow,
+import {
+  AGENT_NAMES,
+  type AgentId,
+  type AgentInfo,
+  type AppEvent,
+  type ModelInfo,
+  type ModelPick,
+  type ModelPreviewItem,
+  type ModelTarget,
+  type ModelsState,
+  type PaidFallback,
+  type SuiteDetail,
+  type Role,
+  type RouteInfo,
+  type RouteMove,
+  type RouteNudge,
+  type LimitedAgent,
+  type UsageWindow,
 } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 
@@ -42,7 +43,6 @@ const ROLE_WORDS: Record<Role, string> = {
   summary: 'summaries',
   general: 'general work',
 };
-const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'Model providers', antigravity: 'Antigravity' };
 
 // ---- Catalogs (names from the M6b spike; plans have no per-token price) ----
 
@@ -326,9 +326,9 @@ export function modelsDemo(context: DemoContext, previous: Record<string, Handle
           ...route,
           agentId: 'codex',
           model: model?.id ?? null,
-          modelLabel: model?.label ?? 'Codex',
+          modelLabel: model?.label ?? AGENT_NAMES.codex,
           movedFrom: 'claude',
-          reason: worst ? 'moved from Claude Code (5-hour 100%), because its usage limit error came back mid-step and the retry ran here' : 'moved from Claude Code (5-hour 100%)',
+          reason: worst ? 'moved from Claude subscription (5-hour 100%), because its usage limit error came back mid-step and the retry ran here' : 'moved from Claude subscription (5-hour 100%)',
         };
       }
       return { ...step, route };

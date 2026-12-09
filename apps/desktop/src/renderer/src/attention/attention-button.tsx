@@ -1,4 +1,4 @@
-import type { AttentionItem, AttentionKind, RouteNudge } from '@halfdesk/types';
+import { AGENT_NAMES, type AttentionItem, type AttentionKind, type RouteNudge } from '@halfdesk/types';
 import { CalendarClock, Check, Eye, FileDiff, MessageCircleQuestion, ShieldAlert, Stamp, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, cn, formatAgo, formatCount, LoadingButton, Popover, PopoverContent, PopoverTrigger, StatusDot, useInstant } from '@halfdesk/ui';
@@ -7,7 +7,6 @@ import { gateStep } from '@/components/use-activity';
 import { showAgents } from '@/lib/agents-panel';
 import { call, errorMessage } from '@/lib/data';
 import { openSuite, showReview } from '@/lib/navigate';
-import { agentNames } from '@/suites/describe';
 import { formatUntil } from '@/schedules/describe';
 import { showProposal } from './proposals';
 import { useAttention } from './use-attention';
@@ -79,7 +78,7 @@ export function AttentionButton() {
     if (!nudge.to) return;
     const until = nudge.resetsAt === null ? 'its window resets' : formatUntil(nudge.resetsAt);
     const id = `settled-${nudge.id}`;
-    setSettled((current) => [...current, { id, since: nudge.since, text: `Movable work goes to ${agentNames[nudge.to!]} until ${until}.` }]);
+    setSettled((current) => [...current, { id, since: nudge.since, text: `Movable work goes to ${AGENT_NAMES[nudge.to!]} until ${until}.` }]);
     setTimeout(() => setSettled((current) => current.filter((row) => row.id !== id)), SETTLED_MS);
   };
 
@@ -257,7 +256,7 @@ function NudgeRow({
 }) {
   const [busy, setBusy] = useState<'move' | 'later' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const from = agentNames[nudge.agentId];
+  const from = AGENT_NAMES[nudge.agentId];
   const percent = Math.min(100, Math.floor(nudge.usedPercent));
 
   const answer = async (accept: boolean) => {
@@ -283,7 +282,7 @@ function NudgeRow({
           {from} is at {percent}% of its {nudge.windowLabel}.
         </p>
         <p className="text-caption text-fg-secondary [overflow-wrap:anywhere]">
-          {nudge.to ? `Move movable work to ${agentNames[nudge.to]} until it resets?` : 'No other signed-in agent can take its movable work now, so it stays.'}
+          {nudge.to ? `Move movable work to ${AGENT_NAMES[nudge.to]} until it resets?` : 'No other signed-in agent can take its movable work now, so it stays.'}
         </p>
         {error && <p className="mt-1 text-caption text-fg [overflow-wrap:anywhere]">Couldn’t answer: {error}</p>}
         <div className="mt-2 flex items-center gap-1.5">

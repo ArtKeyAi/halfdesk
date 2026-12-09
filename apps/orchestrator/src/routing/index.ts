@@ -1,5 +1,4 @@
 import {
-  AGENT_NAMES,
   agentWords,
   autoEffort,
   unmetered,
@@ -18,6 +17,7 @@ import {
 } from '@halfdesk/agents';
 import { loadSuite, SOP_INSTRUCTION, type Suite } from '@halfdesk/suite';
 import {
+  AGENT_NAMES,
   DEFAULT_WORKFLOW,
   Role,
   type AgentId,

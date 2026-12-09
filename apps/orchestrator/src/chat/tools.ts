@@ -52,12 +52,12 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'agents.list',
     description:
-      'Lists the agents suites run on: the user\'s own CLIs (Claude Code, Codex, Antigravity), and "opencode", which is Model providers: the models of the providers connected in providers_list, run by the app\'s own engine (never call it OpenCode to the user). Each: installed or not, sign-in, models, tiers and which is the default.',
+      'Lists the agents suites run on: the user\'s own subscriptions, each through its CLI (Claude subscription on Claude Code, OpenAI subscription on Codex, Google AI subscription on Antigravity; call each by its name), and "opencode", which is Model providers: the models of the providers connected in providers_list, run by the app\'s own engine (never call it OpenCode to the user). Each: installed or not, sign-in, models, tiers and which is the default.',
   },
   { method: 'agents.scan', description: 'Checks every agent again (install, sign-in, usage, models) and returns the fresh list.' },
   { method: 'agents.install', description: "Opens the agent's official installer in a visible terminal, where the user follows it; for \"opencode\" (Model providers) it downloads the app's model engine instead. The user confirms it in the chat first." },
   { method: 'agents.signIn', description: "Opens the agent's own sign-in in a visible terminal. The user signs in there; the app never signs in for them." },
-  { method: 'agents.connect', description: 'Links Codex to a stored OpenAI key (provider "openai"), by the key\'s name. keyName null disconnects it. Model providers connect with providers_connect.' },
+  { method: 'agents.connect', description: 'Links the OpenAI subscription (Codex) to a stored OpenAI key (provider "openai"), by the key\'s name. keyName null disconnects it. Model providers connect with providers_connect.' },
   { method: 'agents.setDefault', description: "Makes an agent the app's default." },
   { method: 'agents.setTiers', description: "Sets an agent's strong, standard and fast models, by model id from agents_list." },
   { method: 'agents.usage', description: "Reads an agent's plan usage limits." },

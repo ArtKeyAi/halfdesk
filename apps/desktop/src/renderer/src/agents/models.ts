@@ -1,6 +1,5 @@
-import type { AgentId, AgentInfo, Effort, ModelInfo, ModelPick, ModelsState, SuiteSettings, Role, RouteInfo } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type AgentInfo, type Effort, type ModelInfo, type ModelPick, type ModelsState, type SuiteSettings, type Role, type RouteInfo } from '@halfdesk/types';
 import { providerName, providerOf } from '@/providers/names';
-import { agentNames } from '@/suites/describe';
 
 /**
  * How models read in the UI (M6b): the kinds of work, a route's one line, a model's price and context. Wording only:
@@ -45,9 +44,9 @@ export const thinkingPhrase = (effort: Effort) => (effort === 'none' ? 'no think
  * by name), its provider: "OpenRouter", "Ollama".
  */
 export function placeName(agentId: AgentId, model?: { id?: string | null; label?: string | null; provider?: string } | null): string {
-  if (agentId !== 'opencode') return agentNames[agentId];
+  if (agentId !== 'opencode') return AGENT_NAMES[agentId];
   const provider = providerOf(model);
-  return provider ? providerName(provider) : agentNames.opencode;
+  return provider ? providerName(provider) : AGENT_NAMES.opencode;
 }
 
 /** "Opus 5.5 on Claude Code", "GLM-5 on OpenRouter", "Opus 5.5, high thinking, on Claude Code". */
@@ -60,7 +59,7 @@ export const modelOn = (route: Pick<RouteInfo, 'modelLabel' | 'agentId'> & { mod
 
 /** A line with only a model's label and agent (activity, changes): "GLM-5 on OpenRouter", else the agent's name. */
 export const labelOn = (agentId: AgentId, modelLabel: string | null | undefined) =>
-  modelLabel ? modelPhrase(modelLabel, placeName(agentId, { label: modelLabel })) : agentNames[agentId];
+  modelLabel ? modelPhrase(modelLabel, placeName(agentId, { label: modelLabel })) : AGENT_NAMES[agentId];
 
 /** A run step's or job's line: "Sonnet 5.5 on Claude Code · UI code · your default agent". */
 export const routeLine = (route: RouteInfo) => `${modelOn(route)} · ${roleInfo[route.role].short} · ${route.reason}`;
@@ -151,7 +150,7 @@ export function roleModelText(
   const agent = suite?.agentId ?? null;
   const kind = roleInfo[role].short.toLowerCase();
   if (agent && auto && agent !== (auto.movedFrom ?? auto.agentId)) {
-    return { text: `Automatic on ${agentNames[agent]}`, short: `on ${agentNames[agent]}`, pinned: false, phrase: `${agentNames[agent]}’s automatic pick for ${kind}` };
+    return { text: `Automatic on ${AGENT_NAMES[agent]}`, short: `on ${AGENT_NAMES[agent]}`, pinned: false, phrase: `${AGENT_NAMES[agent]}’s automatic pick for ${kind}` };
   }
   if (!auto) return { text: 'Automatic', short: '', pinned: false, phrase: `the automatic pick for ${kind}` };
   return { text: modelOn(auto), short: auto.modelLabel, pinned: false, phrase: modelOn(auto) };

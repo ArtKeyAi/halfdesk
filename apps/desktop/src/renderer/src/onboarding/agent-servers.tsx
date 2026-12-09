@@ -1,10 +1,10 @@
-import type { AgentServerMatch, ConfigAgent, RequirementItem } from '@halfdesk/types';
+import { AGENT_PROGRAMS, type AgentServerMatch, type ConfigAgent, type RequirementItem } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { Checkbox } from 'radix-ui';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, cn, LoadingButton, Notice, plural, Skeleton } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
-import { agentConfigWords, agentNames, sentence } from './describe';
+import { agentConfigWords, sentence } from './describe';
 
 /** One entry: the same server can sit in two scopes of one agent's config (user and project), so the file counts too. */
 export const matchKey = (match: Pick<AgentServerMatch, 'agent' | 'name' | 'need' | 'file'>) => `${match.agent}\n${match.file}\n${match.name}\n${match.need}`;
@@ -81,7 +81,7 @@ export function AgentServers({
   const picked = (matches ?? []).filter((match) => chosen.has(matchKey(match)));
   const signIns = picked.filter((match) => match.signIn).length;
   const absent = needs.filter((item) => !(matches ?? []).some((match) => match.need === item.name));
-  const where = agent ? `${agentNames[agent]}’s config` : 'your agents’ config';
+  const where = agent ? `${AGENT_PROGRAMS[agent]}’s config` : 'your agents’ config';
 
   const importChosen = async () => {
     if (importing || picked.length === 0) return;
@@ -138,13 +138,13 @@ export function AgentServers({
                     <span className="block truncate font-mono text-caption text-fg-secondary" title={match.target}>
                       {match.target}
                     </span>
-                    <span className="flex min-w-0 gap-1.5 text-caption text-fg-tertiary" title={`${agentNames[match.agent]}: ${match.file}`}>
-                      {!agent && <span className="shrink-0">{agentNames[match.agent]}</span>}
+                    <span className="flex min-w-0 gap-1.5 text-caption text-fg-tertiary" title={`${AGENT_PROGRAMS[match.agent]}: ${match.file}`}>
+                      {!agent && <span className="shrink-0">{AGENT_PROGRAMS[match.agent]}</span>}
                       <span className="min-w-0 truncate font-mono">{match.file}</span>
                     </span>
                     <span className="block text-caption text-fg-tertiary [overflow-wrap:anywhere]" title={match.slots.join(', ') || undefined}>
                       {match.signIn ? (
-                        `Signs in with Halfdesk’s own sign-in; nothing is read from ${agentNames[match.agent]}`
+                        `Signs in with Halfdesk’s own sign-in; nothing is read from ${AGENT_PROGRAMS[match.agent]}`
                       ) : match.slots.length > 0 ? (
                         <>
                           Keeps{' '}

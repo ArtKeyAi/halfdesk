@@ -167,7 +167,7 @@ export function worstRuns(): RunInfo[] {
       startedAt: now - 30 * minute,
       startedBy: 'schedule',
       inputs: { slug: 'held-run' },
-      held: { until: now + 2 * 60 * minute, agentId: 'claude', reason: 'Claude Code’s 5-hour limit is used up' },
+      held: { until: now + 2 * 60 * minute, agentId: 'claude', reason: 'Claude subscription’s 5-hour limit is used up' },
       steps: [turnStep('writer', { status: 'done', startedAt: now - 30 * minute }), turnStep('editor', { status: 'running', startedAt: now - 20 * minute })],
     }),
     run({ ...base, number: 33, workflow: 'write-post', status: 'completed', startedAt: now - 3 * minute, endedAt: now - 10_000, inputs: { slug: 'nothing-written' }, steps: [] }),

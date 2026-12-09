@@ -495,7 +495,7 @@ function demoSchedules(now: number): Schedule[] {
       events: [
         event(now - day - 25 * minute, 'fired', { runId: 'seos0007' }),
         event(now - 25 * minute, 'fired', { runId: 'seos0010' }),
-        event(now - 24 * minute, 'held', { runId: 'seos0010', reason: 'Claude Code’s 5-hour limit is used up' }),
+        event(now - 24 * minute, 'held', { runId: 'seos0010', reason: 'Claude subscription’s 5-hour limit is used up' }),
       ],
     }),
     schedule(
@@ -554,10 +554,10 @@ function demoSchedules(now: number): Schedule[] {
     ),
     schedule('sch00021', 'support1', 'Triage the inbox', '0 8 * * 1-5', { workflow: 'default', inputs: { inbox: 'support@', since: 'yesterday' } }, {
       lastFireAt: support,
-      problem: 'Claude Code is signed out. Sign in on the Agents page, and the next fire runs.',
+      problem: 'Claude subscription is signed out. Sign in on the Agents page, and the next fire runs.',
       events: [
         event(support - day, 'fired', { runId: 'supp0003' }),
-        event(support, 'failed', { reason: 'Claude Code is signed out. Sign in on the Agents page, and the next fire runs.' }),
+        event(support, 'failed', { reason: 'Claude subscription is signed out. Sign in on the Agents page, and the next fire runs.' }),
       ],
     }),
     schedule('sch00022', 'support1', 'Billing inbox', '15 */2 * * *', { workflow: 'default', inputs: { inbox: 'billing@', since: 'two hours ago' } }, {

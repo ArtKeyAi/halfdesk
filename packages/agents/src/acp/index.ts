@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import type { ModelInfo } from '@halfdesk/types';
+import { AGENT_NAMES, type ModelInfo } from '@halfdesk/types';
 import type { AdapterContext, AgentAdapter, Detection, Inspection } from '../adapter';
 import { runCommand, type CommandResult } from '../process';
 import { invokeScript } from '../terminal';
@@ -30,7 +30,7 @@ export function createAntigravityAdapter(context: AdapterContext): AgentAdapter 
 
   return {
     id: agent.id,
-    name: agent.name,
+    name: AGENT_NAMES.antigravity,
 
     async detect() {
       const file = findAgy();

@@ -1,4 +1,4 @@
-import type { AgentId, AgentInfo, ImportId, ImportInfo, ImportReview, PermissionMode, SuiteDetail } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type AgentInfo, type ImportId, type ImportInfo, type ImportReview, type PermissionMode, type SuiteDetail } from '@halfdesk/types';
 import { BookOpenText, Check, ChevronLeft, Copy, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +8,7 @@ import { call, errorMessage, listen } from '@/lib/data';
 import { formatDuration } from '@/lib/format';
 import { useTopBarTitle } from '@/lib/top-bar';
 import { useHotkey } from '@/lib/use-hotkey';
-import { agentNames, modeLabel } from '@/suites/describe';
+import { modeLabel } from '@/suites/describe';
 import { importMark, risksOf, shortLabel, sourceKindLabel } from './describe';
 import { EffortPicker } from '@/agents/effort-picker';
 import { ModelPicker } from '@/agents/model-picker';
@@ -347,7 +347,7 @@ function Header({ info, review, onBack }: { info: ImportInfo; review: ImportRevi
   ].filter((fact): fact is string => Boolean(fact));
   const usage = info.usage;
   const readBy = info.agentId
-    ? `Read by ${info.route ? modelOn(info.route) : agentNames[info.agentId]}${usage ? ` in ${formatDuration(usage.durationMs)}` : ''}${usage?.costUsd != null ? `, ${formatUsd(usage.costUsd)}` : ''}.`
+    ? `Read by ${info.route ? modelOn(info.route) : AGENT_NAMES[info.agentId]}${usage ? ` in ${formatDuration(usage.durationMs)}` : ''}${usage?.costUsd != null ? `, ${formatUsd(usage.costUsd)}` : ''}.`
     : 'It already held a Halfdesk suite, so no agent read it.';
 
   return (
@@ -738,7 +738,7 @@ function ImportAgain({ info, onLeave }: { info: ImportInfo; onLeave: () => void 
           <SelectContent instant={select.instant} {...select.content}>
             {(agents ?? []).map((agent) => (
               <SelectItem key={agent.id} value={agent.id}>
-                {agentNames[agent.id]}
+                {AGENT_NAMES[agent.id]}
               </SelectItem>
             ))}
           </SelectContent>

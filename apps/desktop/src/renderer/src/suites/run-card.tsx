@@ -1,4 +1,4 @@
-import { isDeclined, runElapsedMs, type RequestAnswer, type RunId, type RunInfo, type RunRequest, type RunStep, type WorkflowInfo } from '@halfdesk/types';
+import { AGENT_NAMES, isDeclined, runElapsedMs, type RequestAnswer, type RunId, type RunInfo, type RunRequest, type RunStep, type WorkflowInfo } from '@halfdesk/types';
 import { ArrowRightLeft, CircleAlert, CircleMinus, Hourglass, Play, Square } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { PermissionCard, type PermissionState } from '@halfdesk/ui';
@@ -13,7 +13,7 @@ import { formatDuration } from '@/lib/format';
 import { formatAgo, formatCount } from '@halfdesk/ui';
 import { cn } from '@halfdesk/ui';
 import { KeyNeedFix, keyNeedTitle } from './key-need';
-import { actionTarget, agentNames, groupLabels, heldUntil, isActive, isHeld, modeLabel, needsSetup, runMarkOf, runTitle, startedByLabel, stepMark, stepNeedsYou, usageParts, type Mark } from './describe';
+import { actionTarget, groupLabels, heldUntil, isActive, isHeld, modeLabel, needsSetup, runMarkOf, runTitle, startedByLabel, stepMark, stepNeedsYou, usageParts, type Mark } from './describe';
 
 /** The step a failed run stopped on, by its title (M6b). */
 const failedStepTitle = (run: RunInfo) => (run.status === 'failed' ? (run.steps.find((step) => step.status === 'failed')?.title ?? null) : null);
@@ -111,10 +111,10 @@ function RunView({
   const [actionError, setActionError] = useState<string | null>(null);
   const [requests, setRequests] = useState<Record<string, RequestUi>>({});
   const cards = useRef<HTMLDivElement>(null);
-  const agentName = agentNames[run.agentId];
+  const agentName = AGENT_NAMES[run.agentId];
   // M6b: each step picks its own agent, so the run names every agent its steps ran on.
   const ranOnIds = [...new Set([run.agentId, ...run.steps.flatMap((step) => (step.route ? [step.route.agentId] : []))])];
-  const ranOn = ranOnIds.map((id) => agentNames[id]);
+  const ranOn = ranOnIds.map((id) => AGENT_NAMES[id]);
   const mark = runMarkOf(run);
   const title = runTitle(run, useWorkflows(run.suiteId, workflows));
   const starter = startedByLabel(run.startedBy);

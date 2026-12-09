@@ -1,21 +1,13 @@
-import type { AgentId, LimitedAgent, UsageWindow, UsageWindowKind } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type LimitedAgent, type UsageWindow, type UsageWindowKind } from '@halfdesk/types';
 import { parseUsageLimit } from '../limits';
 
 /** Plan windows per agent, as routing reads them. */
 export type UsageByAgent = Partial<Record<AgentId, UsageWindow[] | null | undefined>>;
 
 /**
- * The agents' names in reasons, in plain words. Agent `opencode` is the engine behind the user's model providers and
- * never shows by its own name (M6f): its work reads "Model providers".
+ * Words that agree with an agent's name (`AGENT_NAMES`) in a reason: "OpenAI subscription isn't signed in", "Model
+ * providers aren't signed in".
  */
-export const AGENT_NAMES: Readonly<Record<AgentId, string>> = {
-  claude: 'Claude Code',
-  codex: 'Codex',
-  opencode: 'Model providers',
-  antigravity: 'Antigravity',
-};
-
-/** Words that agree with an agent's name in a reason: "Codex isn't signed in", "Model providers aren't signed in". */
 export function agentWords(name: string) {
   const many = name === AGENT_NAMES.opencode;
   return {
@@ -25,7 +17,7 @@ export function agentWords(name: string) {
     has: many ? 'have' : 'has',
     it: many ? 'they' : 'it',
     its: many ? 'their' : 'its',
-    /** The possessive ending: "Codex's", "Model providers'". */
+    /** The possessive ending: "OpenAI subscription's", "Model providers'". */
     s: many ? "'" : "'s",
   };
 }

@@ -45,7 +45,7 @@ describe('route: the model on one agent', () => {
       pinned: false,
     });
     // An agent that listed no models runs its own default, as before M6b.
-    expect(route(request({ agents: [agent('claude', [])] }))).toMatchObject({ model: null, modelLabel: "Claude Code's default model" });
+    expect(route(request({ agents: [agent('claude', [])] }))).toMatchObject({ model: null, modelLabel: "Claude subscription's default model" });
   });
 
   it('prefers the adapter\'s own tier pick among equally fitting models, else the cheapest', () => {
@@ -104,7 +104,7 @@ describe('route: picks, capabilities and limits', () => {
     });
     expect(routed(route(request({ role: 'writing', pin: { ...pin, by: 'global' } }))).reason).toBe('your pick for writing');
     expect(route(request({ pin, agents: [agent('claude', models.claude, false)] }))).toEqual({
-      error: "Claude Code isn't signed in, and the model you pinned here runs there.",
+      error: "Claude subscription isn't signed in, and the model you pinned here runs there.",
     });
   });
 
@@ -125,7 +125,7 @@ describe('route: picks, capabilities and limits', () => {
     expect(route(request({ role: 'code', usage, moves }))).toMatchObject({
       agentId: 'antigravity',
       model: 'gemini-4-argon',
-      reason: 'moved from Claude Code (weekly 85%)',
+      reason: 'moved from Claude subscription (weekly 85%)',
       movedFrom: 'claude',
     });
     expect(routed(route(request({ role: 'code', usage, moves, movable: false }))).agentId).toBe('claude');
@@ -137,7 +137,7 @@ describe('route: picks, capabilities and limits', () => {
     expect(route(request({ role: 'code', usage, limited }))).toMatchObject({
       agentId: 'codex',
       model: 'gpt-6.1-sol',
-      reason: "Claude Code's weekly window is used up",
+      reason: "Claude subscription's weekly window is used up",
       movedFrom: 'claude',
     });
     const freeAndKeys = models.opencode.filter((model) => model.billing !== 'plan');

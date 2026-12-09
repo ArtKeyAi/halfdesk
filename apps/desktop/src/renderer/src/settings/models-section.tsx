@@ -1,4 +1,4 @@
-import type { AgentInfo, LimitedAgent, ModelPick, ModelsState, Role, RouteMove } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentInfo, type LimitedAgent, type ModelPick, type ModelsState, type Role, type RouteMove } from '@halfdesk/types';
 import { ArrowRightLeft, Hourglass } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Button, formatAgo, formatUsd, Input, LoadingButton, Meter, Notice, Skeleton, Switch } from '@halfdesk/ui';
@@ -7,7 +7,6 @@ import { ModelPicker } from '@/agents/model-picker';
 import { canPickOn, modelOf, modelOn, pickName, placeName, roleInfo, roleOrder, withEffort } from '@/agents/models';
 import { useAgentList, useModels } from '@/agents/use-models';
 import { call, errorMessage } from '@/lib/data';
-import { agentNames } from '@/suites/describe';
 import { formatUntil } from '@/schedules/describe';
 
 /**
@@ -188,10 +187,10 @@ function MovesAndLimits({ moves, limited, onModels }: { moves: RouteMove[]; limi
             <ArrowRightLeft className="mt-0.5 size-4 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="text-body text-fg [overflow-wrap:anywhere]">
-                Movable work goes to {agentNames[move.to]} until {move.until === null ? `${agentNames[move.from]}’s window resets` : formatUntil(move.until, now)}
+                Movable work goes to {AGENT_NAMES[move.to]} until {move.until === null ? `${AGENT_NAMES[move.from]}’s window resets` : formatUntil(move.until, now)}
               </p>
               <p className="text-caption text-fg-tertiary">
-                Away from {agentNames[move.from]}, since you chose Move {formatAgo(Math.min(move.acceptedAt, now), now)}. Pinned work stays.
+                Away from {AGENT_NAMES[move.from]}, since you chose Move {formatAgo(Math.min(move.acceptedAt, now), now)}. Pinned work stays.
               </p>
             </div>
             <LoadingButton variant="ghost" size="sm" loading={stopping === move.from} disabled={stopping !== null} onClick={() => void stop(move)}>
@@ -205,7 +204,7 @@ function MovesAndLimits({ moves, limited, onModels }: { moves: RouteMove[]; limi
             <Hourglass className="mt-0.5 size-4 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
             <div className="min-w-0 flex-1">
               <p className="text-body text-fg [overflow-wrap:anywhere]">
-                {agentNames[limit.agentId]} is at its limit until {limit.until === null ? 'its window resets' : formatUntil(limit.until, now)}
+                {AGENT_NAMES[limit.agentId]} is at its limit until {limit.until === null ? 'its window resets' : formatUntil(limit.until, now)}
               </p>
               <p className="text-caption text-fg-tertiary [overflow-wrap:anywhere]">
                 {capitalized(limit.reason.replace(/\.$/, ''))}. Movable work falls back to another agent; pinned work waits.

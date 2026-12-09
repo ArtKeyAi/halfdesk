@@ -1,5 +1,6 @@
-import { AGENT_NAMES, agentWords, presetOf } from '@halfdesk/agents';
+import { agentWords, presetOf } from '@halfdesk/agents';
 import {
+  AGENT_NAMES,
   AgentId,
   Effort,
   ModelPick,

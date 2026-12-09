@@ -1,12 +1,13 @@
-import type {
-  AgentInfo,
-  CompanyBasics,
-  KeyInfo,
-  McpServer,
-  McpTestResult,
-  ModelInfo,
-  RegistryEntry,
-  ToolCheck,
+import {
+  AGENT_NAMES,
+  type AgentInfo,
+  type CompanyBasics,
+  type KeyInfo,
+  type McpServer,
+  type McpTestResult,
+  type ModelInfo,
+  type RegistryEntry,
+  type ToolCheck,
 } from '@halfdesk/types';
 
 /**
@@ -81,10 +82,10 @@ function agent(partial: Partial<AgentInfo> & Pick<AgentInfo, 'id' | 'name'>, now
 export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
   if (mode === 'empty') {
     return [
-      agent({ id: 'claude', name: 'Claude Code', installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
-      agent({ id: 'opencode', name: 'OpenCode', installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
-      agent({ id: 'codex', name: 'Codex', installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
-      agent({ id: 'antigravity', name: 'Antigravity', installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
+      agent({ id: 'claude', name: AGENT_NAMES.claude, installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
+      agent({ id: 'opencode', name: AGENT_NAMES.opencode, installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
+      agent({ id: 'codex', name: AGENT_NAMES.codex, installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
+      agent({ id: 'antigravity', name: AGENT_NAMES.antigravity, installed: false, auth: { state: 'unknown', method: null, plan: null } }, now),
     ];
   }
 
@@ -93,7 +94,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
       agent(
         {
           id: 'claude',
-          name: 'Claude Code',
+          name: AGENT_NAMES.claude,
           version: '2.1.332',
           path: 'C:\\Users\\you\\.local\\bin\\claude.exe',
           auth: { state: 'signedIn', method: 'claude.ai', plan: 'max' },
@@ -114,7 +115,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
         {
           // The app's own engine behind the model providers: its models come from lib/demo/providers.ts.
           id: 'opencode',
-          name: 'OpenCode',
+          name: AGENT_NAMES.opencode,
           version: '2.3.2',
           path: 'C:\\Users\\you\\AppData\\Roaming\\Halfdesk\\opencode\\2.3.2\\opencode.exe',
           source: 'private',
@@ -125,7 +126,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
       agent(
         {
           id: 'codex',
-          name: 'Codex',
+          name: AGENT_NAMES.codex,
           version: '0.160.0',
           path: 'C:\\Users\\you\\AppData\\Roaming\\npm\\codex.cmd',
           auth: { state: 'signedOut', method: null, plan: null },
@@ -137,7 +138,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
         now,
       ),
       agent(
-        { id: 'antigravity', name: 'Antigravity', installed: false, auth: { state: 'unknown', method: null, plan: null } },
+        { id: 'antigravity', name: AGENT_NAMES.antigravity, installed: false, auth: { state: 'unknown', method: null, plan: null } },
         now,
       ),
     ];
@@ -147,7 +148,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
     agent(
       {
         id: 'claude',
-        name: 'Claude Code',
+        name: AGENT_NAMES.claude,
         version: '2.1.332-nightly.20261124.a9f3c2e1',
         path: 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\AppData\\Local\\Programs\\claude-code\\versions\\2.1.332-nightly.20261124.a9f3c2e1\\claude.exe',
         auth: { state: 'signedIn', method: 'oauth_token', plan: 'team premium, annual, 1,284 seats' },
@@ -172,7 +173,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
     agent(
       {
         id: 'opencode',
-        name: 'OpenCode',
+        name: AGENT_NAMES.opencode,
         version: '2.3.2',
         path: 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\AppData\\Roaming\\Halfdesk\\opencode\\2.3.2\\opencode.exe',
         source: 'private',
@@ -185,7 +186,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
     agent(
       {
         id: 'codex',
-        name: 'Codex',
+        name: AGENT_NAMES.codex,
         version: '0.160.0',
         path: 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js',
         auth: { state: 'unknown', method: null, plan: null },
@@ -197,7 +198,7 @@ export function agentsFixture(mode: FixtureMode, now: number): AgentInfo[] {
     agent(
       {
         id: 'antigravity',
-        name: 'Antigravity',
+        name: AGENT_NAMES.antigravity,
         version: '1.5.15',
         path: 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.exe',
         auth: { state: 'signedOut', method: null, plan: null },

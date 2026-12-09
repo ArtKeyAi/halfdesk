@@ -1,9 +1,8 @@
-import type { AgentInfo } from '@halfdesk/types';
+import { AGENT_PROGRAMS, type AgentInfo } from '@halfdesk/types';
 import { useState } from 'react';
 import { Button, LoadingButton, Notice } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { providerName } from '@/providers/names';
-import { agentNames } from '@/suites/describe';
 import { connectableProviders } from './describe';
 import { KeyFields, suggestedKeyName, useKeyChoice } from './key-choice';
 
@@ -14,7 +13,8 @@ import { KeyFields, suggestedKeyName, useKeyChoice } from './key-choice';
 export function ConnectForm({ agent, onDone }: { agent: AgentInfo; onDone: () => void }) {
   const provider = connectableProviders(agent.id)[0] ?? 'openai';
   const linkedKey = agent.connections.find((item) => item.provider === provider)?.keyName ?? null;
-  const name = agentNames[agent.id];
+  // The program runs on the key ("Suites run Codex on an OpenAI API key"), not the subscription.
+  const name = AGENT_PROGRAMS[agent.id];
   const key = useKeyChoice({ suggested: suggestedKeyName(provider), linked: linkedKey, label: `${providerName(provider)} for ${name}` });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

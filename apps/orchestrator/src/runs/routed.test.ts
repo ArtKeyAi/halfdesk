@@ -250,8 +250,8 @@ describe('routing in runs (M6b)', () => {
     const started = await start(suite, SCHEDULE);
     const done = await until(started.id, (run) => run.status === 'completed');
     expect(Object.values(routeOf(done)).map(where)).toEqual([
-      { agentId: 'codex', model: 'gpt-mid', reason: 'moved from Claude Code (weekly 81%)' },
-      { agentId: 'codex', model: 'gpt-big', reason: 'moved from Claude Code (weekly 81%)' },
+      { agentId: 'codex', model: 'gpt-mid', reason: 'moved from Claude subscription (weekly 81%)' },
+      { agentId: 'codex', model: 'gpt-big', reason: 'moved from Claude subscription (weekly 81%)' },
       { agentId: 'claude', model: 'haiku', reason: 'the model you pinned here' },
     ]);
     expect(done.agentId).toBe('codex');
@@ -274,20 +274,20 @@ describe('routing in runs (M6b)', () => {
       const { service, call, until, add, start } = open([claude, codex]);
       const suite = await add();
       const state = await call<ModelsState>('models.get', {});
-      expect(state.limited).toEqual([{ agentId: 'claude', until: resetsAt, reason: "Claude Code's weekly window is used up" }]);
+      expect(state.limited).toEqual([{ agentId: 'claude', until: resetsAt, reason: "Claude subscription's weekly window is used up" }]);
       expect(state.nudges).toEqual([]);
 
       await call('suites.setModelPin', { suiteId: suite.id, target: { kind: 'agent', agent: 'tagger' }, pick: { agentId: 'claude', model: 'haiku' } });
       const started = await start(suite, SCHEDULE);
       const held = await until(started.id, (run) => !!run.held);
       expect(held.status).toBe('running');
-      expect(held.held).toMatchObject({ agentId: 'claude', until: resetsAt, reason: "Claude Code's weekly limit is used up." });
+      expect(held.held).toMatchObject({ agentId: 'claude', until: resetsAt, reason: "Claude subscription's weekly limit is used up." });
       // The held subagent's turn never started: the run's steps are the turns that did.
       expect(held.steps.map((step) => [step.id, step.status, step.route?.agentId ?? null])).toEqual([
         ['ui-builder', 'done', 'codex'],
         ['writer', 'done', 'codex'],
       ]);
-      expect(where(held.steps[0]?.route)?.reason).toBe('moved from Claude Code (its weekly window is used up)');
+      expect(where(held.steps[0]?.route)?.reason).toBe('moved from Claude subscription (its weekly window is used up)');
       expect(seen.map((turn) => turn.agentId)).toEqual(['codex', 'codex', 'codex']);
       await service.closeAll();
     } finally {
@@ -330,10 +330,10 @@ describe('routing in runs (M6b)', () => {
     expect(turnsOf(seen).map(({ agentId, stepId }) => `${stepId}:${agentId}`)).toEqual(['ui-builder:claude', 'writer:claude', 'writer:codex', 'tagger:codex']);
     expect(Object.values(routeOf(done)).map(where)).toEqual([
       { agentId: 'claude', model: 'sonnet', reason: 'your default agent' },
-      { agentId: 'codex', model: 'gpt-big', reason: 'moved from Claude Code (it hit its usage limit)' },
-      { agentId: 'codex', model: 'gpt-small', reason: 'moved from Claude Code (it hit its usage limit)' },
+      { agentId: 'codex', model: 'gpt-big', reason: 'moved from Claude subscription (it hit its usage limit)' },
+      { agentId: 'codex', model: 'gpt-small', reason: 'moved from Claude subscription (it hit its usage limit)' },
     ]);
-    expect((await call<ModelsState>('models.get', {})).limited).toEqual([expect.objectContaining({ agentId: 'claude', reason: 'Claude Code hit its usage limit' })]);
+    expect((await call<ModelsState>('models.get', {})).limited).toEqual([expect.objectContaining({ agentId: 'claude', reason: 'Claude subscription hit its usage limit' })]);
     await service.closeAll();
   }, 60_000);
 

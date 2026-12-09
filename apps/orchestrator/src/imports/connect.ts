@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
-import { AGENT_NAMES } from '@halfdesk/agents';
 import { copySource, listFiles, projectMcpEntries, projectMcpValues, regenerateNativeFiles } from '@halfdesk/importer';
 import { loadSuite } from '@halfdesk/suite';
-import type { AgentServerMatch, ConfigAgent, McpServer, McpTransport, SuiteDeclares, SuiteSetup } from '@halfdesk/types';
+import { AGENT_PROGRAMS, type AgentServerMatch, type ConfigAgent, type McpServer, type McpTransport, type SuiteDeclares, type SuiteSetup } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import { meetsNeed, readAgentServers, type AgentFs, type AgentServer } from '../env/agent-config';
 import { offersSignIn } from '../env/mcp';
@@ -650,8 +649,8 @@ export function createAgentImport({ context, suites, homeDir, env = process.env,
         continue;
       }
       if (declares.mcpServers.some((bundled) => bundled.name === need.name)) continue;
-      // The user's own config file, so its app is named as it is (OpenCode too, though the app's engine never is).
-      const label = `Imported from ${server.agent === 'opencode' ? 'OpenCode' : AGENT_NAMES[server.agent]}`;
+      // The user's own config file, so its program is named (OpenCode too, though the app's engine never is).
+      const label = `Imported from ${AGENT_PROGRAMS[server.agent]}`;
       const { existing, via } = await planImport(server, need.name, setup, declares, probe, mcpLinks);
       let shared: McpServer;
       if (existing && via) {

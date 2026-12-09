@@ -1,4 +1,4 @@
-import type { AgentId, AgentInfo, ModelPick, ModelsState, SuiteDetail, SuiteSettings as Settings, Role } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentId, type AgentInfo, type ModelPick, type ModelsState, type SuiteDetail, type SuiteSettings as Settings, type Role } from '@halfdesk/types';
 import { AppWindow, Check, FileArchive, FolderOpen, ListTree, MonitorUp, Trash2, TriangleAlert } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import { useEffect, useId, useState, type ReactNode } from 'react';
@@ -14,7 +14,7 @@ import { platform } from '@/lib/api';
 import { call, errorMessage, listen } from '@/lib/data';
 import { useInstant } from '@halfdesk/ui';
 import { cn } from '@halfdesk/ui';
-import { agentNames, modes } from './describe';
+import { modes } from './describe';
 import { RemoveSuiteDialog } from './remove-suite';
 import { SourceSection } from './source-section';
 import { ExportDialog } from '@/dashboards/export-dialog';
@@ -105,7 +105,7 @@ export function SuiteSettings({
       <Setting title="Agent" busy={saving === 'agentId'} htmlFor="suite-agent">
         <AgentPicker
           value={settings.agentId}
-          defaultName={defaultAgent ? agentNames[defaultAgent.id] : null}
+          defaultName={defaultAgent ? AGENT_NAMES[defaultAgent.id] : null}
           agents={installed}
           loading={agents === null}
           disabled={saving !== null}
@@ -292,8 +292,8 @@ function AgentPicker({
 }) {
   const instant = useInstant();
   // A suite set to an agent that's no longer installed still shows it, so the setting never looks blank.
-  const listed = agents.map((agent) => ({ id: agent.id, label: agentNames[agent.id] }));
-  if (value && !agents.some((agent) => agent.id === value)) listed.push({ id: value, label: `${agentNames[value]} (not installed)` });
+  const listed = agents.map((agent) => ({ id: agent.id, label: AGENT_NAMES[agent.id] }));
+  if (value && !agents.some((agent) => agent.id === value)) listed.push({ id: value, label: `${AGENT_NAMES[value]} (not installed)` });
   return (
     <Select
       value={value ?? DEFAULT_AGENT}

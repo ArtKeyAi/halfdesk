@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { AGENT_NAMES, findOnPath } from '@halfdesk/agents';
+import { findOnPath } from '@halfdesk/agents';
 import { findBash } from '@halfdesk/host';
 import { checkInputs, loadSuite, type Suite } from '@halfdesk/suite';
-import { RpcError, ToolId, type AgentId, type McpServer, type SuiteDeclares, type RequirementFix, type RequirementItem, type ToolCheck } from '@halfdesk/types';
+import { AGENT_PROGRAMS, RpcError, ToolId, type AgentId, type McpServer, type SuiteDeclares, type RequirementFix, type RequirementItem, type ToolCheck } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import { transportKeys } from '../env/mcp-test';
 import { checkTools } from '../env/tools';
@@ -268,7 +268,7 @@ async function toolStates(context: ServiceContext, names: string[]): Promise<(na
     if (agent) {
       const { registry } = context;
       const detection = registry.detection(agent) ?? (await registry.rescan(agent).catch(() => null), registry.detection(agent));
-      states.set(name, { found: !!detection?.installed, title: AGENT_NAMES[agent], install: null });
+      states.set(name, { found: !!detection?.installed, title: AGENT_PROGRAMS[agent], install: null });
       continue;
     }
     // `.sh` scripts run with bash, found where the action runner finds it (Git for Windows' bash on Windows).
