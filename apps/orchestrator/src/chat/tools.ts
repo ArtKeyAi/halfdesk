@@ -773,7 +773,9 @@ async function acceptCard(call: Call, importId: string, mode: PermissionMode, ma
   if (unbound.length > 0) shown.push(`Needs keys set up later: ${unbound.join(', ')}`);
   const made = review.scripts.filter((script) => script.newAction && makeActions.includes(script.path));
   if (made.length > 0) shown.push(`Makes actions: ${made.map((script) => `${script.newAction!.name} (${script.path})`).join(', ')}`);
-  if (mode !== 'manual') shown.push(`Mode: ${mode}`);
+  // A new marketplace suite added from the chat starts in Manual whatever was asked (imports.accept).
+  if (mode !== 'manual' && info.market && !info.updateOf) shown.push('Mode: manual (a marketplace suite added from the chat starts in Manual; change it in the suite later)');
+  else if (mode !== 'manual') shown.push(`Mode: ${mode}`);
   if (review.merge) {
     const { updated, added, removed, clashes } = review.merge;
     shown.unshift(`Update: ${updated.length} updated, ${added.length} added, ${removed.length} removed, ${clashes.length} clashes (your version stays).`);

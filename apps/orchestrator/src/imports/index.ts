@@ -34,7 +34,7 @@ import {
 } from '@halfdesk/types';
 import { actionInfo, loadSuite, parseManifest, setTopLevelBlock } from '@halfdesk/suite';
 import { z } from 'zod';
-import type { CallOrigin, ServiceContext } from '../context';
+import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { UPSTREAM_REF, UndoConflictError, openCheckpoints } from '../suites/checkpoints';
 import type { SuiteInternals } from '../suites';
@@ -642,12 +642,17 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     return { path, text: text.slice(0, FILE_LIMIT), truncated: text.length > FILE_LIMIT };
   }
 
-  async function accept(params: { importId: string; mode: PermissionMode; name?: string; include?: string[]; leaveOut?: string[]; makeActions?: string[] }): Promise<SuiteDetail> {
+  async function accept(
+    params: { importId: string; mode: PermissionMode; name?: string; include?: string[]; leaveOut?: string[]; makeActions?: string[] },
+    origin: CallOrigin = HOST_ORIGIN,
+  ): Promise<SuiteDetail> {
     const job = jobOf(params.importId);
     if (job.info.status !== 'ready' || !job.info.review) throw new Error('Only a ready import can be accepted.');
     if (job.accepting) throw new Error('This import is already being accepted.');
-    // M8: a suite from the marketplace starts in Manual, whatever the caller asked.
-    const suiteId = await settle(job, () => (job.info.updateOf ? acceptUpdate(job, params) : acceptNew(job, job.data.market ? { ...params, mode: 'manual' } : params)));
+    // M8: a suite from the marketplace starts in Manual unless you picked another mode yourself, in the review's own
+    // mode choice (2026-12-10). The chat, a dashboard or another agent can't add a stranger's suite in Auto.
+    const mode = job.data.market && origin.by !== 'host' ? 'manual' : params.mode;
+    const suiteId = await settle(job, () => (job.info.updateOf ? acceptUpdate(job, params) : acceptNew(job, { ...params, mode })));
     return suites.detail(suiteId);
   }
 

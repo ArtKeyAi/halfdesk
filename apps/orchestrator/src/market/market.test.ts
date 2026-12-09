@@ -294,17 +294,23 @@ describe('market', () => {
     expect(await plain.call<ImportInfo[]>('imports.list', {})).toEqual([]);
     await plain.service.closeAll();
 
-    // Everything checks: the import review, with no agent, accepted in Manual whatever was asked.
+    // Everything checks: the import review, with no agent. From the chat (any caller but you) it's added in Manual
+    // whatever was asked.
     const started = await call<ImportInfo>('market.install', { slug: 'sample' });
     expect(started).toMatchObject({ market: { slug: 'sample', version: '1.0.0' }, source: { type: 'file' } });
     const ready = await settled(started.id);
     expect(ready.error).toBeNull();
     expect(ready).toMatchObject({ status: 'ready', kind: 'suite', agentId: null, label: 'Marketplace · Sample suite' });
-    const suite = await call<SuiteDetail>('imports.accept', { importId: ready.id, mode: 'auto' });
+    const suite = (await service.call('imports.accept', { importId: ready.id, mode: 'auto' }, { by: 'chat' })) as SuiteDetail;
     expect(suite.settings.mode).toBe('manual');
     expect(suite.source?.market).toEqual({ slug: 'sample', version: '1.0.0' });
     expect(server.seen.some((request) => request.url === '/v1/suites/sample/1.0.0/package?reason=install')).toBe(true);
     await expect(call('market.install', { slug: 'sample' })).rejects.toThrow('already installed');
+
+    // Your own pick in the review's mode choice counts (2026-12-10).
+    list('sample-two', '1.0.0', pkg, key);
+    const yours = await settled((await call<ImportInfo>('market.install', { slug: 'sample-two' })).id);
+    expect((await call<SuiteDetail>('imports.accept', { importId: yours.id, mode: 'auto' })).settings.mode).toBe('auto');
     await service.closeAll();
   });
 

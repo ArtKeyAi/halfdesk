@@ -249,7 +249,10 @@ export const ImportInfo = z.object({
   usage: Usage.nullable(),
   /** The suite, once accepted. */
   suiteId: SuiteId.nullable(),
-  /** M8: an install or update from the marketplace, its signature and hashes already checked. It's accepted in Manual. */
+  /**
+   * M8: an install or update from the marketplace, its signature and hashes already checked. A new one is added in
+   * Manual unless the user picks another mode in the review themselves; from the chat or another caller, always Manual.
+   */
   market: MarketOrigin.nullable().optional(),
 });
 export type ImportInfo = z.infer<typeof ImportInfo>;
