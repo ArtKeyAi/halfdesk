@@ -145,7 +145,7 @@ export function createAgentAccess(context: ServiceContext, app: AppInfo): Handle
     // A fresh token each time: the doorway reads it from the connection file, which only this user can read.
     const token = randomBytes(32).toString('base64url');
     const pipe = pipePath(context.dataDir);
-    channel = await openChannel({ pipe, token, onSession: (transport) => session(transport), log });
+    channel = await openChannel({ pipe, token, app: app.version, onSession: (transport) => session(transport), log });
     writeDoorway();
     writeConnectionFile(context.dataDir, { version: 1, pipe, token, app: app.version, launch: app.launch });
     log(`listening on ${pipe}.`);

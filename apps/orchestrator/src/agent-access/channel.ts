@@ -168,13 +168,15 @@ export interface Channel {
 export interface ChannelOptions {
   pipe: string;
   token: string;
+  /** The app's version, told to the doorway with its `ok`. */
+  app?: string;
   /** A doorway passed its hello: the session's MCP transport. */
   onSession(transport: SocketTransport, hello: Hello, socket: Socket): void;
   log?: (line: string) => void;
 }
 
 /** Listens on the pipe. Every connection must say hello with the token first, or it's closed. */
-export async function openChannel({ pipe, token, onSession, log = () => {} }: ChannelOptions): Promise<Channel> {
+export async function openChannel({ pipe, token, app, onSession, log = () => {} }: ChannelOptions): Promise<Channel> {
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
     sockets.add(socket);
@@ -188,7 +190,7 @@ export async function openChannel({ pipe, token, onSession, log = () => {} }: Ch
         answer(socket, { ok: false, error: hello.refused });
         return socket.end();
       }
-      answer(socket, { ok: true });
+      answer(socket, { ok: true, ...(app ? { app } : {}) });
       onSession(new SocketTransport(socket, read.rest), hello, socket);
     });
   });

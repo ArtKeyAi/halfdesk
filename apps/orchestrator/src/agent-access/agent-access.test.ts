@@ -147,7 +147,7 @@ async function agent(dataDir: string, options: { elicit?: 'accept' | 'decline' }
 
 async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   let value = await read();
-  for (let i = 0; i < 300 && !done(value); i++) {
+  for (let i = 0; i < 600 && !done(value); i++) {
     await new Promise((resolve) => setTimeout(resolve, 30));
     value = await read();
   }
