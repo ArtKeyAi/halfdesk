@@ -109,7 +109,7 @@ export function middleTruncate(name: string, max = 28): string {
 export const kindLabels: Record<RunInfo['kind'], string> = { suite: 'Suite run', task: 'Agent task', action: 'Action' };
 
 /** Who started a run, as the end of a sentence (M5b). */
-export const startedByLabels: Record<NonNullable<RunInfo['startedBy']>, string> = { host: 'by you', chat: 'from the chat', dashboard: 'from the dashboard', schedule: 'on a schedule' };
+export const startedByLabels: Record<NonNullable<RunInfo['startedBy']>, string> = { host: 'by you', chat: 'from the chat', dashboard: 'from the dashboard', schedule: 'on a schedule', agent: 'by another agent' };
 
 /** True when the step waits for you (its gate or its agent's request), not for a lock. */
 export function stepNeedsYou(step: RunStep, run: RunInfo): boolean {

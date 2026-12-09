@@ -10,9 +10,10 @@ import type { Contract } from './rpc';
  * - `safety`: "Safety settings changed";
  * - `proposal`: a dashboard's or an agent's schedule, waiting for Turn on or Decline;
  * - `fireFailed`: a schedule that couldn't start its run;
- * - `review`: a chat edit waiting for Keep or Discard.
+ * - `review`: a chat edit waiting for Keep or Discard;
+ * - `agentAsk`: another agent's request that waits for your click (deleting a record).
  */
-export const AttentionKind = z.enum(['gate', 'request', 'safety', 'proposal', 'fireFailed', 'review']);
+export const AttentionKind = z.enum(['gate', 'request', 'safety', 'proposal', 'fireFailed', 'review', 'agentAsk']);
 export type AttentionKind = z.infer<typeof AttentionKind>;
 
 export const AttentionItem = z.object({
@@ -30,6 +31,8 @@ export const AttentionItem = z.object({
   since: z.number(),
   /** A `review`'s id, and whether it changes the dashboard (then it can be previewed). */
   review: z.object({ id: ShortId, dashboard: z.boolean() }).nullable().optional(),
+  /** An `agentAsk`'s id and its approve button's word ("Delete"), decided in place. */
+  ask: z.object({ id: ShortId, verb: z.string() }).nullable().optional(),
 });
 export type AttentionItem = z.infer<typeof AttentionItem>;
 

@@ -70,6 +70,7 @@ import { marketSubmitApi, marketSubmitEvents } from './market-submit';
 import { updatesApi, UpdateRequest } from './updates';
 import { appSettingsApi, AppSettingsRequest } from './app-settings';
 import { devApi, devEvents } from './devmode';
+import { AgentAccess, agentAccessApi } from './agent-access';
 import { DashboardFrameEvent, DashboardInfo, EditJob, SuiteChange, SuiteParameters } from './dashboards';
 import type { Contract, EventContract } from './rpc';
 
@@ -506,6 +507,8 @@ export const orchestratorApi = {
   ...appSettingsApi,
   // M8b: developer mode, for a suite imported from a folder on this computer.
   ...devApi,
+  // Other agents controlling Halfdesk through the MCP doorway (2026-12-10).
+  ...agentAccessApi,
 
   // Safety settings (M5b): gates and reservations are pinned. Confirming is the app's own click: never a chat tool or a dashboard call.
   'suites.safety': { params: suite, result: SafetyState },
@@ -578,6 +581,8 @@ export const orchestratorEvents = {
   'app.updateRequest': UpdateRequest,
   /** Asks main for the app's own settings, or to change them (from the chat); main answers with `system.settingsDone`. */
   'app.settingsRequest': AppSettingsRequest,
+  /** Other agents' access changed: the switch, who is connected, or a request waiting for your click. */
+  'agentAccess.changed': AgentAccess,
   ...devEvents,
 } satisfies EventContract;
 export type OrchestratorEvents = typeof orchestratorEvents;

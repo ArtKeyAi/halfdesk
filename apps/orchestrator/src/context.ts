@@ -13,7 +13,8 @@ import type { SettingsStore } from './settings';
  * neither code in a dashboard nor a chat turn a dashboard message started may decide an always-ask gate.
  */
 export interface CallOrigin {
-  by: 'host' | 'chat' | 'dashboard' | 'schedule';
+  /** `agent` (2026-12-10): another agent on this computer, through the MCP doorway ("Let other agents control Halfdesk"). */
+  by: 'host' | 'chat' | 'dashboard' | 'schedule' | 'agent';
   /**
    * A chat turn started by a dashboard's `chat.send`. M6: also a run fired by a schedule that a dashboard or an agent
    * proposed, so it gets no reserved keys and can't be pre-approved.
@@ -21,6 +22,8 @@ export interface CallOrigin {
   fromDashboard?: boolean;
   /** M6: the schedule that fired this call (`by: 'schedule'`). */
   scheduleId?: string;
+  /** `by: 'agent'`: the MCP client, as it introduced itself (for example "Claude Code"). */
+  client?: string;
 }
 
 export const HOST_ORIGIN: CallOrigin = { by: 'host' };

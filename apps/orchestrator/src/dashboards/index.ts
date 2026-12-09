@@ -55,9 +55,12 @@ export interface DashboardInternals {
   editing: Set<string>;
 }
 
-/** Who an edit job's change is by: you in the app, the chat, or a dashboard (its parameter form is your typing there). */
+/**
+ * Who an edit job's change is by: you in the app, the chat, a dashboard (its parameter form is your typing there), or
+ * another agent through the MCP doorway.
+ */
 export function authorOf(origin: CallOrigin | undefined): ChangeAuthor {
-  return origin?.by === 'chat' ? 'chat' : origin?.by === 'dashboard' ? 'dashboard' : 'you';
+  return origin?.by === 'chat' ? 'chat' : origin?.by === 'dashboard' ? 'dashboard' : origin?.by === 'agent' ? 'agent' : 'you';
 }
 
 export interface DashboardServiceOptions {

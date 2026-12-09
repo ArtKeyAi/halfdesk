@@ -1,5 +1,5 @@
 import { AGENT_NAMES, type AttentionItem, type AttentionKind, type RouteNudge } from '@halfdesk/types';
-import { CalendarClock, Check, Eye, FileDiff, MessageCircleQuestion, ShieldAlert, Stamp, type LucideIcon } from 'lucide-react';
+import { CalendarClock, Check, Eye, FileDiff, MessageCircleQuestion, Plug, ShieldAlert, Stamp, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, cn, formatAgo, formatCount, LoadingButton, Popover, PopoverContent, PopoverTrigger, StatusDot, useInstant } from '@halfdesk/ui';
 import { useModels } from '@/agents/use-models';
@@ -20,6 +20,7 @@ const kinds: Record<AttentionKind, { label: string | null; icon: LucideIcon | nu
   // A fire that couldn't start failed: the red dot, not an icon.
   fireFailed: { label: null, icon: null },
   review: { label: 'Chat edit to review', icon: FileDiff },
+  agentAsk: { label: 'Another agent asks', icon: Plug },
 };
 
 /** How long a Move's confirmation stays in the list before it goes. */
@@ -133,6 +134,7 @@ export function AttentionButton() {
                 />
               );
             }
+            if (item.kind === 'agentAsk' && item.ask) return <AskRow key={item.id} item={item} askId={item.ask.id} verb={item.ask.verb} now={now} />;
             const { label, icon: Icon } = kinds[item.kind];
             return (
               <li key={item.id}>
@@ -235,6 +237,57 @@ function ReviewRow({
           Keep
         </LoadingButton>
       </div>
+    </li>
+  );
+}
+
+/**
+ * Another agent's request that waits for your click (deleting a record), decided in place: Decline, or its verb
+ * ("Delete"), which runs it as yours. Once decided it leaves with the next list, so its button keeps its spinner.
+ */
+function AskRow({ item, askId, verb, now }: { item: AttentionItem; askId: string; verb: string; now: number }) {
+  const [busy, setBusy] = useState<'approve' | 'decline' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const decide = async (approve: boolean) => {
+    setBusy(approve ? 'approve' : 'decline');
+    setError(null);
+    try {
+      const ask = await call('agentAccess.decide', { askId, approve });
+      if (ask.state === 'failed') {
+        setError(ask.error ?? 'It failed.');
+        setBusy(null);
+      }
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(null);
+    }
+  };
+
+  return (
+    <li className="flex min-w-0 items-start gap-2.5 rounded-sm px-2 py-1.5">
+      <span className="flex h-5 w-4 shrink-0 items-center justify-center">
+        <Plug className="size-4 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-3 text-body text-fg [overflow-wrap:anywhere]" title={item.title.length > 100 ? item.title : undefined}>
+          {item.title}
+        </p>
+        <p className="truncate text-caption text-fg-tertiary" title={item.suiteName}>
+          Another agent asks · {item.suiteName}
+        </p>
+        {error && <p className="mt-1 text-caption text-fg [overflow-wrap:anywhere]">Couldn’t do it: {error}</p>}
+        <div className="mt-2 flex items-center gap-1.5">
+          <span className="flex-1" />
+          <LoadingButton variant="ghost" size="sm" loading={busy === 'decline'} disabled={busy === 'approve'} onClick={() => void decide(false)}>
+            Decline
+          </LoadingButton>
+          <LoadingButton size="sm" loading={busy === 'approve'} disabled={busy === 'decline'} onClick={() => void decide(true)}>
+            {verb}
+          </LoadingButton>
+        </div>
+      </div>
+      <span className="shrink-0 pt-0.5 text-caption whitespace-nowrap text-fg-tertiary tabular-nums">{formatAgo(item.since, now).replace(/^on /, '')}</span>
     </li>
   );
 }

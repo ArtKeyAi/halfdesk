@@ -30,6 +30,22 @@ const FORWARD_TIMEOUT_MS = 120_000;
 const RESTART_DELAY_MS = 1_000;
 const RESTARTS_PER_HOUR = 3;
 
+/** The app's own binary: the AppImage on Linux, so it stays right when the AppImage is updated in place. */
+const appExe = () => process.env['APPIMAGE'] || app.getPath('exe');
+
+/** The settings a development run or a test instance was started with, which a restart of it needs too. */
+const RELAUNCH_ENV = ['HALFDESK_USER_DATA', 'HALFDESK_TEST_INSTANCE', 'HALFDESK_SUITES_DIR', 'HALFDESK_AGENT_HOME', 'HALFDESK_KEYCHAIN_SERVICE', 'HALFDESK_SERVER_URL'];
+
+/**
+ * How other agents' MCP doorway starts this app when it's closed (it adds `--hidden`, so it opens in the tray). A
+ * development run needs Electron with the app's folder.
+ */
+function appLaunch(): { command: string; args: string[]; env: Record<string, string> } {
+  const env: Record<string, string> = {};
+  for (const name of RELAUNCH_ENV) if (process.env[name]) env[name] = process.env[name]!;
+  return { command: appExe(), args: app.isPackaged ? [] : [app.getAppPath()], env };
+}
+
 function entryPath(): string {
   return app.isPackaged
     ? join(process.resourcesPath, 'orchestrator', 'index.mjs')
@@ -105,6 +121,9 @@ export function createOrchestrator(
         // M8: the installed app's version, for the marketplace's User-Agent and a `.dsuite`'s `appVersion`.
         HALFDESK_APP_VERSION: app.getVersion(),
         HALFDESK_SUITES_DIR: suitesDir(),
+        // Other agents' MCP doorway runs with the app's binary as Node, and starts the app when it's closed (2026-12-10).
+        HALFDESK_APP_EXE: appExe(),
+        HALFDESK_APP_LAUNCH: JSON.stringify(appLaunch()),
         // esbuild compiles dashboards (M5); its binary sits next to the bundle. Read when the bundle loads.
         ESBUILD_BINARY_PATH: join(dirname(path), process.platform === 'win32' ? 'esbuild.exe' : 'esbuild'),
         // M5b: the dashboard type check (native tsc plus the SDK's declarations), shipped with the dashboard runtime.

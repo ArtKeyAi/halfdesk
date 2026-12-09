@@ -181,6 +181,15 @@ read or store it. API keys you add go to your system keychain.
 Suites are written in open standards (`AGENTS.md`, skills, MCP), so the same suite runs on any of them. Switch agents
 and your suites, history and approvals stay put.
 
+### Control Halfdesk from another agent
+
+Turn on **Settings → Other agents → Let other agents control Halfdesk**, and an MCP client on your computer (tested with
+Claude Code and Codex) can use your suites through
+[halfdesk-mcp](https://github.com/ArtKeyAi/halfdesk-mcp): read and write records, run workflows and actions, undo a run,
+and change suites and their dashboards. **Connect an agent** adds it to your agent's config after showing you what it
+writes. It's off until you turn it on. Spending money, deleting, and changes to a suite's gates, keys, domains or MCP
+servers always wait for your click in Halfdesk. See [halfdesk.io/docs/mcp](https://halfdesk.io/docs/mcp).
+
 ## Where your data goes
 
 | Where | What |
@@ -200,6 +209,10 @@ and your suites, history and approvals stay put.
 - **An MCP proxy on `127.0.0.1`.** Every MCP server a suite uses runs through Halfdesk's proxy with a session token,
   so keys never land in an agent's config. Tools marked read-only run freely, destructive ones need a delete approval,
   and the rest ask first. A suite can pin a stricter class, such as marking `send_email` as a send.
+- **Other agents get a local pipe, not a port.** With Other agents on, the MCP doorway reaches the app over a named pipe
+  or Unix socket with a token that changes each time Halfdesk starts. Money, deletes and safety changes wait for your
+  click in Halfdesk; where the agent's client supports MCP elicitation, Halfdesk asks you there before it approves
+  anything else.
 - **Sandboxed dashboards.** Suite dashboards run in sandboxed frames with no Node access, and reach only their own
   suite folder through the SDK.
 - **Changed scripts ask again.** Every action and tool override is fingerprinted. If one changes after you reviewed

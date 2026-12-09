@@ -401,9 +401,10 @@ export type CostEstimate = z.infer<typeof CostEstimate>;
 /**
  * Who decided a gate: the app's sheet (`host`), the chat on the user's words, a dashboard (approval-kind gates only),
  * `preapproved`: the user skipped approval for the run when they started it, or `auto` (M6d): the suite's
- * `autoApprove` setting ("Approved automatically (your setting)").
+ * `autoApprove` setting ("Approved automatically (your setting)"), or `agent`: another agent through the MCP doorway,
+ * for an everyday gate (never money or delete).
  */
-export const GateDecider = z.enum(['host', 'chat', 'dashboard', 'preapproved', 'auto']);
+export const GateDecider = z.enum(['host', 'chat', 'dashboard', 'preapproved', 'auto', 'agent']);
 export type GateDecider = z.infer<typeof GateDecider>;
 
 export const GateState = z.object({
@@ -488,8 +489,8 @@ export type OutcomeValues = z.infer<typeof OutcomeValues>;
 export const RunKind = z.enum(['suite', 'task', 'action']);
 export type RunKind = z.infer<typeof RunKind>;
 
-/** Who started a run (M5b). `host` is the app's own UI. */
-export const StartedBy = z.enum(['host', 'chat', 'dashboard', 'schedule']);
+/** Who started a run (M5b). `host` is the app's own UI; `agent` another agent through the MCP doorway (2026-12-10). */
+export const StartedBy = z.enum(['host', 'chat', 'dashboard', 'schedule', 'agent']);
 export type StartedBy = z.infer<typeof StartedBy>;
 
 /** One message in a task or free workflow, through the orchestrator (M5b). */

@@ -41,6 +41,9 @@ const summaryOf = (lines: string[]) => {
 
 const NOTHING = { status: 'refused', problems: [{ file: '.', line: null, message: 'This edit changes nothing.' }] } as const satisfies EditResult;
 
+/** A review that deletes files: another agent can't keep it (2026-12-10). */
+export const KEEP_DELETES_IN_HALFDESK = 'This change deletes files, so it waits for your Keep in Halfdesk.';
+
 export function createEditingService(context: ServiceContext): HandlerGroup<EditingMethods> & { closeAll(): Promise<void> } {
   const { dataDir } = context;
   // Staged copies left by an orchestrator that stopped mid-edit. Edits wait for this.
@@ -82,8 +85,9 @@ export function createEditingService(context: ServiceContext): HandlerGroup<Edit
     { suiteId, ops, confirmSafety, summary }: { suiteId: string; ops: EditOp[]; confirmSafety?: boolean; summary?: string },
     origin?: CallOrigin,
   ): Promise<EditResult> {
-    if (origin && origin.by !== 'host' && origin.by !== 'chat') throw new Error("A dashboard can't edit the suite. Use the editor, or ask in the chat.");
-    const fromChat = origin?.by === 'chat';
+    if (origin && origin.by !== 'host' && origin.by !== 'chat' && origin.by !== 'agent') throw new Error("A dashboard can't edit the suite. Use the editor, or ask in the chat.");
+    // Another agent's edit is parked for Keep or Discard, like the chat's.
+    const fromChat = origin?.by === 'chat' || origin?.by === 'agent';
     const suite = await detail(suiteId);
     const folder = suite.folder;
     const tasks = await tasksOf(suiteId, ops);
@@ -135,7 +139,7 @@ export function createEditingService(context: ServiceContext): HandlerGroup<Edit
   }
 
   async function review({ reviewId, keep }: { reviewId: string; keep: boolean }, origin?: CallOrigin): Promise<PendingReview> {
-    if (origin && origin.by !== 'host' && origin.by !== 'chat') throw new Error("A dashboard can't keep or discard a chat edit.");
+    if (origin && origin.by !== 'host' && origin.by !== 'chat' && origin.by !== 'agent') throw new Error("A dashboard can't keep or discard a chat edit.");
     const found = findReview(dataDir, reviewId);
     if (!found) throw new Error(`There is no review ${reviewId}.`);
     const { suiteId } = found;
@@ -147,6 +151,8 @@ export function createEditingService(context: ServiceContext): HandlerGroup<Edit
       if (editJobRunning(dataDir, suiteId)) throw new Error(EDIT_JOB_BUSY);
       const { folder } = await detail(suiteId);
       const files = reviewFiles(dataDir, current);
+      // Another agent keeps what it changed, but a review that deletes a file waits for your Keep in Halfdesk.
+      if (origin?.by === 'agent' && files.some((file) => file.after === null)) throw new Error(KEEP_DELETES_IN_HALFDESK);
       const moved = files.filter((file) => {
         const now = fileBytes(folder, file.path);
         return now === null ? file.before !== null : file.before === null || !now.equals(file.before);
@@ -160,7 +166,7 @@ export function createEditingService(context: ServiceContext): HandlerGroup<Edit
         throw new Error(`With this edit the suite doesn't load, so nothing was kept: ${lines.join(' ')}`);
       }
       // Never re-pins: a safety change still waits for "Safety settings changed" in the app.
-      const change = await applyWrites(context, suiteId, folder, checked.files, { kind: 'chat', by: 'chat', summary: `${current.summary}${safetyNote(checked.safety)}` });
+      const change = await applyWrites(context, suiteId, folder, checked.files, { kind: 'chat', by: origin?.by === 'agent' ? 'agent' : 'chat', summary: `${current.summary}${safetyNote(checked.safety)}` });
       emitSuites();
       return decideReview(context, current, 'kept', change?.id ?? null);
     });

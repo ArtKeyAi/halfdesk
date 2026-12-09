@@ -559,8 +559,8 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     if (moved.length > 0) throw new Error(`${moved.join(', ')} changed in the folder while the edit was made. Nothing was applied; try again.`);
     const safetyAfter = safetyBefore ? await stageSafety(stage) : null;
     const safety = safetyBefore && safetyAfter ? safetyChanges(safetyBefore, safetyAfter) : [];
-    if (job.kind === 'dashboard' && by === 'chat') {
-      // From the chat: parked for Keep or Discard (copied out now: the stage goes when the job ends). No change yet.
+    if (job.kind === 'dashboard' && (by === 'chat' || by === 'agent')) {
+      // From the chat (or another agent): parked for Keep or Discard (copied out now: the stage goes when the job ends). No change yet.
       const review = createReview(context, {
         suiteId: job.suiteId,
         source: 'job',

@@ -32,7 +32,7 @@ export type CollectionInfo = z.infer<typeof CollectionInfo>;
 export const RecordFields = z.record(z.string(), InputValue.nullable());
 export type RecordFields = z.infer<typeof RecordFields>;
 
-export const RecordAuthorKind = z.enum(['step', 'script', 'orchestrator', 'dashboard', 'user', 'chat']);
+export const RecordAuthorKind = z.enum(['step', 'script', 'orchestrator', 'dashboard', 'user', 'chat', 'agent']);
 export type RecordAuthorKind = z.infer<typeof RecordAuthorKind>;
 
 /** Who wrote a change. Inside a run, its run and step. */

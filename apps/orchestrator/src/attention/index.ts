@@ -10,7 +10,8 @@ import { readSchedules, scheduleSuites, type StoredSchedule } from '../schedules
  * - `runs.event`: a run's pending gates and open cards;
  * - `schedules.changed`: proposals and fires that couldn't start;
  * - `history.changed`: chat edits waiting for Keep or Discard (`suites.reviews`);
- * - `suites.changed` (and the others): "Safety settings changed" (`suites.safety`), read again shortly after.
+ * - `suites.changed` (and the others): "Safety settings changed" (`suites.safety`), read again shortly after;
+ * - `agentAccess.changed`: another agent's request waiting for your click (deleting a record).
  *
  * Item ids are stable while an item waits (`gate:<run>:<gate>`, `proposal:<schedule>`…), so a notification fires once
  * per item. `attention.changed` carries the whole list, and is sent only when the set of ids changes.
@@ -209,6 +210,26 @@ export function createAttention(context: ServiceContext, now: () => number = Dat
       case 'dashboards.changed':
         safetySoon();
         return;
+      case 'agentAccess.changed':
+        set(
+          'agentAsks',
+          event.payload.asks.map((ask): AttentionItem => {
+            const id = `agentAsk:${ask.id}`;
+            return {
+              id,
+              kind: 'agentAsk',
+              suiteId: ask.suiteId,
+              suiteName: '',
+              title: `${ask.title} · asked by ${ask.client}`,
+              runId: null,
+              scheduleId: null,
+              scheduled: false,
+              since: since(id, ask.at),
+              ask: { id: ask.id, verb: ask.verb },
+            };
+          }),
+        );
+        break;
       default:
         return;
     }

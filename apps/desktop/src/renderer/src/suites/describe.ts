@@ -266,6 +266,7 @@ const starters: Record<StartedBy, string> = {
   chat: 'from the chat',
   dashboard: 'from the dashboard',
   schedule: 'on a schedule',
+  agent: 'by another agent',
 };
 
 /** "from the dashboard", for "Started 4 minutes ago from the dashboard". Null when the run doesn't say. */
@@ -302,6 +303,7 @@ const approvers = {
   dashboard: 'approved by the dashboard',
   preapproved: 'pre-approved by you',
   auto: 'approved automatically (your setting)',
+  agent: 'approved by another agent',
 } as const;
 export const approvedByLabel = (by: GateDecider | null) => (by ? approvers[by] : 'ran without a click');
 
