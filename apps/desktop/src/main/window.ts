@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, nativeTheme } from 'electron';
+import { onTaskbarThemeChange, windowsMark } from './app-icon';
 
 /** Height of the integrated top bar. Must match the renderer's top bar (DESIGN.md). */
 const TOP_BAR_HEIGHT = 44;
@@ -13,7 +14,16 @@ function chromeColors() {
 
 /** `hash` opens the window on a place in the app, for example `suite=<id>` from the tray or a notification. */
 export function createMainWindow(hash?: string): BrowserWindow {
-  return createAppWindow({ ...(hash ? { hash } : {}) });
+  const window = createAppWindow({ ...(hash ? { hash } : {}) });
+  // Windows: the taskbar button's mark is dark on a light taskbar and light on a dark one. Suite windows keep their own.
+  if (process.platform === 'win32') {
+    const dress = () => {
+      if (!window.isDestroyed()) window.setIcon(windowsMark());
+    };
+    dress();
+    window.on('closed', onTaskbarThemeChange(dress));
+  }
+  return window;
 }
 
 /**

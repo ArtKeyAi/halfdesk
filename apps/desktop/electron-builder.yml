@@ -46,6 +46,13 @@ win:
   target:
     - target: nsis
       arch: [x64]
+  # The taskbar button's and tray's mark: dark on a light taskbar, light on a dark one (main/app-icon.ts). Added to the
+  # root extraResources on Windows only.
+  extraResources:
+    - from: build/icon.ico
+      to: icons/icon.ico
+    - from: build/icon-light.ico
+      to: icons/icon-light.ico
 nsis:
   oneClick: true
   perMachine: false
