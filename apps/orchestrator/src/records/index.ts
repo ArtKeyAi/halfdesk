@@ -93,9 +93,12 @@ export function outcomesSpec(outcomes: readonly InputField[]): CollectionSpec {
 /** What a write to `outcomes` other than `runs.outcome` gets. */
 export const OUTCOMES_READ_ONLY = 'Outcomes are recorded on a run: use runs.outcome (recordOutcome in a dashboard, runs_outcome in the chat).';
 
+/** Another agent asked to delete a row: that always waits for a click in Halfdesk (2026-12-10). */
+export const DELETE_IN_HALFDESK = 'Deleting always waits for a click in Halfdesk.';
+
 /** Who wrote a change made through the API. */
 export function authorOf(origin: CallOrigin | undefined): RecordAuthor {
-  const kind = origin?.by === 'chat' ? 'chat' : origin?.by === 'dashboard' ? 'dashboard' : 'user';
+  const kind = origin?.by === 'chat' ? 'chat' : origin?.by === 'dashboard' ? 'dashboard' : origin?.by === 'agent' ? 'agent' : 'user';
   return { kind, runId: null, stepId: null };
 }
 
@@ -331,6 +334,8 @@ export function createRecords({ context, entry, now = Date.now }: { context: Ser
       'records.upsert': async (params: { suiteId: string; collection: string; id?: string; fields: RecordFields }, origin?: CallOrigin) =>
         (await write(params.suiteId, params.collection, { op: 'upsert', id: params.id, fields: params.fields }, authorOf(origin), null)) as RecordRow,
       'records.delete': async (params: { suiteId: string; collection: string; id: string }, origin?: CallOrigin) => {
+        // Another agent's delete waits for your click in Halfdesk (`agentAccess.decide` runs it as yours).
+        if (origin?.by === 'agent') throw new Error(DELETE_IN_HALFDESK);
         await write(params.suiteId, params.collection, { op: 'delete', id: params.id }, authorOf(origin), null);
         return {};
       },

@@ -23,6 +23,7 @@ import {
   type SchedulePreview,
   type UpdateStatus,
   type AppSettings,
+  type ConnectPreview,
   undoState,
 } from '@halfdesk/types';
 import { z } from 'zod';
@@ -37,6 +38,7 @@ import { findTools } from './find-tools';
 import { contextTools } from './context-tools';
 import { providerTools } from './providers-tools';
 import { timeText } from '../usage/text';
+import { clientName } from '../agent-access/connect';
 
 /** The chat's tools: the app's own methods over the bridge, with the chat's policy. */
 
@@ -359,6 +361,25 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
       "Saves the parts of a suite's setup you pass; the rest stays as saved. values: its onboarding fields. keys: links each declared key to any stored key by name, even a differently named one (a link, not a copy: changing the stored key changes it everywhere); null unlinks. mcp: links an MCP need to a shared server by id; null unlinks. skip: requirement ids the user chose to run without (replaces the list). Key values are stored with keys_set, never here.",
   },
   { method: 'suites.undoUpdate', description: "Reverts a suite's latest update from source. The user confirms it in the chat first." },
+  // Other agents controlling Halfdesk through the MCP doorway (2026-12-10).
+  {
+    method: 'agentAccess.get',
+    description:
+      "Whether \"Let other agents control Halfdesk\" is on (other agents on this computer, such as Claude Code, Claude Desktop, Cursor or Hermes, reach Halfdesk through its MCP server halfdesk-mcp), which agents are connected now, and their requests waiting for the user's click.",
+  },
+  {
+    method: 'agentAccess.set',
+    description:
+      "Turns \"Let other agents control Halfdesk\" on or off. On: other agents on this computer can read and change suites and records, run them and approve everyday steps; spending money, deleting and changes to gates, keys, domains or MCP servers still wait for the user's click. Off closes every connection. The user confirms it in the chat first.",
+  },
+  {
+    method: 'agentAccess.connectPreview',
+    description: "What connecting an agent (claude-code, claude-desktop, cursor or hermes) to Halfdesk would write, and where. Nothing is written.",
+  },
+  {
+    method: 'agentAccess.connect',
+    description: "Adds Halfdesk's MCP server to an agent's config (claude-code, claude-desktop, cursor or hermes), as agent_access_connect_preview shows. The user confirms it in the chat first.",
+  },
 ];
 
 /** How long imports_start and imports_update wait for a review, a choice or a failure before answering "still importing". */
@@ -371,7 +392,7 @@ export const REVIEW_REPLY =
   'Not applied yet: it waits on a review card in the chat until the user keeps or discards it. A dashboard change can be seen first with dashboards_preview.';
 
 /** Waits for an edit job to end, up to `waitMs`, and answers with it. */
-async function waitForEdit(call: Call, job: EditJob, waitMs: number): Promise<{ job: EditJob; message?: string }> {
+export async function waitForEdit(call: Call, job: EditJob, waitMs: number): Promise<{ job: EditJob; message?: string }> {
   const deadline = Date.now() + waitMs;
   let current: EditJob = job;
   while (current.status === 'working' && Date.now() < deadline) {
@@ -621,6 +642,23 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       ].filter((line): line is string => line !== null);
       return changes.length ? { title: "Change Halfdesk's settings", detail: changes.join('\n') } : null;
     }
+    case 'agentAccess.set': {
+      const on = values['on'] === true;
+      return on
+        ? {
+            title: 'Let other agents control Halfdesk',
+            detail:
+              'Agents on this computer (Claude Code, Claude Desktop, Cursor, Hermes and other MCP clients) can read and change your suites and records, run them and approve everyday steps. Spending money, deleting, and changes to gates, keys, domains or MCP servers still wait for your click here.',
+          }
+        : { title: 'Stop other agents controlling Halfdesk', detail: 'Every connected agent is cut off, and its requests waiting here are declined.' };
+    }
+    case 'agentAccess.connect': {
+      const preview = (await call('agentAccess.connectPreview', { client: values['client'] })) as ConnectPreview;
+      const where = preview.kind === 'file' ? `Writes to ${preview.target}${preview.replaces ? ' (replacing its halfdesk entry)' : ''}:` : 'Runs:';
+      return { title: `Connect ${clientName(preview.client)} to Halfdesk`, detail: `${where}
+${preview.text}
+${preview.after}` };
+    }
     case 'updates.install': {
       const status = (await call('updates.status', {}).catch(() => null)) as { version: string | null } | null;
       const busy = (await call('updates.restartCheck', {}).catch(() => null)) as { runs: number; imports: number } | null;
@@ -651,6 +689,7 @@ export function dashboardRefusal(method: Method, params: unknown): string | null
   // M8b: developer mode applies a folder's saves, so only the user turns it on.
   if (method === 'dev.start') return "Only you turn on developer mode: a dashboard's message can't.";
   if (method === 'settings.set') return "Only you change Halfdesk's settings: a dashboard's message can't.";
+  if (method === 'agentAccess.set' || method === 'agentAccess.connect') return "Only you let other agents control Halfdesk: a dashboard's message can't.";
   if (method.startsWith('updates.') && method !== 'updates.status') return "Only you check for, download or install Halfdesk's updates: a dashboard's message can't.";
   return null;
 }
@@ -782,7 +821,7 @@ export function importForChat(info: ImportInfo) {
 }
 
 /** Waits for an import to need the user (a review, a choice) or to end, up to `IMPORT_WAIT_MS`. */
-async function waitForImport(call: Call, info: ImportInfo, waitMs: number): Promise<unknown> {
+export async function waitForImport(call: Call, info: ImportInfo, waitMs: number): Promise<unknown> {
   const deadline = Date.now() + waitMs;
   let current = info;
   while (!SETTLED.has(current.status) && Date.now() < deadline) {

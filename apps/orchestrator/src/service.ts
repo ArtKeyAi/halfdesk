@@ -53,6 +53,7 @@ import { createAppSettingsHandlers } from './app-settings';
 import { cleanupLegacy, legacyNotice } from './suites/legacy';
 import { createDevMode } from './devmode';
 import { createDevLogs } from './devmode/log';
+import { appInfoFromEnv, createAgentAccess, type AppInfo } from './agent-access';
 
 export interface ServiceOptions {
   /** Called after the shutdown request has been answered and every agent has stopped. */
@@ -73,6 +74,8 @@ export interface ServiceOptions {
   retireOnStart?: boolean;
   /** M8: tests give the marketplace its own environment (server URL, test keys) and no background check. */
   marketOptions?: MarketOptions;
+  /** Other agents' doorway: the app's version, binary and how to start it (main passes them; tests their own). */
+  app?: AppInfo;
 }
 
 /** The four agents, in build order (build-plan 2.3). */
@@ -97,6 +100,7 @@ export function createService({
   importOptions = {},
   retireOnStart = true,
   marketOptions,
+  app = appInfoFromEnv(),
 }: ServiceOptions) {
   const startedAt = now();
 
@@ -212,11 +216,14 @@ export function createService({
   const { closeAll: closeFinds, ...findHandlers } = createMcpFind({ context, probeSignIn: (url) => mcpAuth.detectSignIn(url) });
   // M6f: model providers on the app's engine.
   const providerHandlers = createProviders(context);
+  // Other agents controlling Halfdesk through the MCP doorway (2026-12-10), when you turned it on.
+  const { close: closeAgentAccess, ...agentAccessHandlers } = createAgentAccess(context, app);
   const closeAll = async () => {
     // Schedules first, so nothing fires while the rest stops.
     await closeSchedules();
     closeMarket();
     folders.close();
+    await closeAgentAccess();
     await Promise.all([closeChats(), closeDashboards(), closeLearning(), closeEditing(), closeSuggestions(), closeContext(), closeFinds(), imports.closeAll(), devmode.close(), closeSuites(), closeAgents()]);
     await bridge?.then((started) => started.stop()).catch(() => {});
   };
@@ -273,6 +280,7 @@ export function createService({
     ...createAppSettingsHandlers({ emit: context.emit }),
     // M8b: developer mode.
     ...devmode.handlers,
+    ...agentAccessHandlers,
     'activity.list': () => activity.list(),
     // The app opens its Agents panel; from the chat or a dashboard, this only asks it to.
     'activity.show': ({ runId, stepId }) => {

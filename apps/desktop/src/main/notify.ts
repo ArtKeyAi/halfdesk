@@ -26,6 +26,7 @@ const titles: Record<AttentionKind, string> = {
   proposal: 'A schedule needs you',
   fireFailed: "A schedule couldn't start",
   review: 'Review a chat edit',
+  agentAsk: 'Another agent needs your click',
 };
 
 /**

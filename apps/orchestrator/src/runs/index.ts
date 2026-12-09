@@ -1,5 +1,5 @@
 import { checkInputs, defaultTurns, isAlwaysAsk, loadSuite, ONE_STEP_ID, runFlags, SOP_INSTRUCTION, type Suite, type RunRecord, type Workflow } from '@halfdesk/suite';
-import { DEFAULT_WORKFLOW, RpcError, type AgentId, type FeedbackVerdict, type InputValues, type RecordLink, type RequestAnswer, type RunInfo, type StepEstimate, type Tier } from '@halfdesk/types';
+import { DEFAULT_WORKFLOW, RpcError, type AgentId, type FeedbackVerdict, type GateKind, type InputValues, type RecordLink, type RequestAnswer, type RunInfo, type StepEstimate, type Tier } from '@halfdesk/types';
 import { provideActionRunner } from '../actions';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import { createSecrets } from '../dashboards/secrets';
@@ -52,6 +52,9 @@ type DecideParams = { runId: string; stepId: string; decision: 'approve' | 'reje
 export type DecideGate = (params: DecideParams, options: { byDashboard: boolean }) => Promise<RunInfo>;
 
 export const APPROVE_IN_APP = "Approve this in the app's approval sheet.";
+/** The gates another agent can't approve (2026-12-10): they wait for a click in Halfdesk. */
+export const IN_HALFDESK_KINDS: readonly GateKind[] = ['money', 'delete'];
+export const APPROVE_IN_HALFDESK = 'Spending money and deleting always wait for a click in Halfdesk.';
 export const SKIP_ONLY_YOU = 'Only you can skip approval, from the app or in your own words in the chat.';
 
 /**
@@ -396,6 +399,8 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
     const gate = record.gates.find((item) => item.stepId === params.stepId);
     if (!gate || gate.state !== 'pending') throw new Error("That step isn't waiting for approval.");
     if (isAlwaysAsk(gate.spec.kind) && origin.fromDashboard && origin.by !== 'dashboard') throw new Error(APPROVE_IN_APP);
+    // Another agent approves everyday gates; spending money and deleting always wait for a click in Halfdesk (2026-12-10).
+    if (origin.by === 'agent' && params.decision === 'approve' && IN_HALFDESK_KINDS.includes(gate.spec.kind)) throw new Error(APPROVE_IN_HALFDESK);
     const decision = params.decision === 'approve' ? 'approved' : 'rejected';
     Object.assign(gate, { state: decision, comment: params.comment?.trim() || null, decidedAt: now(), byDashboard: origin.by === 'dashboard', decidedBy: origin.by });
     const reason = `Rejected at "${gate.spec.label ?? params.stepId}"${gate.comment ? `: ${gate.comment.replace(/[.!?]+$/, '')}` : ''}.`;

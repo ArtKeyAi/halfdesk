@@ -51,6 +51,8 @@ export const Settings = z.object({
   routing: RoutingSettings.optional(),
   /** M6f: the model providers on the app's engine. Absent before M6f. */
   modelProviders: z.array(SavedProvider).optional(),
+  /** "Let other agents control Halfdesk" (2026-12-10): off unless you turned it on. */
+  agentAccess: z.object({ on: z.boolean() }).optional(),
 });
 export type Settings = z.infer<typeof Settings>;
 
