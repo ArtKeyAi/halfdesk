@@ -113,7 +113,7 @@ const cases: Record<string, { allowed: unknown; refused: unknown; reason: string
   'changes.list': { allowed: {}, refused: 'x', reason: 'expected object' },
   'changes.undo': { allowed: {}, refused: false, reason: 'expected object' },
   'chat.get': { allowed: {}, refused: 1, reason: 'expected object' },
-  'chat.send': { allowed: { text: 'Find three new topics.' }, refused: { text: 'x'.repeat(20_001) }, reason: 'text' },
+  'chat.send': { allowed: { text: 'Find three new topics.' }, refused: { text: '' }, reason: 'text' },
   'approvals.show': { allowed: { runId: ours, stepId: 'publish' }, refused: { runId: ours, stepId: 'draft' }, reason: "isn't waiting for approval" },
   'connect.show': { allowed: { key: 'SEO_API_KEY' }, refused: { key: 'OPENAI_API_KEY' }, reason: "OPENAI_API_KEY isn't a key this suite declares" },
   'records.collections': { allowed: {}, refused: 'x', reason: 'expected object' },
