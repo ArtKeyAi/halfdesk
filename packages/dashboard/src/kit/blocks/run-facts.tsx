@@ -10,6 +10,7 @@ const approvedIn = {
   dashboard: 'approved from the dashboard',
   preapproved: 'pre-approved by you',
   auto: 'approved automatically (your setting)',
+  agent: 'approved by another agent',
 } as const;
 
 /** What a gate held, from its id: a subagent's name, "the <name> action", an MCP tool or a step's title. */

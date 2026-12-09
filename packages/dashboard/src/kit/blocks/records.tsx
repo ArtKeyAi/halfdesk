@@ -53,6 +53,7 @@ const authors: Record<RecordAuthor['kind'], string> = {
   dashboard: 'The dashboard',
   user: 'You',
   chat: 'The chat',
+  agent: 'Another agent',
 };
 
 /** Who made a change: the step or script, and the run it was part of. */
