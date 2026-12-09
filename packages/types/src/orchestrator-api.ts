@@ -367,7 +367,8 @@ export const orchestratorApi = {
     params: z.object({
       suiteId: SuiteId,
       title: z.string().min(1).max(200),
-      prompt: z.string().min(1).max(20000),
+      /** No length limit: a pasted brief can be long (2026-12-10). */
+      prompt: z.string().min(1),
       tier: Tier.optional(),
       agents: z.array(z.string().min(1).max(64)).max(50).optional(),
       inputs: InputValues.optional(),
@@ -384,7 +385,8 @@ export const orchestratorApi = {
   'chat.send': {
     params: z.object({
       chatId: ChatId,
-      text: z.string().min(1).max(20000),
+      /** No length limit, as in the message box (2026-12-10): the agent's own context window is the only bound. */
+      text: z.string().min(1),
       /** M6b: Adjust in chat: the message is about this suggested update, so the agent revises that one. */
       about: z.object({ suggestionId: ShortId }).optional(),
     }),

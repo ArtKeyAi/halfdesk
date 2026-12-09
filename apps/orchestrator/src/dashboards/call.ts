@@ -285,7 +285,7 @@ async function run(deps: CallDeps, detail: SuiteDetail, facts: CallFacts, checke
     }
     case 'chat.send':
       // The chat knows the turn came from a dashboard, so it can't decide an always-ask gate in it (D11).
-      await context.call('chat.send', { chatId: suiteId, text: `${FROM_DASHBOARD} ${checked.params.text}`.slice(0, 20_000) }, DASHBOARD);
+      await context.call('chat.send', { chatId: suiteId, text: `${FROM_DASHBOARD} ${checked.params.text}` }, DASHBOARD);
       return {};
     case 'records.collections':
       return context.call('records.collections', { suiteId }, DASHBOARD);

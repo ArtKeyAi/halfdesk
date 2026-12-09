@@ -225,7 +225,7 @@ export const dashboardSdk = {
   'runs.task': {
     params: z.object({
       title: z.string().min(1).max(200),
-      prompt: z.string().min(1).max(20000),
+      prompt: z.string().min(1),
       tier: Tier.optional(),
       /** M5b: the subagents the task may use, from any workflow. Without them, the agent works alone. */
       agents: z.array(z.string().min(1).max(64)).max(50).optional(),
@@ -365,7 +365,7 @@ export const dashboardSdk = {
   /** The suite's chat: its latest items and whether the agent is working. */
   'chat.get': { params: none, result: z.object({ busy: z.boolean(), items: z.array(ChatItem) }) },
   /** Sends a message to the suite's chat agent, marked as coming from the dashboard. */
-  'chat.send': { params: z.object({ text: z.string().min(1).max(20000) }), result: none },
+  'chat.send': { params: z.object({ text: z.string().min(1) }), result: none },
   // Record collections (M5b): the same calls as the app's `records.*`, for this suite.
   'records.collections': { params: none, result: recordsApi['records.collections'].result },
   'records.list': {

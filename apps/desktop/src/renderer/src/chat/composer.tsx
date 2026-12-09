@@ -41,7 +41,6 @@ export function Composer({ busy, stopping, reason, placeholder, autoFocus }: Com
         onFocus={() => setFocusing(true)}
         rows={1}
         maxRows={12}
-        maxLength={20000}
         submitMode="enter"
         addAttachmentOnPaste={false}
         placeholder={placeholder}
