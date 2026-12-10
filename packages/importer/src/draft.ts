@@ -67,7 +67,8 @@ export const Draft = z.strictObject({
   description: z.string().max(500).optional(),
   /** AGENTS.md: the SOP the orchestrator follows (M6d), and the rules every agent follows. */
   rules: z.string().max(20000).optional(),
-  agents: z.array(DraftAgent).min(1).max(30),
+  /** May be empty (M9): then the orchestrator does the SOP's steps itself. */
+  agents: z.array(DraftAgent).max(30),
   inputs: z.array(Field).max(20).optional(),
   setup: z.array(Field).max(20).optional(),
   keys: z

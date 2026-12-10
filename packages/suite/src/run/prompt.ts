@@ -171,8 +171,9 @@ export interface OrchestratorAgent {
 
 /**
  * The orchestrator of a workflow (the SOP or a saved task) or a task with subagents (M5b, M6d): the suite's context, the
- * instruction, the subagents it may message and the rules. Subagents work only through `message_agent`, and gated
- * actions happen only through the gated subagents. A resumed run also carries the messages and the subagent turns so far.
+ * instruction, the subagents it may message and the rules. It does a small step, or one no subagent fits, itself (M9),
+ * and hands the rest to subagents only through `message_agent`; gated actions happen only through what the suite gates.
+ * A resumed run also carries the messages and the subagent turns so far.
  */
 export function orchestratorPrompt(options: {
   suite: Suite;
@@ -208,11 +209,12 @@ export function orchestratorPrompt(options: {
   const how = [
     '## How to work',
     '',
-    "Your subagents do the work: hand each stage to the subagent that does it. Send one a message with the app's `message_agent` tool: `agent` is its name and `message` is what you want from it. Each message is a fresh turn of that subagent, which sees its own earlier messages in this run, and the tool returns its reply.",
+    'Do a step yourself, with your own tools, when it is small or no subagent fits it. Hand a step to a subagent when one matches the work, the work is long, or parts can run in parallel. A stage a gated subagent does always goes to that subagent.',
+    "Send a subagent a message with the app's `message_agent` tool: `agent` is its name and `message` is what you want from it. Each message is a fresh turn of that subagent, which sees its own earlier messages in this run, and the tool returns its reply.",
     "Subagents can't reach each other. To pass something from one to another, put it in your message to the other. You may message several subagents at the same time.",
     `You have ${turns.limit} subagent turns in all, and ${turns.used} are used. When \`message_agent\` says the limit is reached, finish, or say what is left for the user.`,
     ...GATED_RULES,
-    "Don't use your own subagent or task tools: use `message_agent`, so every turn is tracked.",
+    'To hand work on, never use your own subagent or task tools: use `message_agent`, so every turn is tracked.',
     'A tool may answer that a subagent or the user is still working or waiting. Then call it again with the same arguments, and keep doing so until it gives a result.',
   ];
   sections.push(how.join('\n'));

@@ -113,6 +113,23 @@ describe('applyOps on suite.yaml', () => {
     expect(apply([{ op: 'workflow.fromTask', runId: 'abcd1234', id: 'quick' }], tasks)).toMatchObject({ ok: false, problems: [{ message: expect.stringContaining('already a workflow') }] });
   });
 
+  it('keeps a workflow saved with no subagents solo, and so a solo task saved as one, while null means every subagent', async () => {
+    const tasks = new Map<string, TaskSource>([['abcd1234', { title: 'Tidy', instruction: 'Tidy the notes.', agents: null, tier: null, maxTurns: null, inputs: {} }]]);
+    const result = applied(
+      [
+        { op: 'workflow.set', id: 'quick', workflow: { agents: [] } },
+        { op: 'workflow.set', id: 'research', workflow: { agents: null } },
+        { op: 'workflow.fromTask', runId: 'abcd1234', id: 'tidy' },
+      ],
+      tasks,
+    );
+    const agentsOf = (suite: Suite, id: string) => suite.workflows.find((workflow) => workflow.id === id)?.agents;
+    const suite = await load(result);
+    expect(agentsOf(suite, 'quick')).toEqual([]);
+    expect(agentsOf(suite, 'tidy')).toEqual([]);
+    expect(agentsOf(suite, 'research')).toEqual(['draft', 'ideas', 'publish', 'spare']);
+  });
+
   it('writes rules.md with one bullet per rule, keeping lines written by hand', () => {
     const existing = '# Rules\n\n- Old rule.\nA note written by hand.\n';
     const result = applyOps({ manifestText: MANIFEST, files: new Map([['rules.md', existing]]) }, [{ op: 'rules.set', rules: ['Keep notes short.', '  Cite  sources. '] }]);

@@ -19,7 +19,7 @@ const FILE_CAP = 8_000;
 const READ_LIMIT = 20_000;
 const PREVIOUS_CAP = 12_000;
 
-const INSTRUCTIONS = `You are importing an agent workflow into Halfdesk, an app that runs AI Suites on the user's own agents: an orchestrator follows the suite's SOP (AGENTS.md) and hands each stage to a subagent.
+const INSTRUCTIONS = `You are importing an agent workflow into Halfdesk, an app that runs AI Suites on the user's own agents: an orchestrator follows the suite's SOP (AGENTS.md), does small steps itself and hands the rest to subagents.
 Code has already read the source (a safe copy: secrets, keys and symlinks were removed) and written a baseline draft.
 Your job: read the source and submit a better draft. You can't run anything, and you never write files yourself.
 
@@ -29,7 +29,7 @@ Your job: read the source and submit a better draft. You can't run anything, and
 - import_submit: submit the draft (JSON). It answers with problems to fix, or that the draft was accepted.
 
 ## What to infer
-- The SOP: rules (AGENTS.md) say which subagent does each stage, in which order, what each writes and how to retry. The orchestrator follows it; there are no fixed steps.
+- The SOP: rules (AGENTS.md) say the stages in order, which subagent does each (if one does), what each writes and how to retry. The orchestrator follows it; there are no fixed steps.
 - Gates: a subagent that spends money, publishes, posts, sends a message or deletes gets a gate (kind money, publish, send or delete; approval for "ask before going on"). Give its price in cost when the text says one.
 - Inputs (asked for each run, such as a topic) versus setup fields (asked once, such as a brand name or a style).
 - Keys: secrets an agent or server needs (API tokens), as environment variable names in capitals. Keys code already found are in the baseline; keep them. Also declare credentials a script looks up by a name it builds at run time (code only sees literal names).
@@ -51,7 +51,7 @@ Your job: read the source and submit a better draft. You can't run anything, and
 - Each agent has either "from" (a source path, kept verbatim as its instructions: an agent, command or skill file) or "instructions" (text you write). Prefer "from" when a source file already holds the instructions.
 - Names: letters, digits, - and _. Field ids start with a letter. A choice field needs options.
 - Don't put secret values anywhere. Keys are names only.
-- Keep it simple: no more subagents than the source has work for.
+- Keep it simple: no more subagents than the source has work for. A simple source may have few or none: the orchestrator does those steps itself, so don't invent an agent to hold them.
 - On an update ("Previous draft"), keep its agent names, and change only what the source changed.
 
 When import_submit accepts the draft, reply DONE. If it lists problems, fix them and submit again.`;

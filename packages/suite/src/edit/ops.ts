@@ -368,7 +368,7 @@ function applyOne(work: Work, op: EditOp, source: EditSource, options: EditOptio
         title: (op.title ?? task.title).trim().slice(0, 100) || null,
         inputs: fieldsFromValues(task.inputs),
         instructions: task.instruction.slice(0, 20_000),
-        agents: task.agents && task.agents.length > 0 ? task.agents : null,
+        agents: task.agents ?? [],
         tier: task.tier,
         maxTurns: task.maxTurns,
       })} from a task`;
@@ -600,7 +600,9 @@ function setWorkflow(work: Work, id: string, input: WorkflowInput): string {
   assign(entry, 'description', input.description === '' ? null : input.description);
   if (input.inputs !== undefined) assign(entry, 'inputs', inputsEntry(input.inputs) ?? null);
   assign(entry, 'instructions', input.instructions);
-  assign(entry, 'agents', input.agents);
+  // An empty list is a solo workflow (M9): only null goes back to every subagent.
+  if (input.agents?.length === 0) entry.agents = [];
+  else assign(entry, 'agents', input.agents);
   assign(entry, 'tier', input.tier);
   assign(entry, 'maxTurns', input.maxTurns);
   raw.workflows = { ...workflows, [id]: entry };

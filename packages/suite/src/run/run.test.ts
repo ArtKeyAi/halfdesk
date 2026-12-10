@@ -121,7 +121,7 @@ describe('prompts', () => {
     ]);
   });
 
-  it('runs the SOP: AGENTS.md as the suite rules, the SOP instruction, the subagents and message_agent', async () => {
+  it('runs the SOP: AGENTS.md as the suite rules, the SOP instruction, the subagents, small steps done itself and message_agent', async () => {
     const loaded = await loadSuite(join(examples, 'sample'));
     if (!loaded.ok) throw new Error('example failed to load');
     const { suite } = loaded;
@@ -139,6 +139,7 @@ describe('prompts', () => {
     expect(prompt).toContain('- ideas: Lists three ideas about the topic.');
     expect(prompt).toContain('- publish: Pretends to publish the note. (the user approves it before it runs: publish)');
     expect(prompt).toContain('`message_agent`');
+    expect(prompt).toContain('Do a step yourself, with your own tools, when it is small or no subagent fits it.');
     expect(prompt).toContain('You have 20 subagent turns in all, and 0 are used.');
     expect(prompt).toContain('- Topic: Green tea');
     expect(prompt).not.toContain('run_script');

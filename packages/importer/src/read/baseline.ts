@@ -1,6 +1,5 @@
 import type { InputField } from '@halfdesk/types';
 import type { Draft, DraftAgent } from '../draft';
-import { slug } from '../names';
 import type { SourceAgent } from '../summary';
 import type { Bag } from './collect';
 
@@ -32,9 +31,12 @@ export function fromAgent(agent: SourceAgent): DraftAgent {
   };
 }
 
-/** One written agent that does the request with the source's skills, commands or MCP servers. */
-export function helperAgent(bag: Bag, meta: Meta): DraftAgent {
-  const lines = [`Do what the run's request asks, using what this suite brings.`];
+/**
+ * M9: a source with no agents gets none invented, since the orchestrator does the work itself. This section of its
+ * SOP says what the suite brings: the source's skills, commands and MCP servers.
+ */
+export function soloSection(bag: Bag): string[] {
+  const lines = ['', '## How to work', '', 'Do what the run asks, using what this suite brings.'];
   if (bag.skills.length > 0) {
     lines.push('', 'Skills (read a skill\'s SKILL.md when the work needs it):');
     for (const skill of bag.skills) lines.push(`- ${skill.name}: skills/${skill.name}/SKILL.md${skill.description ? ` (${skill.description})` : ''}`);
@@ -46,11 +48,7 @@ export function helperAgent(bag: Bag, meta: Meta): DraftAgent {
   if (bag.mcp.length > 0) {
     lines.push('', `Use the tools of the MCP server${bag.mcp.length > 1 ? 's' : ''} ${bag.mcp.map((item) => `"${item.server.name}"`).join(', ')}.`);
   }
-  return {
-    name: slug(meta.name, 'main'),
-    description: (meta.description ?? `Runs ${meta.title ?? meta.name}.`).slice(0, 500),
-    instructions: lines.join('\n'),
-  };
+  return lines;
 }
 
 /**
@@ -59,18 +57,19 @@ export function helperAgent(bag: Bag, meta: Meta): DraftAgent {
  */
 export function stagesSection(agents: string[]): string[] {
   if (agents.length < 2) return [];
-  return ['', '## Stages', '', 'Hand each stage to its subagent, in this order:', ...agents.map((name, index) => `${index + 1}. ${name}`)];
+  return ['', '## Stages', '', 'Work through the stages in this order; each has a subagent of the same name:', ...agents.map((name, index) => `${index + 1}. ${name}`)];
 }
 
-/** The source's agents become subagents; with none, one helper agent does the work. The SOP stays in AGENTS.md. */
+/** The source's agents become subagents; with none, the orchestrator does the work itself. The SOP stays in AGENTS.md. */
 export function baselineDraft(bag: Bag, meta: Meta, rules: string | null, extra: Partial<Draft> = {}): Draft {
   const { agents: _agents, inputs: _inputs, ...rest } = extra;
-  const agents = extra.agents ?? (bag.agents.length > 0 ? bag.agents.map(fromAgent) : [helperAgent(bag, meta)]);
+  const agents = extra.agents ?? bag.agents.map(fromAgent);
   const inputs = bag.inputs.length > 0 ? bag.inputs : [REQUEST_FIELD];
+  const sop = (rules ?? `# ${meta.title ?? meta.name}\n\n${meta.description ?? ''}`).trim();
   const draft: Draft = {
     name: (meta.title ?? meta.name).slice(0, 100),
     ...(meta.description ? { description: meta.description.slice(0, 500) } : {}),
-    rules: (rules ?? `# ${meta.title ?? meta.name}\n\n${meta.description ?? ''}`).trim().slice(0, 20000),
+    rules: (agents.length > 0 ? sop : [sop, ...soloSection(bag)].join('\n')).slice(0, 20000),
     agents,
     inputs: extra.inputs ?? inputs.map(toDraftField),
     setup: bag.setup.map(toDraftField),

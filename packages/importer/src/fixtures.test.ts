@@ -106,6 +106,8 @@ async function checkCase(fixture: string, expected: Expected, imported: Imported
     const read = summary.agents.find((item) => item.name === agent.name);
     if (read && agent.file) expect(read.file).toBe(adapt(agent.file));
   }
+  // M9: a source with no agents gets none invented; the orchestrator does its work itself.
+  if (expected.agents?.length === 0) expect(summary.baseline.agents).toEqual([]);
   expect(names(summary.skills)).toEqual(names(expected.skills));
   for (const skill of expected.skills ?? []) expect(summary.skills.find((item) => item.name === skill.name)?.file).toBe(adapt(skill.path));
   expect(names(summary.commands)).toEqual(names(expected.commands));
