@@ -1,21 +1,24 @@
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MANIFEST_FILE, SUITE_CONTEXT_DIR, RULES_FILE, LEARNED_RULES_FILE, PREFERENCES_FILE } from '@halfdesk/suite';
-import type { PendingReview } from '@halfdesk/types';
+import type { PendingReview, SuiteChange } from '@halfdesk/types';
 import type { ServiceContext } from '../../context';
 import { STAGE_FILE_LIMIT, writeFiles } from '../../dashboards/edits/staging';
 import { gitBlobId } from '../checkpoints';
 import { appWritesSince } from './app-writes';
-import { checkWrites, oneAtATime } from './apply';
+import { applyWrites, checkWrites, oneAtATime, type Checked } from './apply';
 import { changedFiles, createReview, type FileEdit } from './reviews';
 
 /**
- * The chat's after-turn sweep (M6 "Editing by chat, reviewed before kept"). The chat agent works in the suite
- * folder, so it can write the definition files directly. At the start of each suite-chat turn the chat takes a
- * snapshot; after the turn, every definition file the agent changed is put back as it was and its version parked as a
- * review (Keep or Discard). The app's own writes during the turn (noted in `app-writes.ts`) are left alone.
+ * The chat's after-turn sweep (M6 "Editing by chat", M9 "kept as a change"). The chat agent works in the suite folder,
+ * so it can write the definition files directly. At the start of each suite-chat turn the chat takes a snapshot; after
+ * the turn, the definition files the agent changed are kept and recorded as one "Chat edit" change the user can undo.
+ * They go back as they were and wait in a review (Keep or Discard) instead when the suite asks before everything, when
+ * the suite doesn't load with them, or when they touch safety (gates, keys, domains, MCP servers, hooks). The app's own
+ * writes during the turn (noted in `app-writes.ts`) are left alone.
  *
- * The chat calls `snapshotTurn` when a turn starts and `sweepTurn` when it ends.
+ * The chat calls `snapshotTurn` when a turn starts, and `keepTurn` (or `sweepTurn` when the suite asks before
+ * everything) when it ends.
  */
 
 /** The files that define what a suite does: anything a run would use. Outputs and records aren't among them. */
@@ -66,12 +69,32 @@ export function snapshotTurn(suiteId: string, folder: string, now = Date.now()):
   return { suiteId, folder, at: now, files };
 }
 
+/** Files whose change waits for a review whatever the level: MCP servers and hooks run programs. */
+const SAFETY_FILES = /^(\.mcp\.json$|hooks\/)/;
+
+/** Whether the agent's edits can be kept at once: they load, and touch no safety setting. */
+const keepable = (checked: Checked | null): checked is Checked =>
+  checked !== null && checked.problems.length === 0 && checked.safety.length === 0 && !checked.files.some((file) => SAFETY_FILES.test(file.path));
+
+export type Swept = { change: SuiteChange; files: string[] } | { review: PendingReview; files: string[] } | null;
+type SweepDeps = Pick<ServiceContext, 'dataDir' | 'emit'>;
+
+/**
+ * After the turn: the definition files the agent changed since the snapshot (not those the app wrote meanwhile) are
+ * kept as one "Chat edit" change when they load and touch no safety setting; otherwise they wait in a review, as
+ * `sweepTurn` parks them. Null when the agent changed none.
+ */
+export const keepTurn = (context: SweepDeps, snapshot: TurnSnapshot): Promise<Swept> => settle(context, snapshot, true);
+
 /**
  * After the turn: the definition files that changed since the snapshot, except those the app wrote meanwhile, go back
  * to their bytes at the start (files the agent created are deleted), and the agent's versions wait in a review with
  * source `sweep`. Null when the agent changed none.
  */
-export function sweepTurn(context: Pick<ServiceContext, 'dataDir' | 'emit'>, snapshot: TurnSnapshot): Promise<PendingReview | null> {
+export const sweepTurn = (context: SweepDeps, snapshot: TurnSnapshot): Promise<PendingReview | null> =>
+  settle(context, snapshot, false).then((swept) => (swept && 'review' in swept ? swept.review : null));
+
+function settle(context: SweepDeps, snapshot: TurnSnapshot, keep: boolean): Promise<Swept> {
   const { suiteId, folder } = snapshot;
   return oneAtATime(suiteId, async () => {
     const now = definitionFiles(folder);
@@ -85,11 +108,18 @@ export function sweepTurn(context: Pick<ServiceContext, 'dataDir' | 'emit'>, sna
       }),
     );
     if (files.length === 0) return null;
-    // Put back first, so no run uses the agent's version even for the time the check takes.
+    const names = files.map((file) => file.path);
+    // Put back first, so no run uses the agent's version even for the time the check takes. A kept change is written
+    // again by `applyWrites`, which commits what's on disk first: the agent's bytes must not be there then.
     writeFiles(
       folder,
       files.map((file) => ({ path: file.path, data: file.before })),
     );
+    const putBack = () =>
+      writeFiles(
+        folder,
+        files.map((file) => ({ path: file.path, data: file.after })),
+      );
     const checked = await checkWrites(
       context.dataDir,
       suiteId,
@@ -99,17 +129,25 @@ export function sweepTurn(context: Pick<ServiceContext, 'dataDir' | 'emit'>, sna
       console.error(`[orchestrator] Couldn't check the chat agent's edits: ${(error as Error).message}`);
       return null;
     });
-    const names = files.map((file) => file.path);
+    const listed = `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+    if (keep && keepable(checked)) {
+      try {
+        const change = await applyWrites(context, suiteId, folder, checked.files, { kind: 'chat', by: 'chat', summary: `Changed ${listed}` });
+        // Null: the files already matched the last checkpoint, so there's nothing to record.
+        return change ? { change, files: names } : null;
+      } catch (error) {
+        // Nothing recorded: the agent's versions go back rather than being lost.
+        putBack();
+        throw error;
+      }
+    }
     const broken = checked && checked.problems.length > 0 ? " (as it is, the suite doesn't load)" : '';
-    const summary = `The chat agent changed ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}${broken}`;
+    const summary = `The chat agent changed ${listed}${broken}`;
     try {
-      return createReview(context, { suiteId, source: 'sweep', summary, safety: checked?.safety ?? [], files });
+      return { review: createReview(context, { suiteId, source: 'sweep', summary, safety: checked?.safety ?? [], files }), files: names };
     } catch (error) {
       // Nothing parked: the agent's versions go back rather than being lost.
-      writeFiles(
-        folder,
-        files.map((file) => ({ path: file.path, data: file.after })),
-      );
+      putBack();
       throw error;
     }
   });

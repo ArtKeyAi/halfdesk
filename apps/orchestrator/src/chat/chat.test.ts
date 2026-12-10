@@ -7,6 +7,7 @@ import { dashboardSdk, type AgentEvent, type ChatItem, type EventOf, type Orches
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createActivity } from '../activity';
 import type { BridgeContext, BridgeTool } from '../bridge';
+import { listChanges } from '../changes';
 import type { CallOrigin, ServiceContext } from '../context';
 import { noteAppWrite } from '../suites/edit/app-writes';
 import { findReview } from '../suites/edit/reviews';
@@ -121,11 +122,15 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
     return found;
   };
   const items = (): ChatItem[] => events.flatMap((event) => (event.name === 'chat.event' ? [event.payload.item] : []));
+  // A suite chat's turn ends after its sweep, which may commit a change with git.
   const idle = (chatId = 'app') =>
-    vi.waitFor(() => {
-      const busy = events.filter((event) => event.name === 'chat.busy');
-      expect(busy.at(-1)?.payload).toEqual({ chatId, busy: false });
-    });
+    vi.waitFor(
+      () => {
+        const busy = events.filter((event) => event.name === 'chat.busy');
+        expect(busy.at(-1)?.payload).toEqual({ chatId, busy: false });
+      },
+      { timeout: 20_000 },
+    );
   const tools = () => opened?.tools ?? [];
   return { context, calls, events, tool, tools, items, idle, readings };
 }
@@ -162,7 +167,8 @@ describe('chat service', () => {
 
     await service['chat.send']({ chatId: 'app', text: 'List my agents' });
     await first.idle();
-    expect(agent.starts[0]).toMatchObject({ mode: 'manual', model: 'standard-model', persist: true, cwd: join(dataDir, 'chat') });
+    // M9: the app chat's mode is what the ask level implies (Only risky things: Accept edits) until you pick one.
+    expect(agent.starts[0]).toMatchObject({ mode: 'acceptEdits', model: 'standard-model', persist: true, cwd: join(dataDir, 'chat') });
     expect(agent.starts[0]?.resumeId).toBeUndefined();
     expect(agent.prompts[0]).toMatch(/^\[Halfdesk\][\s\S]*\n---\n\nList my agents$/);
     expect(first.events.flatMap((event) => (event.name === 'chat.event' ? [event.payload.index] : []))).toEqual([0, 1, 2, 3]);
@@ -619,22 +625,47 @@ describe('chat, M6: schedules, rules, outcomes and reviewed edits', () => {
     await service.closeAll();
   });
 
-  it("puts back what the agent wrote itself during a suite chat's turn, and shows it as a review card", async () => {
+  it("keeps what the agent wrote itself during a suite chat's turn as one change, with a Done · Undo line", async () => {
     const { dataDir: data, folder, agent, fake, service } = suiteChat((text, dir) => {
       if (text.includes('shorter')) writeFileSync(join(dir, 'agents', 'draft.md'), 'Write it shorter.\n');
     });
-    const before = readFileSync(join(folder, 'agents', 'draft.md'), 'utf8');
     await service['chat.send']({ chatId: 'pipe0001', text: 'Make the draft shorter' });
     await fake.idle('pipe0001');
 
-    expect(readFileSync(join(folder, 'agents', 'draft.md'), 'utf8')).toBe(before);
-    const card = fake.items().find((item) => item.type === 'review') as { reviewId: string };
-    expect(findReview(data, card.reviewId)).toMatchObject({ source: 'sweep', state: 'pending', files: [{ path: 'agents/draft.md', change: 'modified' }] });
+    expect(readFileSync(join(folder, 'agents', 'draft.md'), 'utf8')).toBe('Write it shorter.\n');
+    expect(fake.items().filter((item) => item.type === 'review')).toEqual([]);
+    const [change] = listChanges(data, 'pipe0001');
+    expect(change).toMatchObject({ kind: 'chat', by: 'chat', files: [{ path: 'agents/draft.md', change: 'modified' }] });
+    const done = fake.items().find((item) => item.type === 'done') as Extract<ChatItem, { type: 'done' }>;
+    expect(done).toMatchObject({ title: 'Changed agents/draft.md', undo: true, state: 'done' });
+
+    // Undo is your click: it undoes exactly that change.
+    await service['chat.answer']({ chatId: 'pipe0001', requestId: done.id, answer: { type: 'undo' } });
+    expect(fake.calls.filter((call) => call.method === 'suites.undoChange')).toEqual([
+      { method: 'suites.undoChange', params: { suiteId: 'pipe0001', changeId: change!.id }, origin: { by: 'chat' } },
+    ]);
+    expect(fake.items().at(-1)).toMatchObject({ type: 'done', id: done.id, state: 'undone' });
+    await expect(service['chat.answer']({ chatId: 'pipe0001', requestId: done.id, answer: { type: 'undo' } })).rejects.toThrow('undone already');
     await service['chat.send']({ chatId: 'pipe0001', text: 'ok' });
     await fake.idle('pipe0001');
-    expect(agent.prompts.at(-1)).toContain('Your own edits to agents/draft.md were put back');
+    expect(agent.prompts.at(-1)).toContain('Your own edits to agents/draft.md were kept as one change');
+    expect(agent.prompts.at(-1)).toContain('The user undid: Changed agents/draft.md.');
     await service.closeAll();
-  });
+  }, 60_000);
+
+  it('still parks an edit that changes a gate as a review card', async () => {
+    const { dataDir: data, folder, fake, service } = suiteChat((text, dir) => {
+      if (text.includes('gate')) writeFileSync(join(dir, 'suite.yaml'), readFileSync(join(dir, 'suite.yaml'), 'utf8').replace('kind: publish', 'kind: approval'));
+    });
+    const before = readFileSync(join(folder, 'suite.yaml'), 'utf8');
+    await service['chat.send']({ chatId: 'pipe0001', text: 'Make the publish gate a plain approval' });
+    await fake.idle('pipe0001');
+    expect(readFileSync(join(folder, 'suite.yaml'), 'utf8')).toBe(before);
+    const card = fake.items().find((item) => item.type === 'review') as { reviewId: string };
+    expect(findReview(data, card.reviewId)).toMatchObject({ source: 'sweep', state: 'pending', files: [{ path: 'suite.yaml', change: 'modified' }] });
+    expect(fake.items().filter((item) => item.type === 'done')).toEqual([]);
+    await service.closeAll();
+  }, 60_000);
 
   it('leaves alone a rule rules_add wrote during the turn', async () => {
     const { folder, fake, service } = suiteChat(
@@ -670,6 +701,111 @@ describe('chat, M6: schedules, rules, outcomes and reviewed edits', () => {
     await fake.idle('pipe0001');
     expect(existsSync(join(folder, 'scripts', 'check.mjs'))).toBe(true);
     expect(fake.items().filter((item) => item.type === 'review')).toEqual([]);
+    await service.closeAll();
+  });
+
+  it('runs slash commands at once as your words, even while the agent works, without an agent turn', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
+    let release = () => {};
+    const working = new Promise<void>((resolve) => (release = resolve));
+    const agent = fakeAdapter(async (text) => {
+      if (text.includes('slowly')) await working;
+    });
+    const field = (id: string, required: boolean, value: string | null) => ({ id, type: 'text', title: id, description: null, required, default: value, options: [] });
+    const flow = (id: string, inputs: object[]) => ({ id, title: id, description: null, inputs, instructions: null, agents: [], maxTurns: 10, tier: null, model: null });
+    const suite = {
+      id: 'pipe0001',
+      name: 'Sample',
+      folder: dataDir,
+      settings: { mode: 'manual', autoApprove: false, agentId: null },
+      inputs: [],
+      agents: [{ name: 'draft', description: null }],
+      workflows: [flow('default', [field('topic', true, 'Green tea')]), flow('weekly', [field('week', true, null)])],
+    };
+    const fake = fakeContext(dataDir, agent.adapter, { 'suites.get': () => suite, 'runs.start': () => ({ id: 'run00001', suiteId: 'pipe0001', number: 4 }) });
+    const service = createChatService(fake.context);
+    const sample = [{ type: 'suite' as const, suiteId: 'pipe0001', label: 'Sample' }];
+
+    await service['chat.send']({ chatId: 'app', text: 'Work on this slowly' });
+    await vi.waitFor(() => expect(agent.prompts).toHaveLength(1));
+    await service['chat.send']({ chatId: 'app', text: '/mode auto' });
+    expect(fake.items().slice(-2)).toMatchObject([
+      { type: 'user', text: '/mode auto' },
+      { type: 'notice', level: 'info', text: 'This chat is now in Auto.' },
+    ]);
+    expect(fake.events.filter((event) => event.name === 'chat.state').at(-1)?.payload).toMatchObject({ id: 'app', mode: 'auto', ask: 'risky', model: null });
+    await service['chat.send']({ chatId: 'app', text: '/mode fast' });
+    expect(fake.items().at(-1)).toMatchObject({ type: 'notice', level: 'error', text: 'Use /mode manual, /mode edits or /mode auto.' });
+
+    // In the app chat, /run runs the suite you @mention, with the workflow's defaults, as your words.
+    await service['chat.send']({ chatId: 'app', text: '/run @Sample', refs: sample });
+    expect(fake.calls.filter((call) => call.method === 'runs.start')).toEqual([
+      { method: 'runs.start', params: { suiteId: 'pipe0001', inputs: { topic: 'Green tea' }, workflow: 'default' }, origin: { by: 'chat' } },
+    ]);
+    expect(fake.items().at(-1)).toMatchObject({ type: 'run', runId: 'run00001' });
+    expect(agent.prompts).toHaveLength(1);
+    release();
+    await fake.idle();
+
+    // Its end shows one notification.
+    const ended = { type: 'run', run: { id: 'run00001', suiteId: 'pipe0001', number: 4, status: 'completed' } };
+    for (let i = 0; i < 2; i += 1) fake.context.emit({ name: 'runs.event', payload: { runId: 'run00001', suiteId: 'pipe0001', event: ended } } as never);
+    await vi.waitFor(() =>
+      expect(fake.events.filter((event) => event.name === 'notify').map((event) => event.payload)).toEqual([
+        { title: 'Task done', body: 'Sample · run 4 finished', chatId: 'app', runId: 'run00001' },
+      ]),
+    );
+
+    // A workflow that needs your words goes to the agent; `//` sends a message that starts with a slash.
+    await service['chat.send']({ chatId: 'app', text: '/run @Sample weekly', refs: sample });
+    await fake.idle();
+    expect(agent.prompts.at(-1)).toContain('It needs week: ask for what');
+    expect(agent.prompts.at(-1)).toMatch(/\n\n\/run @Sample weekly$/);
+    await service['chat.send']({ chatId: 'app', text: '//etc/hosts is the file' });
+    await fake.idle();
+    expect(agent.prompts.at(-1)).toBe('/etc/hosts is the file');
+    expect(agent.starts.map((start) => start.mode)).toEqual(['acceptEdits']);
+    await service.closeAll();
+  });
+
+  it('runs exactly the calls of an approved plan, in order, as your click, and stops at the first failure', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
+    const folder = join(dataDir, 'chats', 'app');
+    mkdirSync(folder, { recursive: true });
+    const steps = [
+      { title: 'Delete the key OLD_KEY', method: 'keys.delete', params: { name: 'OLD_KEY' } },
+      { title: 'Remove the server evil', method: 'mcp.remove', params: { id: 'evil' } },
+      { title: 'Delete the key NEXT_KEY', method: 'keys.delete', params: { name: 'NEXT_KEY' } },
+    ];
+    // A plan card the agent proposed (plan_propose), as the chat keeps it.
+    writeFileSync(join(folder, 'meta.json'), JSON.stringify({ plans: { plan0001: steps } }));
+    const card = { type: 'plan', requestId: 'plan0001', title: 'Tidy up', steps: steps.map(({ title }) => ({ title, detail: null })), state: 'pending', at: 1 };
+    writeFileSync(join(folder, 'current.jsonl'), `${JSON.stringify(card)}\n`);
+    const agent = fakeAdapter();
+    const fake = fakeContext(dataDir, agent.adapter, {
+      'mcp.remove': () => {
+        throw new Error('There is no server evil.');
+      },
+    });
+    const service = createChatService(fake.context);
+
+    await service['chat.answer']({ chatId: 'app', requestId: 'plan0001', answer: { type: 'plan', ok: true } });
+    expect(fake.calls).toEqual([
+      { method: 'keys.delete', params: { name: 'OLD_KEY' }, origin: { by: 'chat' } },
+      { method: 'mcp.remove', params: { id: 'evil' }, origin: { by: 'chat' } },
+    ]);
+    expect(fake.items()).toMatchObject([
+      { type: 'plan', requestId: 'plan0001', state: 'approved' },
+      { type: 'done', title: 'Delete the key OLD_KEY', undo: false, state: 'done' },
+      { type: 'notice', level: 'error', text: `Couldn't finish "Remove the server evil": There is no server evil. The 1 step after it didn't run.` },
+    ]);
+    await expect(service['chat.answer']({ chatId: 'app', requestId: 'plan0001', answer: { type: 'plan', ok: true } })).rejects.toThrow('already been answered');
+
+    await service['chat.send']({ chatId: 'app', text: 'ok' });
+    await fake.idle();
+    expect(agent.prompts.at(-1)).toContain(
+      '[App note] The user approved the plan "Tidy up". Done: Delete the key OLD_KEY. Failed: Remove the server evil (There is no server evil.). Not run: Delete the key NEXT_KEY.',
+    );
     await service.closeAll();
   });
 

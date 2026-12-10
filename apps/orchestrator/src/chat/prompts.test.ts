@@ -23,14 +23,20 @@ it("gives a suite's chat its learned rules and preferences, and leaves them out 
   expect(text).toContain('## Learned rules (rules.md)');
   expect(text).toContain('- Never publish on Fridays.');
   expect(text).toContain("## The user's preferences (preferences.md)\n\nShort posts, plain words.\n\nCurrent settings:\n- Tone: Bold");
-  expect(text).toContain("instead of editing this suite's files yourself");
+  expect(text).toContain('your own edits are kept as one change the user can undo');
   expect(preamble(null)).not.toContain('preferences');
-  expect(preamble(null)).not.toContain('editing this suite');
+  expect(preamble(null)).not.toContain("this suite's files yourself");
 });
 
-it('has both chats start workflows and tasks as runs, use the records tools, and leave always-ask approvals to the user', () => {
+it('has both chats do small things themselves, start workflows and tasks as runs, use the records tools, and leave always-ask approvals to the user', () => {
   const suite = { id: 'pipe0001', name: 'Blog', folder: tmpdir(), declares: NO_DECLARES };
+  expect(preamble(suite)).toContain('Answer, make a small edit or run a single command yourself');
   expect(preamble(suite)).toContain("Start this suite's workflows (runs_start) and ad-hoc tasks (runs_task");
+  expect(preamble(null)).not.toContain("Don't do their work");
+  expect(preamble(null)).toContain('only risky calls show the user a confirm card');
+  expect(preamble(null)).toContain('plan_propose');
+  expect(preamble(null)).toContain('chat_buttons');
+  expect(preamble(null)).toContain('does small steps itself');
   expect(preamble(suite)).toContain('[From the dashboard] come from');
   expect(preamble(null)).toContain("Start a suite's workflows (runs_start)");
   expect(preamble(null)).toContain('records_ tools');

@@ -3,13 +3,38 @@ import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseUsageLimit, type AgentSession } from '@halfdesk/agents';
 import { loadSuite, type Suite } from '@halfdesk/suite';
-import type { AgentEvent, AgentId, ChatId, ChatInfo, ChatItem, PermissionMode, SuiteDetail, Suggestion } from '@halfdesk/types';
-import { allowedFor, levelFor } from '../ask';
+import {
+  allowedBy,
+  modeForAsk,
+  parseCommand,
+  toolRule,
+  unescapeCommand,
+  type AgentEvent,
+  type AgentId,
+  type AllowRule,
+  type AskLevel,
+  type ChatAttachment,
+  type ChatFile,
+  type ChatId,
+  type ChatInfo,
+  type ChatItem,
+  type ChatModelPick,
+  type ChatRef,
+  type ChatState,
+  type EditResult,
+  type PermissionMode,
+  type RunInfo,
+  type RunStatus,
+  type SuiteDetail,
+  type Suggestion,
+} from '@halfdesk/types';
+import { allowedFor, levelFor, remember } from '../ask';
 import { allowBridgeTools, isBridgeTool, type BridgeAccess, type BridgeTool } from '../bridge';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { openProxy, type McpProxy } from '../mcp-proxy';
-import { snapshotTurn, sweepTurn, type TurnSnapshot } from '../suites/edit/sweep';
+import type { Work } from '../routing';
+import { keepTurn, snapshotTurn, sweepTurn, type TurnSnapshot } from '../suites/edit/sweep';
 import { suiteLaunch, type Withhold } from '../suites/launch';
 import { withholdFor } from '../suites/safety';
 import { readSetup } from '../suites/setup';
@@ -18,7 +43,10 @@ import { OPTIMIZE_INSTRUCTION, OPTIMIZE_LABEL, preamble, promptText } from './pr
 import { chatFolder, openChatStore, sessionOf, type ChatMeta, type ChatStore } from './store';
 import { findSuggestion } from '../suggestions/store';
 import { promptContextFor } from '../user-context';
-import { chatTools, type Call, type Method } from './tools';
+import { runCommand, type CommandChat } from './commands';
+import { forAgent, saveAttachments } from './files';
+import { refNotes } from './refs';
+import { cardFor, chatTools, type Call, type ChatToolHooks, type ConfirmAsk, type Method } from './tools';
 
 /** The chats: one per suite, plus the app chat (M3 task 5). */
 
@@ -45,6 +73,25 @@ const CLOSE_SWEEP_MS = 5_000;
 const CHAT_ORIGIN: CallOrigin = { by: 'chat' };
 const DASHBOARD_TURN: CallOrigin = { by: 'chat', fromDashboard: true };
 
+const BUSY = 'The agent is still working on the last message. Stop it, or wait for it to finish.';
+const NO_AGENT = 'No agent is set up yet. Install and sign in to one under Agents.';
+
+/** M9: how a run the chat started ended, for its notification. */
+const ENDED: Partial<Record<RunStatus, { title: string; word: string }>> = {
+  completed: { title: 'Task done', word: 'finished' },
+  failed: { title: 'Task failed', word: 'failed' },
+  stopped: { title: 'Task stopped', word: 'stopped' },
+};
+
+/** Edit jobs: a review one parks shows its card in the chat that started it (as the chat's tools do). */
+const EDIT_JOBS = new Set<Method>(['suites.create', 'dashboards.change', 'suites.setParameters']);
+
+/** The model pick a live session started with, to see when it changed. */
+const pickKey = (pick: ChatModelPick | null) => (pick ? `${pick.model}|${pick.effort ?? ''}` : '');
+
+/** The command an agent's permission prompt is about, for "Always allow" (null for an edit or another tool). */
+const commandOf = (event: Extract<AgentEvent, { type: 'permission' }>) => (event.kind === 'execute' ? event.detail : null);
+
 interface Live {
   agentId: AgentId;
   session: AgentSession;
@@ -55,6 +102,10 @@ interface Live {
   mode: PermissionMode;
   /** The preamble, until the first prompt of a fresh (not resumed) session has carried it. */
   intro: string | null;
+  /** M9: the model pick it started with (`pickKey`); another pick restarts it, resuming the conversation. */
+  pick: string;
+  /** M9: "Allowed without asking", read at each turn's start: a matching permission prompt is allowed at once. */
+  allowed: AllowRule[];
   idle: ReturnType<typeof setTimeout> | null;
   /** Bridge permission requests, answered by the app and kept out of the chat. */
   answered: Set<string>;
@@ -89,6 +140,8 @@ interface Chat {
    * end, so a late call from a dashboard turn keeps its mark.
    */
   origin: CallOrigin;
+  /** M9: the state last sent (`chat.state`, `chat.open`), so an unchanged one isn't sent again. */
+  shownState: string | null;
 }
 
 type Card = Extract<ChatItem, { type: 'confirm' | 'keyInput' }>;
@@ -97,6 +150,8 @@ type Card = Extract<ChatItem, { type: 'confirm' | 'keyInput' }>;
 interface Target {
   agentId: AgentId | null;
   mode: PermissionMode;
+  /** M9: how much Halfdesk asks in this chat: the suite's level, or the app's. */
+  level: AskLevel;
   suite: SuiteDetail | null;
 }
 
@@ -113,6 +168,8 @@ export function createChatService(
   const chats = new Map<ChatId, Promise<Chat>>();
   /** Edit jobs the chats started, until they end: a job that parks a review shows its card in the chat that asked. */
   const jobChats = new Map<string, ChatId>();
+  /** M9: runs the chats started, until they end: their end shows a notification. */
+  const runChats = new Map<string, ChatId>();
   const callAs = (origin: CallOrigin): Call => (method, params) =>
     (context.call as (method: Method, params: unknown, origin: CallOrigin) => Promise<unknown>)(method, params, origin);
   /** The chat service's own reads (the suite, the run list). */
@@ -128,7 +185,7 @@ export function createChatService(
         const reviews = new Set(items.flatMap((item) => (item.type === 'review' ? [item.reviewId] : [])));
         const suggestions = new Set(items.flatMap((item) => (item.type === 'suggestion' ? [item.suggestionId] : [])));
         const meta = await store.meta();
-        return { id, suiteId: id === 'app' ? null : id, store, items, meta, runs, reviews, suggestions, live: null, busy: false, turn: null, switchTo: null, origin: CHAT_ORIGIN };
+        return { id, suiteId: id === 'app' ? null : id, store, items, meta, runs, reviews, suggestions, live: null, busy: false, turn: null, switchTo: null, origin: CHAT_ORIGIN, shownState: null };
       })();
       chats.set(id, chat);
       chat.catch(() => chats.delete(id));
@@ -151,7 +208,9 @@ export function createChatService(
     chat.store.saveMeta(chat.meta).catch((error: unknown) => console.error(`[orchestrator] Couldn't save a chat: ${(error as Error).message}`));
 
   function runCard(chat: Chat, runId: string): void {
-    if (!chat.runs.has(runId)) add(chat, { type: 'run', runId, at: now() });
+    if (chat.runs.has(runId)) return;
+    runChats.set(runId, chat.id);
+    add(chat, { type: 'run', runId, at: now() });
   }
 
   /** The card for a change waiting for Keep or Discard; the UI draws it live from the review, in its suite. */
@@ -186,19 +245,51 @@ export function createChatService(
    * opening a chat doesn't (`wait` false), so a slow agent never holds up the Chat page; the app names the default then.
    */
   async function target(chat: Chat, wait = true): Promise<Target> {
+    const level = await levelFor(context, chat.suiteId);
     if (!chat.suiteId) {
       if (wait) await registry.list();
-      return { agentId: registry.defaultAgent(), mode: 'manual', suite: null };
+      // M9: the app chat's own mode, else what the ask level implies.
+      return { agentId: registry.defaultAgent(), mode: chat.meta.mode ?? modeForAsk(level), level, suite: null };
     }
     const suite = (await call('suites.get', { suiteId: chat.suiteId })) as SuiteDetail;
     if (!suite.settings.agentId && wait) await registry.list();
-    return { agentId: suite.settings.agentId ?? registry.defaultAgent(), mode: suite.settings.mode, suite };
+    return { agentId: suite.settings.agentId ?? registry.defaultAgent(), mode: level === 'nothing' ? 'auto' : suite.settings.mode, level, suite };
+  }
+
+  /** The routing work of a chat's session; a model pick pins it. */
+  const chatWork = (suite: SuiteDetail | null): Work => ({ kind: 'chat', tier: 'standard', suiteId: suite?.id ?? null, wanted: suite?.settings.agentId, wantedBy: 'suite' });
+
+  /** The smart route's pick for the chat (the model menu's "Default"). */
+  function routeOf(agentId: AgentId | null, suite: SuiteDetail | null): ChatState['route'] {
+    if (!agentId) return null;
+    const route = context.routing.on(agentId, chatWork(suite));
+    return route.model ? { model: route.model, effort: route.effort ?? null } : null;
+  }
+
+  /** The pick, unless the agent lists its models and this isn't one of them (the chat's agent changed since). */
+  function usablePick(pick: ChatModelPick | null, agentId: AgentId): ChatModelPick | null {
+    const models = registry.info(agentId).models ?? [];
+    return pick && (models.length === 0 || models.some((model) => model.id === pick.model)) ? pick : null;
+  }
+
+  async function state(chat: Chat): Promise<ChatState> {
+    const { agentId, mode, level, suite } = await target(chat, false);
+    const used = chat.live?.agentId ?? agentId;
+    const payload: ChatState = { id: chat.id, suiteId: chat.suiteId, agentId: used, mode, ask: level, model: chat.meta.model, route: routeOf(used, suite), busy: chat.busy };
+    // `chat.busy` says when the chat is busy.
+    chat.shownState = JSON.stringify({ ...payload, busy: false });
+    return payload;
   }
 
   async function info(chat: Chat): Promise<ChatInfo> {
-    const { agentId, mode } = await target(chat, false);
-    // M9 (stub): the ask level, the model pick and the route's pick come with the M9 chat task.
-    return { id: chat.id, suiteId: chat.suiteId, agentId: chat.live?.agentId ?? agentId, mode, ask: 'risky', model: null, route: null, busy: chat.busy, items: chat.items };
+    return { ...(await state(chat)), items: chat.items };
+  }
+
+  /** M9: `chat.state`, when the chat's mode, model or ask level changed since it was last sent. */
+  async function emitState(chat: Chat): Promise<void> {
+    const before = chat.shownState;
+    const payload = await state(chat);
+    if (chat.shownState !== before) context.emit({ name: 'chat.state', payload });
   }
 
   function setBusy(chat: Chat, busy: boolean): void {
@@ -209,6 +300,15 @@ export function createChatService(
   function onEvent(chat: Chat, live: Live, event: AgentEvent): void {
     if (event.type === 'permission' && isBridgeTool(live.agentId, event.toolName, live.tools)) {
       live.answered.add(event.requestId);
+      return;
+    }
+    // M9: what "Always allow this" remembered is allowed at once; the transcript shows the prompt, answered.
+    if (event.type === 'permission' && allowedBy(live.allowed, { kind: 'tool', name: event.toolName, command: commandOf(event) })) {
+      const requestId = `${live.prefix}:${event.requestId}`;
+      const answer = { type: 'permission', decision: 'allow', always: true } as const;
+      add(chat, { type: 'agent', event: { ...event, requestId }, at: now() });
+      add(chat, { type: 'answer', requestId, answer, at: now() });
+      void live.session.answer(event.requestId, answer).catch((error: unknown) => notice(chat, 'error', `Couldn't allow "${event.title}": ${(error as Error).message}`));
       return;
     }
     if (event.type === 'requestCancelled' && live.answered.delete(event.requestId)) return;
@@ -238,7 +338,7 @@ export function createChatService(
     add(chat, { type: 'agent', event: stored, at: now() });
   }
 
-/** Puts what's on disk now (another conversation) in place of the chat's items, and tells open threads to reload. */
+  /** Puts what's on disk now (another conversation) in place of the chat's items, and tells open threads to reload. */
   async function reopen(chat: Chat): Promise<void> {
     chat.items = await chat.store.items();
     chat.runs = new Set(chat.items.flatMap((item) => (item.type === 'run' ? [item.runId] : [])));
@@ -273,28 +373,52 @@ export function createChatService(
     await live.proxy?.close();
   }
 
-  function hooks(chat: Chat) {
+  async function confirmCard(chat: Chat, method: Method, params: unknown, ask: ConfirmAsk, always: boolean): Promise<void> {
+    const requestId = randomUUID();
+    chat.meta.pending[requestId] = { method, params, title: ask.title };
+    await saveMeta(chat);
+    add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', ...(always ? { always: true } : {}), at: now() });
+  }
+
+  const policyOf = async (chat: Chat) => ({ level: await levelFor(context, chat.suiteId), allowed: await allowedFor(context, chat.suiteId) });
+
+  /** M9: a "Done" line; with `undo`, its Undo runs that call as the user's click. */
+  async function doneLine(chat: Chat, title: string, undo: { method: Method; params: unknown } | null): Promise<void> {
+    const id = randomUUID();
+    if (undo) {
+      chat.meta.undos[id] = { method: undo.method, params: undo.params, title };
+      await saveMeta(chat);
+    }
+    add(chat, { type: 'done', id, title, undo: undo !== null, state: 'done', at: now() });
+  }
+
+  function hooks(chat: Chat): ChatToolHooks {
     return {
       // Read at call time: the tools outlive a turn, and each message sets the origin.
       call: (method: Method, params: unknown) => callAs(chat.origin)(method, params),
       fromDashboard: () => chat.origin.fromDashboard === true,
       suiteId: chat.suiteId,
-      async confirm(method: Method, params: unknown, ask: { title: string; detail: string | null }, always = false) {
+      confirm: (method, params, ask, always = false) => confirmCard(chat, method, params, ask, always),
+      policy: () => policyOf(chat),
+      done: (title, undo) => doneLine(chat, title, undo),
+      async plan(title, steps) {
         const requestId = randomUUID();
-        chat.meta.pending[requestId] = { method, params, title: ask.title };
+        chat.meta.plans[requestId] = steps.map((step) => ({ title: step.title, method: step.method, params: step.params }));
         await saveMeta(chat);
-        add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', ...(always ? { always: true } : {}), at: now() });
+        add(chat, { type: 'plan', requestId, title, steps: steps.map((step) => ({ title: step.title, detail: step.detail })), state: 'pending', at: now() });
       },
-      // M9 (stubs until the M9 chat task lands).
-      policy: async () => ({ level: await levelFor(context, chat.suiteId), allowed: await allowedFor(context, chat.suiteId) }),
-      async done() {
-        throw new Error('Not ready yet.');
-      },
-      async plan() {
-        throw new Error('Not ready yet.');
-      },
-      async buttons() {
-        throw new Error('Not ready yet.');
+      async buttons(offered) {
+        if (offered.length === 0) return;
+        const requestId = randomUUID();
+        const buttons = offered.slice(0, 4).map((button, index) => ({
+          id: String(index + 1),
+          label: button.label.slice(0, 60),
+          ...(button.call ? { call: button.call } : {}),
+          ...(button.say !== undefined ? { say: button.say } : {}),
+        }));
+        chat.meta.buttons[requestId] = buttons;
+        await saveMeta(chat);
+        add(chat, { type: 'buttons', requestId, buttons: buttons.map(({ id, label }) => ({ id, label })), chosen: null, at: now() });
       },
       async keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }) {
         add(chat, { type: 'keyInput', requestId: randomUUID(), name, label, ...(suite ? { suite } : {}), state: 'pending', at: now() });
@@ -350,7 +474,9 @@ export function createChatService(
     const tools = chatTools(hooks(chat));
     const access = (await context.bridge()).open({ label: `chat:${chat.id}`, tools });
     const env = launch?.env ?? {};
-    const route = context.routing.on(agentId, { kind: 'chat', tier: 'standard', suiteId: suite?.id ?? null, wanted: suite?.settings.agentId, wantedBy: 'suite' });
+    // M9: the chat's model pick pins only this chat's work; without one, the smart route picks (Automatic).
+    const pick = usablePick(chat.meta.model, agentId);
+    const route = context.routing.on(agentId, { ...chatWork(suite), ...(pick ? { model: pick.model, effort: pick.effort } : {}) });
     const options = {
       cwd,
       mode,
@@ -381,7 +507,8 @@ export function createChatService(
         chat.meta.sessionId = null;
         void saveMeta(chat);
       }
-      return attach(chat, { agentId, session, access, proxy, tools, mode, intro: resumed ? null : preamble(suite, setup, promptContextFor(context.dataDir, suite ? cwd : null)) });
+      const intro = resumed ? null : preamble(suite, setup, promptContextFor(context.dataDir, suite ? cwd : null));
+      return attach(chat, { agentId, session, access, proxy, tools, mode, intro, pick: pickKey(chat.meta.model) });
     } catch (error) {
       access.close();
       await proxy?.close();
@@ -389,9 +516,9 @@ export function createChatService(
     }
   }
 
-  function attach(chat: Chat, parts: Pick<Live, 'agentId' | 'session' | 'access' | 'proxy' | 'tools' | 'mode' | 'intro'>): Live {
+  function attach(chat: Chat, parts: Pick<Live, 'agentId' | 'session' | 'access' | 'proxy' | 'tools' | 'mode' | 'intro' | 'pick'>): Live {
     const { session, tools } = parts;
-    const live: Live = { ...parts, idle: null, answered: new Set(), closing: false, prefix: randomUUID().slice(0, 8) };
+    const live: Live = { ...parts, idle: null, answered: new Set(), closing: false, prefix: randomUUID().slice(0, 8), allowed: [] };
     chat.live = live;
     // Ours first: the first listener gets the events the session queued before anyone listened.
     session.onEvent((event) => onEvent(chat, live, event));
@@ -401,11 +528,14 @@ export function createChatService(
 
   /** The chat's running session on its current agent and mode, started (or resumed) if needed. */
   async function ready(chat: Chat, wanted: Target): Promise<Live> {
-    if (!wanted.agentId) throw new Error('No agent is set up yet. Install and sign in to one under Agents.');
+    if (!wanted.agentId) throw new Error(NO_AGENT);
     const live = chat.live;
     if (live && live.agentId !== wanted.agentId) {
       await closeLive(chat);
       notice(chat, 'info', `This chat now runs on ${registry.info(wanted.agentId).name}, in a new conversation.`);
+    } else if (live && live.pick !== pickKey(chat.meta.model)) {
+      // M9: another model: the session starts again on it, resuming the conversation.
+      await closeLive(chat);
     } else if (live && live.mode !== wanted.mode) {
       try {
         await live.session.setMode(wanted.mode);
@@ -417,11 +547,14 @@ export function createChatService(
     return chat.live ?? start(chat, { ...wanted, agentId: wanted.agentId });
   }
 
-  async function turn(chat: Chat, text: string): Promise<void> {
+  async function turn(chat: Chat, text: string, files: ChatFile[]): Promise<void> {
     const wanted = await target(chat);
     const live = await ready(chat, wanted);
     if (live.idle) clearTimeout(live.idle);
     live.idle = null;
+    // M9: read now, since permission prompts are answered synchronously as they come.
+    live.allowed = await allowedFor(context, chat.suiteId);
+    const attached = await forAgent(files, registry.adapter(live.agentId).takesImages === true);
     // M6: the suite's definition files as the turn starts. The real clock: app writes are noted with it.
     const snapshot = wanted.suite ? snapshotTurn(wanted.suite.id, wanted.suite.folder) : null;
     const stopActivity = context.activity.start({
@@ -432,14 +565,14 @@ export function createChatService(
       label: wanted.suite ? `${wanted.suite.name} · chat` : 'App chat',
     });
     const notes = chat.meta.notes;
-    const prompt = promptText(text, { intro: live.intro, notes });
+    const prompt = promptText(text, { intro: live.intro, notes: attached.note ? [...notes, attached.note] : notes });
     live.intro = null;
     if (notes.length) {
       chat.meta.notes = [];
       void saveMeta(chat);
     }
     try {
-      await live.session.prompt(prompt);
+      await live.session.prompt(prompt, attached.images.length > 0 ? attached.images : undefined);
     } finally {
       stopActivity();
       if (chat.live === live) {
@@ -447,7 +580,7 @@ export function createChatService(
         live.idle.unref?.();
       }
       // A failed or stopped turn is swept too.
-      if (snapshot) await sweep(chat, snapshot);
+      if (snapshot) await sweep(chat, snapshot, wanted.level);
     }
     // A suite's chat may have changed its files.
     if (chat.suiteId) {
@@ -459,34 +592,55 @@ export function createChatService(
   }
 
   /**
-   * After a suite-chat turn (M6): the definition files the agent wrote itself go back as they were, and its versions
-   * wait in a review card for Keep or Discard. The app's own writes meanwhile (rules, runs, kept edits) stay.
+   * After a suite-chat turn (M9): the definition files the agent wrote itself are kept as one change, with a Done · Undo
+   * line. Under Everything, or when they don't load or touch safety, they go back as they were and wait in a review card
+   * for Keep or Discard. The app's own writes meanwhile (rules, runs, kept edits) stay.
    */
-  async function sweep(chat: Chat, snapshot: TurnSnapshot): Promise<void> {
+  async function sweep(chat: Chat, snapshot: TurnSnapshot, level: AskLevel): Promise<void> {
     try {
-      const review = await sweepTurn(context, snapshot);
-      if (!review) return;
-      reviewCard(chat, review.id, review.suiteId);
-      const files = review.files.map((file) => file.path).join(', ');
-      chat.meta.notes.push(`Your own edits to ${files} were put back; they wait for the user's Keep or Discard on a review card.`);
+      const swept =
+        level === 'everything'
+          ? await sweepTurn(context, snapshot).then((review) => review && { review, files: review.files.map((file) => file.path) })
+          : await keepTurn(context, snapshot);
+      if (!swept) return;
+      const files = swept.files.join(', ');
+      if ('change' in swept) {
+        await doneLine(chat, swept.change.summary, { method: 'suites.undoChange', params: { suiteId: snapshot.suiteId, changeId: swept.change.id } });
+        chat.meta.notes.push(`Your own edits to ${files} were kept as one change ("Chat edit" in the suite's History) the user can undo.`);
+      } else {
+        reviewCard(chat, swept.review.id, swept.review.suiteId);
+        chat.meta.notes.push(`Your own edits to ${files} were put back; they wait for the user's Keep or Discard on a review card.`);
+      }
       await saveMeta(chat);
     } catch (error) {
       notice(chat, 'error', `Couldn't check the files the agent changed: ${(error as Error).message}`);
     }
   }
 
-  /**
-   * Shows `shown` as the user's message and sends `prompt` to the agent. Returns once the message is stored. `note`
-   * goes to the agent with this turn, as an app note.
-   */
-  async function send(chatId: ChatId, shown: string, prompt: string, fromDashboard = false, note: string | null = null): Promise<void> {
-    const chat = await load(chatId);
-    if (chat.busy) throw new Error('The agent is still working on the last message. Stop it, or wait for it to finish.');
-    if (note) chat.meta.notes.push(note);
+  interface Message {
+    /** What the transcript shows as the user's message. */
+    text: string;
+    /** What the agent gets; `text` by default. */
+    prompt?: string;
+    fromDashboard?: boolean;
+    /** App notes for this turn. */
+    notes?: string[];
+    refs?: ChatRef[];
+    attachments?: ChatAttachment[];
+  }
+
+  /** Shows the user's message and sends it to the agent, with its notes, @mentions and files. Returns once it's stored. */
+  async function send(chat: Chat, { text, prompt = text, fromDashboard = false, notes = [], refs = [], attachments = [] }: Message): Promise<void> {
+    if (chat.busy) throw new Error(BUSY);
+    const files = await saveAttachments(chatFolder(context.dataDir, chat.id), attachments);
+    const mentioned = await refNotes(call, refs);
+    // Another message may have gone in meanwhile.
+    if (chat.busy) throw new Error(BUSY);
+    chat.meta.notes.push(...notes, ...mentioned);
     chat.origin = fromDashboard ? DASHBOARD_TURN : CHAT_ORIGIN;
     setBusy(chat, true);
-    add(chat, { type: 'user', id: randomUUID(), text: shown, at: now() });
-    chat.turn = turn(chat, prompt)
+    add(chat, { type: 'user', id: randomUUID(), text, ...(refs.length > 0 ? { refs } : {}), ...(files.length > 0 ? { files } : {}), at: now() });
+    chat.turn = turn(chat, prompt.trim() ? prompt : 'See the attached files.', files)
       .catch((error: unknown) => notice(chat, 'error', shownError(chat.live?.agentId ?? chat.meta.agentId, (error as Error).message)))
       .finally(() => {
         chat.turn = null;
@@ -506,8 +660,21 @@ export function createChatService(
     return item;
   }
 
-  async function answerConfirm(chat: Chat, requestId: string, ok: boolean): Promise<void> {
-    const item = pendingCard(chat, 'confirm', requestId);
+  /** Runs a call as the user's click (the chat's action, whoever started the turn); what it starts shows its card. */
+  async function runAsUser(chat: Chat, method: Method, params: unknown): Promise<unknown> {
+    const result = await callAs(CHAT_ORIGIN)(method, params);
+    if (method === 'runs.start' || method === 'runs.task') runCard(chat, (result as RunInfo).id);
+    if ((method === 'actions.run' || method === 'schedules.runNow') && (result as { kind?: string }).kind === 'run') runCard(chat, (result as { run: RunInfo }).run.id);
+    if (method === 'suites.edit' && (result as EditResult).status === 'review') {
+      const { review } = result as Extract<EditResult, { status: 'review' }>;
+      reviewCard(chat, review.id, review.suiteId);
+    }
+    if (EDIT_JOBS.has(method)) jobChats.set((result as { id: string }).id, chat.id);
+    return result;
+  }
+
+  async function answerConfirm(chat: Chat, requestId: string, ok: boolean, always: boolean): Promise<void> {
+    const { always: offered, ...item } = pendingCard(chat, 'confirm', requestId);
     const action = chat.meta.pending[requestId];
     delete chat.meta.pending[requestId];
     if (!ok || !action) {
@@ -516,10 +683,16 @@ export function createChatService(
       await saveMeta(chat);
       return;
     }
-    add(chat, { ...item, state: 'confirmed', at: now() });
+    // Only a card that offered "Always allow this" remembers it.
+    const chosen = always && offered === true;
+    add(chat, { ...item, state: 'confirmed', ...(chosen ? { always: true } : {}), at: now() });
+    if (chosen) {
+      await remember(context, chat.suiteId, { kind: 'action', name: action.method, prefix: null, label: action.title }).catch((error: unknown) =>
+        notice(chat, 'error', `Couldn't remember "Always allow" for this: ${(error as Error).message}`),
+      );
+    }
     try {
-      // The user's click: the chat's action, whoever started the turn that asked for it.
-      await callAs(CHAT_ORIGIN)(action.method as Method, action.params);
+      await runAsUser(chat, action.method as Method, action.params);
       notice(chat, 'info', `Done: ${action.title}.`);
       chat.meta.notes.push(`The user confirmed, and it is done: ${action.title}.`);
     } catch (error) {
@@ -539,8 +712,213 @@ export function createChatService(
     await saveMeta(chat);
   }
 
+  /** M9: Approve all runs exactly the plan's stored calls, in order, as the user's click, and stops at the first failure. */
+  async function answerPlan(chat: Chat, requestId: string, ok: boolean): Promise<void> {
+    const item = chat.items.findLast((candidate): candidate is Extract<ChatItem, { type: 'plan' }> => candidate.type === 'plan' && candidate.requestId === requestId);
+    if (!item || item.state !== 'pending') throw new Error('That plan has already been answered.');
+    const steps = chat.meta.plans[requestId];
+    delete chat.meta.plans[requestId];
+    if (!ok || !steps) {
+      add(chat, { ...item, state: 'cancelled', at: now() });
+      chat.meta.notes.push(`The user cancelled the plan "${item.title}"; none of it ran.`);
+      await saveMeta(chat);
+      return;
+    }
+    add(chat, { ...item, state: 'approved', at: now() });
+    const done: string[] = [];
+    let failed: string | null = null;
+    for (const step of steps) {
+      try {
+        await runAsUser(chat, step.method as Method, step.params);
+      } catch (error) {
+        const message = (error as Error).message;
+        const left = steps.length - done.length - 1;
+        failed = `${step.title} (${message})`;
+        notice(chat, 'error', `Couldn't finish "${step.title}": ${message}${left > 0 ? ` The ${left} step${left === 1 ? '' : 's'} after it didn't run.` : ''}`);
+        break;
+      }
+      done.push(step.title);
+      await doneLine(chat, step.title, null);
+    }
+    const notRun = steps.slice(done.length + (failed ? 1 : 0)).map((step) => step.title);
+    const outcome = [done.length > 0 ? `Done: ${done.join('; ')}.` : '', failed ? `Failed: ${failed}.` : '', notRun.length > 0 ? `Not run: ${notRun.join('; ')}.` : ''];
+    chat.meta.notes.push([`The user approved the plan "${item.title}".`, ...outcome].filter(Boolean).join(' '));
+    await saveMeta(chat);
+  }
+
+  /** M9: Undo on a "Done" line: its stored call, as the user's click. Returns the line's title. */
+  async function undoDone(chat: Chat, id: string): Promise<string> {
+    const item = chat.items.findLast((candidate): candidate is Extract<ChatItem, { type: 'done' }> => candidate.type === 'done' && candidate.id === id);
+    if (!item || !item.undo || item.state !== 'done') throw new Error('That has been undone already.');
+    const action = chat.meta.undos[id];
+    if (!action) throw new Error("That can't be undone any more.");
+    await runAsUser(chat, action.method as Method, action.params);
+    delete chat.meta.undos[id];
+    add(chat, { ...item, state: 'undone', at: now() });
+    chat.meta.notes.push(`The user undid: ${item.title}.`);
+    await saveMeta(chat);
+    return item.title;
+  }
+
+  /** `/undo`: the latest "Done" line in this conversation that can still be undone. */
+  async function undoLatest(chat: Chat): Promise<string | null> {
+    const seen = new Set<string>();
+    for (const item of chat.items.toReversed()) {
+      if (item.type !== 'done' || seen.has(item.id)) continue;
+      seen.add(item.id);
+      if (item.state === 'done' && item.undo && chat.meta.undos[item.id]) return undoDone(chat, item.id);
+    }
+    return null;
+  }
+
+  /** M9: a button the agent offered: a call goes through the card policy as the user's click; words go as their message. */
+  async function answerButton(chat: Chat, requestId: string, buttonId: string): Promise<void> {
+    const item = chat.items.findLast((candidate): candidate is Extract<ChatItem, { type: 'buttons' }> => candidate.type === 'buttons' && candidate.requestId === requestId);
+    if (!item || item.chosen !== null) throw new Error('That has already been answered.');
+    const button = chat.meta.buttons[requestId]?.find((candidate) => candidate.id === buttonId);
+    if (!button) throw new Error("That button isn't there any more.");
+    if (button.say !== undefined && chat.busy) throw new Error(BUSY);
+    delete chat.meta.buttons[requestId];
+    add(chat, { ...item, chosen: buttonId, at: now() });
+    await saveMeta(chat);
+    if (button.say !== undefined) return send(chat, { text: button.say });
+    if (!button.call) return;
+    const method = button.call.method as Method;
+    const { params } = button.call;
+    const card = await cardFor(method, params, callAs(CHAT_ORIGIN), { ...(await policyOf(chat)), fromDashboard: false });
+    if (card) return confirmCard(chat, method, params, card, card.always);
+    try {
+      await runAsUser(chat, method, params);
+      await doneLine(chat, button.label, null);
+      chat.meta.notes.push(`The user clicked "${button.label}", and it is done.`);
+    } catch (error) {
+      notice(chat, 'error', `Couldn't finish "${button.label}": ${(error as Error).message}`);
+      chat.meta.notes.push(`The user clicked "${button.label}", but it failed: ${(error as Error).message}`);
+    }
+    await saveMeta(chat);
+  }
+
+  /** M9: "Always allow this" on an agent's permission prompt: its tool, and for a command the command's first words. */
+  async function rememberTool(chat: Chat, live: Live, requestId: string): Promise<void> {
+    const asked = chat.items.findLast((item) => item.type === 'agent' && item.event.type === 'permission' && item.event.requestId === requestId);
+    if (asked?.type !== 'agent' || asked.event.type !== 'permission') return;
+    const command = commandOf(asked.event);
+    // A command prompt that doesn't show its command is never remembered: "any use" would allow every command.
+    const rule = asked.event.kind === 'execute' && !command ? null : toolRule(asked.event.toolName, command);
+    if (!rule) {
+      notice(chat, 'info', "This can't be allowed always (a command that runs more than one thing, or one the agent didn't show), so it was allowed this once.");
+      return;
+    }
+    try {
+      live.allowed.push(await remember(context, chat.suiteId, rule));
+    } catch (error) {
+      notice(chat, 'error', `Couldn't remember "Always allow" for this: ${(error as Error).message}`);
+    }
+  }
+
+  /** M9: the chat's mode. The app chat keeps its own; a suite's chat changes the suite's, as `origin`. */
+  async function setMode(chat: Chat, mode: PermissionMode, origin: CallOrigin): Promise<void> {
+    if (chat.suiteId) await context.call('suites.update', { suiteId: chat.suiteId, mode }, origin);
+    else {
+      chat.meta.mode = mode;
+      await saveMeta(chat);
+    }
+    const wanted = (await target(chat, false)).mode;
+    const live = chat.live;
+    // At once where the agent can; otherwise the next message starts it in the new mode.
+    if (live && live.mode !== wanted) {
+      await live.session.setMode(wanted).then(
+        () => void (live.mode = wanted),
+        () => {},
+      );
+    }
+    await emitState(chat);
+  }
+
+  /** M9: the chat's model and thinking level, one of its agent's; null: Automatic. The next message starts with it. */
+  async function setModel(chat: Chat, pick: ChatModelPick | null): Promise<void> {
+    if (pick) {
+      const agentId = chat.live?.agentId ?? (await target(chat)).agentId;
+      if (!agentId) throw new Error(NO_AGENT);
+      const agent = registry.info(agentId);
+      const model = (agent.models ?? []).find((item) => item.id === pick.model);
+      if (!model) throw new Error(`${agent.name} has no model "${pick.model}".`);
+      const efforts = model.efforts ?? [];
+      if (pick.effort !== null && !efforts.includes(pick.effort)) {
+        throw new Error(efforts.length > 0 ? `${model.label} has no "${pick.effort}" thinking. Choose ${efforts.join(', ')} or Automatic.` : `${model.label} has no thinking levels to choose: leave it on Automatic.`);
+      }
+    }
+    chat.meta.model = pick;
+    await saveMeta(chat);
+    await emitState(chat);
+  }
+
+  /** M9: what a slash command reaches of the chat. */
+  function commandChat(chat: Chat, text: string, refs: ChatRef[]): CommandChat {
+    let echoed = false;
+    return {
+      suiteId: chat.suiteId,
+      refs,
+      call: callAs(CHAT_ORIGIN),
+      echo() {
+        if (echoed) return;
+        echoed = true;
+        add(chat, { type: 'user', id: randomUUID(), text, ...(refs.length > 0 ? { refs } : {}), at: now() });
+      },
+      say: (level, words) => notice(chat, level, words),
+      note(words) {
+        chat.meta.notes.push(words);
+        void saveMeta(chat);
+      },
+      runStarted: (runId) => runCard(chat, runId),
+      setMode: (mode) => setMode(chat, mode, CHAT_ORIGIN),
+      setModel: (pick) => setModel(chat, pick),
+      async models() {
+        const { agentId: wanted, suite } = await target(chat);
+        const agentId = chat.live?.agentId ?? wanted;
+        if (!agentId) throw new Error(NO_AGENT);
+        const agent = registry.info(agentId);
+        return { agentName: agent.name, models: agent.models ?? [], pick: chat.meta.model, route: routeOf(agentId, suite) };
+      },
+      async startNew() {
+        // While the agent works on a reply, the new conversation starts when it ends.
+        if (chat.busy) {
+          chat.switchTo = NEW_CONVERSATION;
+          return false;
+        }
+        await startNew(chat);
+        return true;
+      },
+      undoLatest: () => undoLatest(chat),
+    };
+  }
+
+  /** M9: a run a chat started ended: a notification, once. */
+  async function notifyEnded(chatId: ChatId, run: RunInfo): Promise<void> {
+    const ended = ENDED[run.status];
+    if (!ended) return;
+    const suite = (await call('suites.get', { suiteId: run.suiteId }).catch(() => null)) as SuiteDetail | null;
+    context.emit({ name: 'notify', payload: { title: ended.title, body: `${suite?.name ?? 'A suite'} · run ${run.number} ${ended.word}`, chatId, runId: run.id } });
+  }
+
+  /** M9: the ask level or a suite's settings changed: each loaded chat whose state it changed says so. */
+  async function refreshStates(suitesOnly: boolean): Promise<void> {
+    const loaded = (await Promise.allSettled(chats.values())).flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    await Promise.all(loaded.filter((chat) => !suitesOnly || chat.suiteId).map((chat) => emitState(chat).catch(() => {})));
+  }
+
   const off = context.on((event) => {
     if (event.name === 'suggestions.changed') void suggestionCards(event.payload.suiteId).catch(() => {});
+    if (event.name === 'ask.changed') void refreshStates(false);
+    if (event.name === 'suites.changed') void refreshStates(true);
+    if (event.name === 'runs.event' && event.payload.event.type === 'run') {
+      const { run } = event.payload.event;
+      const chatId = runChats.get(run.id);
+      if (chatId && ENDED[run.status]) {
+        runChats.delete(run.id);
+        void notifyEnded(chatId, run).catch(() => {});
+      }
+    }
     // A chat's change job that parked a review, even after its tool stopped waiting.
     const job = event.name === 'dashboards.changed' ? event.payload.job : null;
     const chatId = job ? jobChats.get(job.id) : undefined;
@@ -560,9 +938,18 @@ export function createChatService(
       return info(await load(chatId));
     },
     // A dashboard's `chat.send` arrives with the dashboard's origin: the whole turn it starts is marked.
-    async 'chat.send'({ chatId, text, about }, origin?: CallOrigin) {
+    async 'chat.send'({ chatId, text, about, refs = [], attachments = [] }, origin?: CallOrigin) {
       const fromDashboard = origin?.by === 'dashboard' || origin?.fromDashboard === true;
-      await send(chatId, text, text, fromDashboard, about && !fromDashboard ? aboutSuggestion(about.suggestionId) : null);
+      const chat = await load(chatId);
+      // M9: a slash command runs at once, even while the agent works; only ever as the user's own words.
+      const command = !fromDashboard && origin?.by !== 'agent' && attachments.length === 0 ? parseCommand(text) : null;
+      if (command) {
+        const result = await runCommand(command, commandChat(chat, text.trim(), refs));
+        if (result) await send(chat, { text: text.trim(), notes: [result.toAgent], refs });
+        return {};
+      }
+      const notes = about && !fromDashboard ? [aboutSuggestion(about.suggestionId)] : [];
+      await send(chat, { text: unescapeCommand(text), fromDashboard, notes, refs, attachments });
       return {};
     },
     async 'chat.stop'({ chatId }) {
@@ -571,14 +958,17 @@ export function createChatService(
     },
     async 'chat.answer'({ chatId, requestId, answer }) {
       const chat = await load(chatId);
-      if (answer.type === 'confirm') await answerConfirm(chat, requestId, answer.ok);
+      if (answer.type === 'confirm') await answerConfirm(chat, requestId, answer.ok, answer.always === true);
       else if (answer.type === 'keyInput') await answerKey(chat, requestId, answer.saved);
-      else if (answer.type === 'plan' || answer.type === 'undo' || answer.type === 'button') throw new Error('Not ready yet.');
+      else if (answer.type === 'plan') await answerPlan(chat, requestId, answer.ok);
+      else if (answer.type === 'undo') await undoDone(chat, requestId);
+      else if (answer.type === 'button') await answerButton(chat, requestId, answer.buttonId);
       else {
         const live = chat.live;
         if (!live || !requestId.startsWith(`${live.prefix}:`)) throw new Error('That request is no longer open.');
         await live.session.answer(requestId.slice(live.prefix.length + 1), answer);
         add(chat, { type: 'answer', requestId, answer, at: now() });
+        if (answer.type === 'permission' && answer.decision === 'allow' && answer.always) await rememberTool(chat, live, requestId);
       }
       return {};
     },
@@ -606,15 +996,23 @@ export function createChatService(
       await switchSession(chat, sessionId);
       return { switched: true };
     },
-    'chat.setMode'() {
-      throw new Error('Not ready yet.');
+    // Your click, `/mode`, or the chat's agent behind its card; never a dashboard or another agent.
+    async 'chat.setMode'({ chatId, mode }, origin?: CallOrigin) {
+      if (origin && (origin.by === 'dashboard' || origin.by === 'agent' || origin.fromDashboard)) {
+        throw new Error("Only you change a chat's mode, in the app or in your own words in the chat.");
+      }
+      const chat = await load(chatId);
+      await setMode(chat, mode, origin ?? HOST_ORIGIN);
+      return info(chat);
     },
-    'chat.setModel'() {
-      throw new Error('Not ready yet.');
+    async 'chat.setModel'({ chatId, pick }) {
+      const chat = await load(chatId);
+      await setModel(chat, pick);
+      return info(chat);
     },
     async 'suites.optimize'({ suiteId }) {
       await call('suites.get', { suiteId });
-      await send(suiteId, OPTIMIZE_LABEL, OPTIMIZE_INSTRUCTION);
+      await send(await load(suiteId), { text: OPTIMIZE_LABEL, prompt: OPTIMIZE_INSTRUCTION });
       return {};
     },
     async closeAll() {

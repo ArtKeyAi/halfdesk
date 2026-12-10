@@ -1,6 +1,6 @@
 import { access, appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AgentId, ChatItem, type ChatId, type ChatSession } from '@halfdesk/types';
+import { AgentId, ChatItem, ChatModelPick, PermissionMode, type ChatId, type ChatSession } from '@halfdesk/types';
 import { z } from 'zod';
 
 /**
@@ -20,6 +20,19 @@ const TITLE_LENGTH = 80;
 export const PendingAction = z.object({ method: z.string(), params: z.unknown(), title: z.string() });
 export type PendingAction = z.infer<typeof PendingAction>;
 
+/** M9: one call of a plan card, run exactly as stored on Approve all. */
+export const PlanStep = z.object({ title: z.string(), method: z.string(), params: z.unknown() });
+export type PlanStep = z.infer<typeof PlanStep>;
+
+/** M9: a button the agent offered: a call (through the card policy) or words to send. */
+export const ChatButton = z.object({
+  id: z.string(),
+  label: z.string(),
+  call: z.object({ method: z.string(), params: z.unknown() }).optional(),
+  say: z.string().optional(),
+});
+export type ChatButton = z.infer<typeof ChatButton>;
+
 export const ChatMeta = z.object({
   agentId: AgentId.nullable().catch(null),
   /** The agent's own session id, to resume. */
@@ -28,10 +41,22 @@ export const ChatMeta = z.object({
   pending: z.record(z.string(), PendingAction).catch({}),
   /** What the user did that the agent hasn't been told yet (a confirm clicked, a key saved). */
   notes: z.array(z.string()).catch([]),
+  /** M9: the app chat's own mode; null: what the ask level implies. A suite's chat follows its suite. */
+  mode: PermissionMode.nullable().catch(null),
+  /** M9: the model and thinking level picked for the chat; null: Automatic. */
+  model: ChatModelPick.nullable().catch(null),
+  /** M9: each "Done" line's undo, by its id, until it's used. */
+  undos: z.record(z.string(), PendingAction).catch({}),
+  /** M9: plan cards still waiting, by request id: the exact calls Approve all runs. */
+  plans: z.record(z.string(), z.array(PlanStep)).catch({}),
+  /** M9: buttons still on offer, by request id. */
+  buttons: z.record(z.string(), z.array(ChatButton)).catch({}),
 });
 export type ChatMeta = z.infer<typeof ChatMeta>;
 
-const emptyMeta = (): ChatMeta => ({ agentId: null, sessionId: null, pending: {}, notes: [] });
+const emptyMeta = (): ChatMeta => ({ agentId: null, sessionId: null, pending: {}, notes: [], mode: null, model: null, undos: {}, plans: {}, buttons: {} });
+/** M9: what belongs to the chat rather than one conversation: kept when another conversation opens. */
+const chatWide = ({ mode, model }: ChatMeta) => ({ mode, model });
 
 export const chatFolder = (dataDir: string, chatId: ChatId) => join(dataDir, 'chats', chatId);
 
@@ -116,21 +141,22 @@ export function openChatStore(folder: string) {
     },
 
     /**
-     * Keeps the transcript as `<time>.jsonl`, with its meta beside it, and starts an empty one with fresh meta. An
-     * empty conversation isn't kept.
+     * Keeps the transcript as `<time>.jsonl`, with its meta beside it, and starts an empty one with fresh meta (the
+     * chat's mode and model stay). An empty conversation isn't kept.
      */
     async archive(now: number): Promise<void> {
       await writes;
+      const kept = chatWide(await store.meta());
       const name = await freeName(now);
-      const kept = await rename(file, join(folder, `${name}.jsonl`)).then(
+      const moved = await rename(file, join(folder, `${name}.jsonl`)).then(
         () => true,
         (error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;
           return false;
         },
       );
-      if (kept) await rename(join(folder, META), join(folder, `${name}.meta.json`)).catch(() => {});
-      await store.saveMeta(emptyMeta());
+      if (moved) await rename(join(folder, META), join(folder, `${name}.meta.json`)).catch(() => {});
+      await store.saveMeta({ ...emptyMeta(), ...kept });
     },
 
     /** The conversations kept from before, newest first. */
@@ -145,13 +171,15 @@ export function openChatStore(folder: string) {
       );
     },
 
-    /** Makes a kept conversation the current one, with its agent session; the current one is kept first. */
+    /** Makes a kept conversation the current one, with its agent session; the current one is kept first. The chat's mode and model stay. */
     async restore(id: string, now: number): Promise<void> {
       const source = join(folder, `${id}.jsonl`);
       if (!/^\d+$/.test(id) || !(await exists(source))) throw new Error("That conversation isn't there any more.");
+      const kept = chatWide(await store.meta());
       await store.archive(now);
       await rename(source, file);
-      await rename(join(folder, `${id}.meta.json`), join(folder, META)).catch(() => store.saveMeta(emptyMeta()));
+      await rename(join(folder, `${id}.meta.json`), join(folder, META)).catch(() => {});
+      await store.saveMeta({ ...(await store.meta()), ...kept });
     },
   };
   return store;
