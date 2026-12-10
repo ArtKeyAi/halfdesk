@@ -1,4 +1,4 @@
-import { GateKind, InputType, InputValue, Role, Tier } from '@halfdesk/types';
+import { GateKind, InputType, InputValue, ProfilePart, Role, ServiceId, Tier } from '@halfdesk/types';
 import { z } from 'zod';
 
 /**
@@ -520,6 +520,179 @@ const ManifestWorkflow = z
     ],
   });
 
+
+// ---- M11: setup without a wall of text --------------------------------------------------------------------------
+
+/** A link a person opens: https, or a template that starts with `{{NAME}}` of a non-secret key (a site address). */
+const KeyLink = z
+  .string()
+  .max(500)
+  .regex(/^(https:\/\/|\{\{\s*[A-Za-z_][A-Za-z0-9_]*\s*\}\})\S*$/, 'Use an https address, or start with {{NAME}} of a site address key.');
+
+/** One line people read: it must not turn into a paragraph (`halfdesk validate` warns past a sentence). */
+const Line = (max: number) => z.string().min(1).max(max);
+
+const ManifestService = z
+  .strictObject({
+    mcp: z
+      .literal('official')
+      .optional()
+      .meta({
+        description:
+          "`official`: offer the catalog's official MCP server first, with a sign-in in the browser. Agents reach it as `mcp__<id>__<tool>`; give per-tool gates under `mcp:` with the same id.",
+      }),
+    key: z
+      .union([EnvName, z.array(EnvName).min(1).max(10)])
+      .optional()
+      .meta({
+        description:
+          "The key fallback: the environment variable(s) your scripts read. For a catalog service, use the catalog's names (`halfdesk docs services` lists them); a name outside the catalog is declared under `keys:`.",
+      }),
+    title: Line(60).optional().meta({ description: "The service's name, as people read it. Default: the catalog's." }),
+    link: KeyLink.optional().meta({
+      description:
+        'The exact page where people make the key, opened by "Get your key". Required for a service outside the catalog. It may start with `{{NAME}}` of a site address key, such as `{{SHOP_URL}}/admin/settings/apps`.',
+    }),
+    steps: z
+      .array(Line(160))
+      .min(1)
+      .max(10)
+      .optional()
+      .meta({ description: 'Short steps from the page to the key, one line each. Required for a service outside the catalog.' }),
+  })
+  .superRefine((service, context) => {
+    if (!service.mcp && !service.key) context.addIssue({ code: 'custom', path: [], message: 'A service connects with mcp: official, a key, or both.' });
+  })
+  .meta({
+    title: 'Service',
+    description:
+      'A service the suite connects to, by id. With the id of a catalog service (`elevenlabs`, `wordpress`, `stripe`…), it inherits the catalog\'s name, MCP sign-in, key page, steps and key check: `elevenlabs: { mcp: official, key: ELEVENLABS_API_KEY }` is enough. Any other id is the suite\'s own service, with its own `title`, `link` and `steps`. People connect it in one click (MCP sign-in) or with "Get your key"; scripts reach it either way through the connection helper (`HALFDESK_SERVICES_URL`).',
+    'x-rules': [
+      'A service has `mcp: official`, a `key`, or both.',
+      '`mcp: official` needs a catalog service with an official MCP server.',
+      'A service outside the catalog has a `title`, and with a `key` it has a `link` and `steps` (`halfdesk validate`).',
+      "A key name outside the service's catalog entry is declared under `keys:`.",
+      'A feature needs the service: `halfdesk validate` reports a service no feature uses.',
+      "A key-only service whose catalog entry has an official MCP server gets a warning: offer `mcp: official` first.",
+    ],
+    examples: [{ mcp: 'official', key: 'ELEVENLABS_API_KEY' }, { key: ['WORDPRESS_URL', 'WORDPRESS_USER', 'WORDPRESS_APP_PASSWORD'] }],
+  });
+
+/** A name in a feature's `needs`: a service, an MCP server (whose names may hold _) or `browser`. */
+const NeedName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'Use a service id, an MCP server name or browser.');
+
+const FeatureNeed = z.union([NeedName, z.array(NeedName).min(2).max(5)]).meta({
+  description: 'A service id, an MCP server under `mcp:`, or `browser`; or a list of them, any one of which is enough.',
+});
+
+/** A feature's id. */
+export const FeatureId = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, 'Use lowercase letters, digits and -, starting with a letter.');
+
+const ManifestFeature = z
+  .strictObject({
+    id: FeatureId.meta({ description: "The feature's id." }),
+    title: Line(60).meta({ description: 'The chip people pick, such as "Publish to WordPress".' }),
+    unlocks: Line(200)
+      .optional()
+      .meta({ description: 'One line on what it unlocks, such as "Posts go live on your site when you approve them."' }),
+    needs: z
+      .array(FeatureNeed)
+      .max(10)
+      .optional()
+      .meta({
+        description:
+          'What it needs connected: service ids from `services:`, MCP servers from `mcp:`, or `browser`. A list inside the list means any one of them, such as `[[wordpress, ghost]]`.',
+      }),
+    recommended: z.boolean().optional().meta({ description: 'Whether its chip starts on in the setup chat.', default: true }),
+  })
+  .meta({
+    title: 'Feature',
+    description:
+      'Something the suite does that people pick in the setup chat, with one line on what it unlocks and what it needs connected. The chat connects only what the picked features need; anything else is asked when it is first needed.',
+    'x-rules': [
+      'Feature ids are unique.',
+      'Every name in `needs` is a service under `services:`, an MCP server under `mcp:`, or `browser` (with `browser:` on).',
+    ],
+    examples: [{ id: 'publish', title: 'Publish to your blog', unlocks: 'Posts go live on your site when you approve them.', needs: [['wordpress', 'ghost']] }],
+  });
+
+const ManifestQuestion = z
+  .strictObject({
+    ask: Line(200).meta({ description: 'The question, in a short line, such as "How often should I post?".' }),
+    choices: z
+      .array(InputValue)
+      .min(2)
+      .max(8)
+      .optional()
+      .meta({ description: 'The quick-reply buttons, in order. Without choices, people type a short answer.' }),
+    default: InputValue.optional().meta({ description: 'The recommended answer, already selected: one of the choices.' }),
+    saves: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/, 'Start with a letter; then letters, digits and _.')
+      .meta({
+        description:
+          'Where the answer is saved: the id of a parameter (it sets that parameter, which people change later from the dashboard), or a name of your own (it joins the setup answers every agent sees under "Setup").',
+      }),
+  })
+  .superRefine((question, context) => {
+    if (question.default !== undefined && question.choices && !question.choices.includes(question.default)) {
+      context.addIssue({ code: 'custom', path: ['default'], message: 'The default must be one of the choices.' });
+    }
+  })
+  .meta({
+    title: 'Setup question',
+    description:
+      'A preference the setup chat asks once, as quick-reply buttons with the recommended answer selected. Every question can be skipped, and the answer can be changed later.',
+    'x-rules': [
+      '`default` is one of `choices`.',
+      '`saves` is unique across the questions.',
+      'Saving into a parameter, the choices fit its type: numbers for a `number`, true or false for a `toggle`, and its options for a `choice`.',
+    ],
+    examples: [{ ask: 'How often should I post?', choices: [1, 2, 3, 5], default: 2, saves: 'postsPerWeek' }],
+  });
+
+const ManifestFirstWin = z
+  .union([
+    ActionName,
+    z.strictObject({
+      run: ActionName.meta({ description: 'The action or workflow it runs.' }),
+      title: Line(60).meta({ description: 'The button\'s label, such as "Check your site now".' }),
+    }),
+  ])
+  .meta({
+    title: 'First win',
+    description:
+      'An optional first result the setup chat offers at the end: an action or a workflow, by name, or `{ run, title }` to label the button. Nothing requires one.',
+    'x-rules': ['`run` names an action under `actions:` or a workflow under `workflows:`.'],
+    examples: ['check-site', { run: 'check-site', title: 'Check your site now' }],
+  });
+
+const ManifestSetupPlan = z
+  .strictObject({
+    questions: z.array(ManifestQuestion).max(10).optional().meta({ description: 'Preferences asked once, in order.' }),
+    firstWin: ManifestFirstWin.optional(),
+  })
+  .meta({
+    title: 'Setup chat',
+    description:
+      "What the shared setup chat asks after the profile and the features: a few preferences, then an optional first result. The app runs it; a suite never writes its own onboarding screen. (The older form, a map of fields such as `site: { type: text }`, still loads, and every agent sees those answers under \"Setup\".)",
+    examples: [{ questions: [{ ask: 'How often should I post?', choices: [1, 2, 3, 5], default: 2, saves: 'postsPerWeek' }], firstWin: 'check-site' }],
+  });
+
+/** The older `setup:`: a map of fields asked once. */
+export const LegacySetupFields = z.record(InputId, ManifestInput);
+
+/** Whether a raw `setup:` value is the older map of fields: no `questions` or `firstWin`, and some field object. */
+export function looksLikeSetupFields(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const entries = Object.entries(value);
+  return !entries.some(([key]) => key === 'questions' || key === 'firstWin') && entries.some(([, field]) => !!field && typeof field === 'object' && !Array.isArray(field));
+}
+
+/** M11: `setup:` as questions and a first win, or the older map of fields. */
+export const isSetupPlan = (setup: Manifest['setup']): setup is z.infer<typeof ManifestSetupPlan> =>
+  !!setup && (Array.isArray((setup as Record<string, unknown>)['questions']) || 'firstWin' in setup || Object.keys(setup).length === 0);
+
 export const Manifest = z
   .strictObject({
     name: z.string().min(1).max(100).meta({ description: "The suite's name, as people read it in the app.", examples: ['SEO studio'] }),
@@ -557,12 +730,34 @@ export const Manifest = z
       }),
     requirements: ManifestRequirements.optional(),
     browser: ManifestBrowser.optional(),
-    setup: z
-      .record(InputId, ManifestInput)
+    profile: z
+      .array(ProfilePart)
+      .max(4)
       .optional()
       .meta({
-        description: "Fields asked once, when the suite is set up, such as the company's name or the site's address. Every agent sees the answers under \"Setup\".",
-        examples: [{ site: { type: 'text', title: 'Site address', required: true } }],
+        description:
+          'The parts of the shared "About you" profile the suite uses. The setup chat starts from the person\'s website to fill them in once, and every suite reuses them; agents see them under "About you".',
+        examples: [['business', 'voice', 'audience', 'brand']],
+      }),
+    features: z
+      .array(ManifestFeature)
+      .max(20)
+      .optional()
+      .meta({ description: 'What the suite does, as chips people pick in the setup chat, each with the services it needs.' }),
+    services: z
+      .record(ServiceId, ManifestService)
+      .optional()
+      .meta({
+        description:
+          'The services the suite connects to, by id: a catalog id inherits everything (MCP sign-in, key page, steps, key check). Each is connected in one click or with "Get your key", in the setup chat or when it\'s first needed.',
+        examples: [{ elevenlabs: { mcp: 'official', key: 'ELEVENLABS_API_KEY' }, wordpress: { key: ['WORDPRESS_URL', 'WORDPRESS_USER', 'WORDPRESS_APP_PASSWORD'] } }],
+      }),
+    setup: z
+      .union([ManifestSetupPlan, LegacySetupFields])
+      .optional()
+      .meta({
+        description:
+          'The setup chat\'s questions and optional first win. The older form, a map of fields asked once (such as `site: { type: text }`), still loads.',
       }),
     parameters: z
       .record(InputId, ManifestInput)
@@ -623,6 +818,7 @@ export const Manifest = z
       'The suite has something to run: an `AGENTS.md` beside `suite.yaml`, or at least one workflow.',
       'Every path is relative to the suite folder, with forward slashes; an absolute path or one with `..` is an error.',
       "A parameter can't have the id of a setup field.",
+      'M11: every name in a feature\'s `needs` is a service, an MCP server under `mcp:`, or `browser`; a setup question that saves into a parameter fits its type; `setup.firstWin` names an action or workflow.',
       "An MCP server in `.mcp.json` that uses a reserved key (as `${NAME}`) is reserved by the key's owner too.",
     ],
   });

@@ -1,10 +1,11 @@
 import { existsSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { DeclaredBrowser, McpNeed, SuiteDeclares, SuiteHook, SuiteMcpServer, SuiteProblem, SkillInfo } from '@halfdesk/types';
+import { BUNDLED_CATALOG, catalogService, type DeclaredBrowser, type McpNeed, type SuiteDeclares, type SuiteHook, type SuiteMcpServer, type SuiteProblem, type SkillInfo } from '@halfdesk/types';
 import { z } from 'zod';
 import { parseAgentFile, toFields, MANIFEST_FILE } from './load';
 import type { Manifest } from './manifest';
+import { declaredKeys, onboardingOf, setupFields } from './onboarding';
 
 /** What a suite declares beyond its agents and workflows (M4): `suite.yaml`'s keys, skills, `.mcp.json`, hooks and `bin/`. */
 
@@ -56,23 +57,19 @@ export async function readDeclares(
   const manifest = parsed?.manifest;
   const lineOf = parsed?.lineOf ?? (() => null);
 
+  const setup = manifest ? setupFields(manifest, toFields) : [];
   for (const id of Object.keys(manifest?.parameters ?? {})) {
-    if (manifest?.setup?.[id]) {
+    if (setup.some((field) => field.id === id)) {
       problems.push({ file: MANIFEST_FILE, line: lineOf(['parameters', id]), message: `"${id}" is already a setup field; give the parameter another name.` });
     }
   }
+  const onboarding = manifest ? onboardingOf(manifest) : null;
 
   return {
     author: manifest?.author ?? null,
     license: manifest?.license ?? null,
     minTier: manifest?.minTier ?? null,
-    keys: Object.entries(manifest?.keys ?? {}).map(([name, key]) => ({
-      name,
-      title: key.title ?? name,
-      description: key.description ?? null,
-      required: key.required ?? true,
-      ...(key.secret === false ? { secret: false } : {}),
-    })),
+    keys: manifest ? declaredKeys(manifest) : [],
     domains: (manifest?.domains ?? []).map((domain) =>
       typeof domain === 'string' ? { host: domain, why: null } : { host: domain.host, why: domain.why ?? null },
     ),
@@ -81,9 +78,9 @@ export async function readDeclares(
       gpu: manifest?.requirements?.gpu ?? 'none',
       notes: manifest?.requirements?.notes ?? null,
       ...(manifest?.requirements?.files ? { files: manifest.requirements.files.map((path) => path.replaceAll('\\', '/')) } : {}),
-      ...(manifest?.mcp ? { mcp: mcpNeeds(manifest) } : {}),
+      ...(manifest?.mcp || Object.values(manifest?.services ?? {}).some((service) => service.mcp === 'official') ? { mcp: mcpNeeds(manifest!) } : {}),
     },
-    setup: toFields(manifest?.setup),
+    setup,
     skills: await readSkills(folder, problems),
     mcpServers: await readMcpServers(folder, problems),
     hooks: await readHooks(folder, problems),
@@ -91,6 +88,7 @@ export async function readDeclares(
     parameters: toFields(manifest?.parameters),
     hasDashboard: isDir(join(folder, DASHBOARD_DIR)),
     ...browserOf(manifest),
+    ...(onboarding ? { onboarding } : {}),
   };
 }
 
@@ -101,9 +99,17 @@ export function browserOf(manifest: Pick<Manifest, 'browser'> | undefined): { br
   return { browser: browser === true ? { why: null, vision: false } : { why: browser.why ?? null, vision: browser.vision ?? false } };
 }
 
-/** M6d: the `mcp:` entries, with each tool override as a gate spec. */
-export function mcpNeeds(manifest: Pick<Manifest, 'mcp'>): McpNeed[] {
-  return Object.entries(manifest.mcp ?? {}).map(([name, need]) => ({
+/**
+ * M6d: the `mcp:` entries, with each tool override as a gate spec. M11: then each service with `mcp: official` that has
+ * no `mcp:` entry of its own; a service's server is never required (it's asked for when first needed).
+ */
+export function mcpNeeds(manifest: Pick<Manifest, 'mcp' | 'services'>): McpNeed[] {
+  const official = Object.entries(manifest.services ?? {}).filter(([, service]) => service.mcp === 'official');
+  const services = official
+    .filter(([id]) => !manifest.mcp?.[id])
+    .map(([id, service]): McpNeed => ({ name: id, title: service.title ?? catalogService(BUNDLED_CATALOG, id)?.title ?? null, why: null, tools: {}, required: false }));
+  const ofService = new Set(official.map(([id]) => id));
+  const needs = Object.entries(manifest.mcp ?? {}).map(([name, need]) => ({
     name,
     title: need.title ?? null,
     why: need.why ?? null,
@@ -115,8 +121,9 @@ export function mcpNeeds(manifest: Pick<Manifest, 'mcp'>): McpNeed[] {
           : { gate: { kind: override.gate.kind, label: override.gate.label ?? null, cost: override.gate.cost ? { ...override.gate.cost, per: override.gate.cost.per ?? null } : null } },
       ]),
     ),
-    required: need.required ?? true,
+    required: need.required ?? !ofService.has(name),
   }));
+  return [...needs, ...services];
 }
 
 function isDir(path: string): boolean {

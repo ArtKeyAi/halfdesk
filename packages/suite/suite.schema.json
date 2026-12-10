@@ -332,93 +332,433 @@
         }
       ]
     },
-    "setup": {
-      "description": "Fields asked once, when the suite is set up, such as the company's name or the site's address. Every agent sees the answers under \"Setup\".",
+    "profile": {
+      "description": "The parts of the shared \"About you\" profile the suite uses. The setup chat starts from the person's website to fill them in once, and every suite reuses them; agents see them under \"About you\".",
+      "examples": [
+        [
+          "business",
+          "voice",
+          "audience",
+          "brand"
+        ]
+      ],
+      "maxItems": 4,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "business",
+          "voice",
+          "audience",
+          "brand"
+        ],
+        "description": "A part of the shared \"About you\" profile: `business` (name, website, what they do), `voice` (tone, words to use and avoid), `audience` (who they serve) or `brand` (logo and colours)."
+      }
+    },
+    "features": {
+      "description": "What the suite does, as chips people pick in the setup chat, each with the services it needs.",
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,39}$",
+            "description": "The feature's id.",
+            "patternErrorMessage": "Use lowercase letters, digits and -, starting with a letter."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "The chip people pick, such as \"Publish to WordPress\"."
+          },
+          "unlocks": {
+            "description": "One line on what it unlocks, such as \"Posts go live on your site when you approve them.\"",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "needs": {
+            "description": "What it needs connected: service ids from `services:`, MCP servers from `mcp:`, or `browser`. A list inside the list means any one of them, such as `[[wordpress, ghost]]`.",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "patternErrorMessage": "Use a service id, an MCP server name or browser."
+                },
+                {
+                  "minItems": 2,
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                    "patternErrorMessage": "Use a service id, an MCP server name or browser."
+                  }
+                }
+              ],
+              "description": "A service id, an MCP server under `mcp:`, or `browser`; or a list of them, any one of which is enough."
+            }
+          },
+          "recommended": {
+            "description": "Whether its chip starts on in the setup chat.",
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "additionalProperties": false,
+        "title": "Feature",
+        "description": "Something the suite does that people pick in the setup chat, with one line on what it unlocks and what it needs connected. The chat connects only what the picked features need; anything else is asked when it is first needed.",
+        "x-rules": [
+          "Feature ids are unique.",
+          "Every name in `needs` is a service under `services:`, an MCP server under `mcp:`, or `browser` (with `browser:` on)."
+        ],
+        "examples": [
+          {
+            "id": "publish",
+            "title": "Publish to your blog",
+            "unlocks": "Posts go live on your site when you approve them.",
+            "needs": [
+              [
+                "wordpress",
+                "ghost"
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "services": {
+      "description": "The services the suite connects to, by id: a catalog id inherits everything (MCP sign-in, key page, steps, key check). Each is connected in one click or with \"Get your key\", in the setup chat or when it's first needed.",
       "examples": [
         {
-          "site": {
-            "type": "text",
-            "title": "Site address",
-            "required": true
+          "elevenlabs": {
+            "mcp": "official",
+            "key": "ELEVENLABS_API_KEY"
+          },
+          "wordpress": {
+            "key": [
+              "WORDPRESS_URL",
+              "WORDPRESS_USER",
+              "WORDPRESS_APP_PASSWORD"
+            ]
           }
         }
       ],
       "type": "object",
       "propertyNames": {
         "type": "string",
-        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
-        "patternErrorMessage": "Start with a letter; then letters, digits and _."
+        "pattern": "^[a-z][a-z0-9-]{0,39}$",
+        "patternErrorMessage": "Use lowercase letters, digits and -, starting with a letter (up to 40)."
       },
       "additionalProperties": {
         "type": "object",
         "properties": {
-          "type": {
+          "mcp": {
+            "description": "`official`: offer the catalog's official MCP server first, with a sign-in in the browser. Agents reach it as `mcp__<id>__<tool>`; give per-tool gates under `mcp:` with the same id.",
             "type": "string",
-            "enum": [
-              "text",
-              "longText",
-              "number",
-              "toggle",
-              "choice"
-            ],
-            "description": "A field's type: `text` (one line), `longText` (several lines), `number`, `toggle` (on or off) or `choice` (one of its options)."
+            "const": "official"
           },
-          "title": {
-            "description": "The label people see. Default: the id.",
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 100
-          },
-          "description": {
-            "description": "A line of help under the field.",
-            "type": "string",
-            "maxLength": 500
-          },
-          "default": {
-            "description": "The value it starts with: a run uses it when no value is given, and a new row gets it.",
-            "type": [
-              "string",
-              "number",
-              "boolean"
+          "key": {
+            "description": "The key fallback: the environment variable(s) your scripts read. For a catalog service, use the catalog's names (`halfdesk docs services` lists them); a name outside the catalog is declared under `keys:`.",
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                "patternErrorMessage": "Use letters, digits and _, not starting with a digit."
+              },
+              {
+                "minItems": 1,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+                  "patternErrorMessage": "Use letters, digits and _, not starting with a digit."
+                }
+              }
             ]
           },
-          "required": {
-            "description": "Whether it needs a value: a run doesn't start, and a new row isn't saved, without one.",
-            "default": false,
-            "type": "boolean"
+          "title": {
+            "description": "The service's name, as people read it. Default: the catalog's.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
           },
-          "options": {
-            "description": "A choice's options, in the order people see them.",
+          "link": {
+            "description": "The exact page where people make the key, opened by \"Get your key\". Required for a service outside the catalog. It may start with `{{NAME}}` of a site address key, such as `{{SHOP_URL}}/admin/settings/apps`.",
+            "type": "string",
+            "maxLength": 500,
+            "pattern": "^(https:\\/\\/|\\{\\{\\s*[A-Za-z_][A-Za-z0-9_]*\\s*\\}\\})\\S*$",
+            "patternErrorMessage": "Use an https address, or start with {{NAME}} of a site address key."
+          },
+          "steps": {
+            "description": "Short steps from the page to the key, one line each. Required for a service outside the catalog.",
             "minItems": 1,
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "maxLength": 160
             }
           }
         },
-        "required": [
-          "type"
-        ],
         "additionalProperties": false,
-        "title": "Input field",
-        "description": "A typed field. The same shape serves a run's inputs, setup fields, parameters, outcomes, and a collection's fields.",
+        "title": "Service",
+        "description": "A service the suite connects to, by id. With the id of a catalog service (`elevenlabs`, `wordpress`, `stripe`…), it inherits the catalog's name, MCP sign-in, key page, steps and key check: `elevenlabs: { mcp: official, key: ELEVENLABS_API_KEY }` is enough. Any other id is the suite's own service, with its own `title`, `link` and `steps`. People connect it in one click (MCP sign-in) or with \"Get your key\"; scripts reach it either way through the connection helper (`HALFDESK_SERVICES_URL`).",
         "x-rules": [
-          "A `choice` needs `options`; no other type has them.",
-          "`default` matches `type`: a number for `number`, true or false for `toggle`, text otherwise. A choice's default is one of its options."
+          "A service has `mcp: official`, a `key`, or both.",
+          "`mcp: official` needs a catalog service with an official MCP server.",
+          "A service outside the catalog has a `title`, and with a `key` it has a `link` and `steps` (`halfdesk validate`).",
+          "A key name outside the service's catalog entry is declared under `keys:`.",
+          "A feature needs the service: `halfdesk validate` reports a service no feature uses.",
+          "A key-only service whose catalog entry has an official MCP server gets a warning: offer `mcp: official` first."
         ],
         "examples": [
           {
-            "type": "choice",
-            "title": "Status",
-            "options": [
-              "draft",
-              "published"
-            ],
-            "default": "draft"
+            "mcp": "official",
+            "key": "ELEVENLABS_API_KEY"
+          },
+          {
+            "key": [
+              "WORDPRESS_URL",
+              "WORDPRESS_USER",
+              "WORDPRESS_APP_PASSWORD"
+            ]
           }
         ]
       }
+    },
+    "setup": {
+      "description": "The setup chat's questions and optional first win. The older form, a map of fields asked once (such as `site: { type: text }`), still loads.",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "questions": {
+              "description": "Preferences asked once, in order.",
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ask": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "The question, in a short line, such as \"How often should I post?\"."
+                  },
+                  "choices": {
+                    "description": "The quick-reply buttons, in order. Without choices, people type a short answer.",
+                    "minItems": 2,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "description": "A field's value: text, a number, or true or false.",
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "default": {
+                    "description": "The recommended answer, already selected: one of the choices.",
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean"
+                    ]
+                  },
+                  "saves": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+                    "description": "Where the answer is saved: the id of a parameter (it sets that parameter, which people change later from the dashboard), or a name of your own (it joins the setup answers every agent sees under \"Setup\").",
+                    "patternErrorMessage": "Start with a letter; then letters, digits and _."
+                  }
+                },
+                "required": [
+                  "ask",
+                  "saves"
+                ],
+                "additionalProperties": false,
+                "title": "Setup question",
+                "description": "A preference the setup chat asks once, as quick-reply buttons with the recommended answer selected. Every question can be skipped, and the answer can be changed later.",
+                "x-rules": [
+                  "`default` is one of `choices`.",
+                  "`saves` is unique across the questions.",
+                  "Saving into a parameter, the choices fit its type: numbers for a `number`, true or false for a `toggle`, and its options for a `choice`."
+                ],
+                "examples": [
+                  {
+                    "ask": "How often should I post?",
+                    "choices": [
+                      1,
+                      2,
+                      3,
+                      5
+                    ],
+                    "default": 2,
+                    "saves": "postsPerWeek"
+                  }
+                ]
+              }
+            },
+            "firstWin": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                  "patternErrorMessage": "Use lowercase letters, digits and -, starting with a letter."
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,39}$",
+                      "description": "The action or workflow it runs.",
+                      "patternErrorMessage": "Use lowercase letters, digits and -, starting with a letter."
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "The button's label, such as \"Check your site now\"."
+                    }
+                  },
+                  "required": [
+                    "run",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
+              ],
+              "title": "First win",
+              "description": "An optional first result the setup chat offers at the end: an action or a workflow, by name, or `{ run, title }` to label the button. Nothing requires one.",
+              "x-rules": [
+                "`run` names an action under `actions:` or a workflow under `workflows:`."
+              ],
+              "examples": [
+                "check-site",
+                {
+                  "run": "check-site",
+                  "title": "Check your site now"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "title": "Setup chat",
+          "description": "What the shared setup chat asks after the profile and the features: a few preferences, then an optional first result. The app runs it; a suite never writes its own onboarding screen. (The older form, a map of fields such as `site: { type: text }`, still loads, and every agent sees those answers under \"Setup\".)",
+          "examples": [
+            {
+              "questions": [
+                {
+                  "ask": "How often should I post?",
+                  "choices": [
+                    1,
+                    2,
+                    3,
+                    5
+                  ],
+                  "default": 2,
+                  "saves": "postsPerWeek"
+                }
+              ],
+              "firstWin": "check-site"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+            "patternErrorMessage": "Start with a letter; then letters, digits and _."
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "longText",
+                  "number",
+                  "toggle",
+                  "choice"
+                ],
+                "description": "A field's type: `text` (one line), `longText` (several lines), `number`, `toggle` (on or off) or `choice` (one of its options)."
+              },
+              "title": {
+                "description": "The label people see. Default: the id.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "description": {
+                "description": "A line of help under the field.",
+                "type": "string",
+                "maxLength": 500
+              },
+              "default": {
+                "description": "The value it starts with: a run uses it when no value is given, and a new row gets it.",
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "required": {
+                "description": "Whether it needs a value: a run doesn't start, and a new row isn't saved, without one.",
+                "default": false,
+                "type": "boolean"
+              },
+              "options": {
+                "description": "A choice's options, in the order people see them.",
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false,
+            "title": "Input field",
+            "description": "A typed field. The same shape serves a run's inputs, setup fields, parameters, outcomes, and a collection's fields.",
+            "x-rules": [
+              "A `choice` needs `options`; no other type has them.",
+              "`default` matches `type`: a number for `number`, true or false for `toggle`, text otherwise. A choice's default is one of its options."
+            ],
+            "examples": [
+              {
+                "type": "choice",
+                "title": "Status",
+                "options": [
+                  "draft",
+                  "published"
+                ],
+                "default": "draft"
+              }
+            ]
+          }
+        }
+      ]
     },
     "parameters": {
       "description": "Taste settings people change from the dashboard, such as a tone or a length. Their values live in `preferences.md`, which every agent follows.",
@@ -1710,6 +2050,7 @@
     "The suite has something to run: an `AGENTS.md` beside `suite.yaml`, or at least one workflow.",
     "Every path is relative to the suite folder, with forward slashes; an absolute path or one with `..` is an error.",
     "A parameter can't have the id of a setup field.",
+    "M11: every name in a feature's `needs` is a service, an MCP server under `mcp:`, or `browser`; a setup question that saves into a parameter fits its type; `setup.firstWin` names an action or workflow.",
     "An MCP server in `.mcp.json` that uses a reserved key (as `${NAME}`) is reserved by the key's owner too."
   ]
 }

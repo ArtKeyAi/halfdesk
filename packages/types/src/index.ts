@@ -5,6 +5,8 @@ export * from './ask';
 export * from './chat-commands';
 export * from './environment';
 export * from './suites';
+export * from './setup';
+export * from './catalog';
 export * from './gates';
 export * from './orchestrator-api';
 export * from './app-api';

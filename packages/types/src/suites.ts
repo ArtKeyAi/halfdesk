@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentEvent, AgentId, Effort, ModelPick, PermissionMode, Question, RequestAnswer, Role, RouteInfo, Tier, ToolKind } from './agents';
 import { AllowRule, AskLevel } from './ask';
+import { SuiteOnboarding } from './setup';
 
 /** Suites, runs, chats and agents at work (M3). Shared by the orchestrator, the UI and the chat's tools. */
 
@@ -95,6 +96,8 @@ export const DeclaredKey = z.object({
   required: z.boolean(),
   /** False for a value that isn't secret (`secret: false`): runs and dashboards show it unmasked. Absent: secret. */
   secret: z.boolean().optional(),
+  /** M11: the service (`services:`) whose key fallback it is. Absent: a key of its own. */
+  service: z.string().optional(),
 });
 export type DeclaredKey = z.infer<typeof DeclaredKey>;
 
@@ -257,6 +260,8 @@ export const SuiteDeclares = z.object({
   outcomes: z.array(InputField).optional(),
   /** M10: `browser:`, when the suite drives the person's own browser. Absent otherwise. */
   browser: DeclaredBrowser.optional(),
+  /** M11: what the shared setup chat runs (`profile`, `features`, `services`, `setup.questions`, `setup.firstWin`). Absent when the suite declares none of it. */
+  onboarding: SuiteOnboarding.optional(),
 });
 export type SuiteDeclares = z.infer<typeof SuiteDeclares>;
 

@@ -1,4 +1,4 @@
-import { AgentName, Manifest, WINDOWS_RESERVED } from '@halfdesk/suite';
+import { AgentName, Manifest, safeParseManifest, WINDOWS_RESERVED } from '@halfdesk/suite';
 import { GateKind, GpuNeed, InputType, InputValue, Tier } from '@halfdesk/types';
 import { z } from 'zod';
 import { isRecord, toPosix } from './files';
@@ -214,7 +214,7 @@ export function checkDraft(input: unknown, summary: SourceSummary): DraftCheck {
   }
   problems.push(...v2Problems({ ...draft, ...(own.actions ? {} : { actions: undefined }), ...(own.bundles ? {} : { bundles: undefined }) }, summary, present));
 
-  const manifest = Manifest.safeParse(toManifest(draft, summary));
+  const manifest = safeParseManifest(toManifest(draft, summary));
   if (!manifest.success) {
     for (const issue of manifest.error.issues) {
       // A bad record key (a key or field name) carries the real reason one level down.

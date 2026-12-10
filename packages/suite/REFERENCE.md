@@ -14,6 +14,7 @@ Rules for the whole file:
 - The suite has something to run: an `AGENTS.md` beside `suite.yaml`, or at least one workflow.
 - Every path is relative to the suite folder, with forward slashes; an absolute path or one with `..` is an error.
 - A parameter can't have the id of a setup field.
+- M11: every name in a feature's `needs` is a service, an MCP server under `mcp:`, or `browser`; a setup question that saves into a parameter fits its type; `setup.firstWin` names an action or workflow.
 - An MCP server in `.mcp.json` that uses a reserved key (as `${NAME}`) is reserved by the key's owner too.
 
 ## A minimal suite.yaml
@@ -132,7 +133,7 @@ parameters:
 
 ## Top-level keys
 
-[`name`](#name) · [`description`](#description) · [`version`](#version) · [`author`](#author) · [`license`](#license) · [`minTier`](#mintier) · [`inputs`](#inputs) · [`keys`](#keys) · [`domains`](#domains) · [`requirements`](#requirements) · [`browser`](#browser) · [`setup`](#setup) · [`parameters`](#parameters) · [`workflows`](#workflows) · [`agents`](#agents) · [`actions`](#actions) · [`collections`](#collections) · [`outcomes`](#outcomes) · [`mcp`](#mcp) · [`bundles`](#bundles) · [`outputs`](#outputs)
+[`name`](#name) · [`description`](#description) · [`version`](#version) · [`author`](#author) · [`license`](#license) · [`minTier`](#mintier) · [`inputs`](#inputs) · [`keys`](#keys) · [`domains`](#domains) · [`requirements`](#requirements) · [`browser`](#browser) · [`profile`](#profile) · [`features`](#features) · [`services`](#services) · [`setup`](#setup) · [`parameters`](#parameters) · [`workflows`](#workflows) · [`agents`](#agents) · [`actions`](#actions) · [`collections`](#collections) · [`outcomes`](#outcomes) · [`mcp`](#mcp) · [`bundles`](#bundles) · [`outputs`](#outputs)
 
 ### `name`
 
@@ -244,22 +245,54 @@ Optional · [Run requirements](#run-requirements)
 
 Optional · [Browser access](#browser-access)
 
-### `setup`
+### `profile`
 
-Optional · map of [Input field](#input-field)  
-Names: start with a letter; then letters, digits and _.
+Optional · list of one of `business`, `voice`, `audience` or `brand`, up to 4
 
-Fields asked once, when the suite is set up, such as the company's name or the site's address. Every agent sees the answers under "Setup".
+The parts of the shared "About you" profile the suite uses. The setup chat starts from the person's website to fill them in once, and every suite reuses them; agents see them under "About you".
 
 Example:
 
 ```yaml
-setup:
-  site:
-    type: text
-    title: Site address
-    required: true
+profile:
+  - business
+  - voice
+  - audience
+  - brand
 ```
+
+### `features`
+
+Optional · list of [Feature](#feature), up to 20
+
+What the suite does, as chips people pick in the setup chat, each with the services it needs.
+
+### `services`
+
+Optional · map of [Service](#service)  
+Names: use lowercase letters, digits and -, starting with a letter (up to 40).
+
+The services the suite connects to, by id: a catalog id inherits everything (MCP sign-in, key page, steps, key check). Each is connected in one click or with "Get your key", in the setup chat or when it's first needed.
+
+Example:
+
+```yaml
+services:
+  elevenlabs:
+    mcp: official
+    key: ELEVENLABS_API_KEY
+  wordpress:
+    key:
+      - WORDPRESS_URL
+      - WORDPRESS_USER
+      - WORDPRESS_APP_PASSWORD
+```
+
+### `setup`
+
+Optional · [Setup chat](#setup-chat) or map of [Input field](#input-field)
+
+The setup chat's questions and optional first win. The older form, a map of fields asked once (such as `site: { type: text }`), still loads.
 
 ### `parameters`
 
@@ -359,7 +392,7 @@ outputs:
 
 ## Objects
 
-[Input field](#input-field) · [Key](#key) · [Domain](#domain) · [Run requirements](#run-requirements) · [Browser access](#browser-access) · [Workflow](#workflow) · [Agent policy](#agent-policy) · [Action](#action) · [Collection](#collection) · [MCP need](#mcp-need) · [Bundle](#bundle) · [Gate](#gate) · [MCP tool call](#mcp-tool-call) · [Tool override](#tool-override) · [Bundle part](#bundle-part) · [Price](#price)
+[Input field](#input-field) · [Key](#key) · [Domain](#domain) · [Run requirements](#run-requirements) · [Browser access](#browser-access) · [Feature](#feature) · [Service](#service) · [Setup chat](#setup-chat) · [Workflow](#workflow) · [Agent policy](#agent-policy) · [Action](#action) · [Collection](#collection) · [MCP need](#mcp-need) · [Bundle](#bundle) · [Setup question](#setup-question) · [First win](#first-win) · [Gate](#gate) · [MCP tool call](#mcp-tool-call) · [Tool override](#tool-override) · [Bundle part](#bundle-part) · [Price](#price)
 
 ### Input field
 
@@ -504,6 +537,106 @@ true
 ```yaml
 why: Posts your listings on the marketplaces you are signed in to.
 vision: true
+```
+
+### Feature
+
+Used in [`features`](#features).
+
+Something the suite does that people pick in the setup chat, with one line on what it unlocks and what it needs connected. The chat connects only what the picked features need; anything else is asked when it is first needed.
+
+- **`id`** · required · text  
+  The feature's id.  
+  Format: use lowercase letters, digits and -, starting with a letter.
+- **`title`** · required · text, 1–60 characters  
+  The chip people pick, such as "Publish to WordPress".
+- **`unlocks`** · optional · text, 1–200 characters  
+  One line on what it unlocks, such as "Posts go live on your site when you approve them."
+- **`needs`** · optional · list of text or list of text, up to 10  
+  What it needs connected: service ids from `services:`, MCP servers from `mcp:`, or `browser`. A list inside the list means any one of them, such as `[[wordpress, ghost]]`.
+- **`recommended`** · optional · true or false · default `true`  
+  Whether its chip starts on in the setup chat.
+
+Rules:
+
+- Feature ids are unique.
+- Every name in `needs` is a service under `services:`, an MCP server under `mcp:`, or `browser` (with `browser:` on).
+
+Example:
+
+```yaml
+id: publish
+title: Publish to your blog
+unlocks: Posts go live on your site when you approve them.
+needs:
+  - - wordpress
+    - ghost
+```
+
+### Service
+
+Used in [`services.<name>`](#services).
+
+A service the suite connects to, by id. With the id of a catalog service (`elevenlabs`, `wordpress`, `stripe`…), it inherits the catalog's name, MCP sign-in, key page, steps and key check: `elevenlabs: { mcp: official, key: ELEVENLABS_API_KEY }` is enough. Any other id is the suite's own service, with its own `title`, `link` and `steps`. People connect it in one click (MCP sign-in) or with "Get your key"; scripts reach it either way through the connection helper (`HALFDESK_SERVICES_URL`).
+
+- **`mcp`** · optional · `official`  
+  `official`: offer the catalog's official MCP server first, with a sign-in in the browser. Agents reach it as `mcp__<id>__<tool>`; give per-tool gates under `mcp:` with the same id.
+- **`key`** · optional · text or list of text, at least 1, up to 10  
+  The key fallback: the environment variable(s) your scripts read. For a catalog service, use the catalog's names (`halfdesk docs services` lists them); a name outside the catalog is declared under `keys:`.
+- **`title`** · optional · text, 1–60 characters  
+  The service's name, as people read it. Default: the catalog's.
+- **`link`** · optional · text, up to 500 characters  
+  The exact page where people make the key, opened by "Get your key". Required for a service outside the catalog. It may start with `{{NAME}}` of a site address key, such as `{{SHOP_URL}}/admin/settings/apps`.  
+  Format: use an https address, or start with {{NAME}} of a site address key.
+- **`steps`** · optional · list of text, at least 1, up to 10  
+  Short steps from the page to the key, one line each. Required for a service outside the catalog.
+
+Rules:
+
+- A service has `mcp: official`, a `key`, or both.
+- `mcp: official` needs a catalog service with an official MCP server.
+- A service outside the catalog has a `title`, and with a `key` it has a `link` and `steps` (`halfdesk validate`).
+- A key name outside the service's catalog entry is declared under `keys:`.
+- A feature needs the service: `halfdesk validate` reports a service no feature uses.
+- A key-only service whose catalog entry has an official MCP server gets a warning: offer `mcp: official` first.
+
+Examples:
+
+```yaml
+mcp: official
+key: ELEVENLABS_API_KEY
+```
+
+```yaml
+key:
+  - WORDPRESS_URL
+  - WORDPRESS_USER
+  - WORDPRESS_APP_PASSWORD
+```
+
+### Setup chat
+
+Used in [`setup`](#setup).
+
+What the shared setup chat asks after the profile and the features: a few preferences, then an optional first result. The app runs it; a suite never writes its own onboarding screen. (The older form, a map of fields such as `site: { type: text }`, still loads, and every agent sees those answers under "Setup".)
+
+- **`questions`** · optional · list of [Setup question](#setup-question), up to 10  
+  Preferences asked once, in order.
+- **`firstWin`** · optional · [First win](#first-win)
+
+Example:
+
+```yaml
+questions:
+  - ask: How often should I post?
+    choices:
+      - 1
+      - 2
+      - 3
+      - 5
+    default: 2
+    saves: postsPerWeek
+firstWin: check-site
 ```
 
 ### Workflow
@@ -773,6 +906,72 @@ parts:
     by: write
   - file: images/cover.jpg
     title: Cover
+```
+
+### Setup question
+
+Used in [`setup.questions`](#setup).
+
+A preference the setup chat asks once, as quick-reply buttons with the recommended answer selected. Every question can be skipped, and the answer can be changed later.
+
+- **`ask`** · required · text, 1–200 characters  
+  The question, in a short line, such as "How often should I post?".
+- **`choices`** · optional · list of text, number or true/false, at least 2, up to 8  
+  The quick-reply buttons, in order. Without choices, people type a short answer.
+- **`default`** · optional · text, number or true/false  
+  The recommended answer, already selected: one of the choices.
+- **`saves`** · required · text  
+  Where the answer is saved: the id of a parameter (it sets that parameter, which people change later from the dashboard), or a name of your own (it joins the setup answers every agent sees under "Setup").  
+  Format: start with a letter; then letters, digits and _.
+
+Rules:
+
+- `default` is one of `choices`.
+- `saves` is unique across the questions.
+- Saving into a parameter, the choices fit its type: numbers for a `number`, true or false for a `toggle`, and its options for a `choice`.
+
+Example:
+
+```yaml
+ask: How often should I post?
+choices:
+  - 1
+  - 2
+  - 3
+  - 5
+default: 2
+saves: postsPerWeek
+```
+
+### First win
+
+Used in [`setup.firstWin`](#setup).
+
+An optional first result the setup chat offers at the end: an action or a workflow, by name, or `{ run, title }` to label the button. Nothing requires one.
+
+One of:
+
+- text. Format: use lowercase letters, digits and -, starting with a letter.
+- an object with:
+  - **`run`** · required · text  
+    The action or workflow it runs.  
+    Format: use lowercase letters, digits and -, starting with a letter.
+  - **`title`** · required · text, 1–60 characters  
+    The button's label, such as "Check your site now".
+
+Rules:
+
+- `run` names an action under `actions:` or a workflow under `workflows:`.
+
+Examples:
+
+```yaml
+check-site
+```
+
+```yaml
+run: check-site
+title: Check your site now
 ```
 
 ### Gate

@@ -15,9 +15,21 @@ import {
   type Tier,
 } from '@halfdesk/types';
 import { isMap, isScalar, LineCounter, parseDocument, type Document } from 'yaml';
-import type { ZodError } from 'zod';
+import { ZodError } from 'zod';
 import { mcpNeeds, readDeclares } from './declares';
-import { AgentFrontmatter, BROWSER_SERVER, BUNDLE_KEY, frontmatterTier, Manifest, NOT_ACTION_DIRS, OUTCOMES_COLLECTION, type ManifestGate } from './manifest';
+import {
+  AgentFrontmatter,
+  BROWSER_SERVER,
+  BUNDLE_KEY,
+  frontmatterTier,
+  LegacySetupFields,
+  looksLikeSetupFields,
+  Manifest,
+  NOT_ACTION_DIRS,
+  OUTCOMES_COLLECTION,
+  type ManifestGate,
+} from './manifest';
+import { declaredKeyNames, onboardingProblems } from './onboarding';
 import { checkReservations } from './safety/reserve';
 
 /** Reads a suite folder into one validated value (M6d `suite.yaml` v2: actions, bundles, outputs, MCP, saved tasks). */
@@ -218,6 +230,7 @@ export async function loadSuite(folder: string): Promise<LoadResult> {
     const at = mcp.some((need) => need.name === BROWSER_SERVER) ? ['mcp', BROWSER_SERVER] : ['browser'];
     problems.push({ file: MANIFEST_FILE, line: lineOf(at), message: `The MCP server name "${BROWSER_SERVER}" is the browser's when the suite has browser:. Give your server another name.` });
   }
+  problems.push(...onboardingProblems(manifest, servers, lineOf));
   const actions = await loadActions(folder, manifest, servers, lineOf, problems);
   const agentPolicies = parsePolicies(manifest, known, servers, lineOf, problems);
   const collections = parseCollections(manifest, lineOf, problems);
@@ -335,6 +348,7 @@ function templates(value: unknown): string[] {
 
 async function loadActions(folder: string, manifest: Manifest, servers: Set<string>, lineOf: LineOf, problems: SuiteProblem[]): Promise<SuiteAction[]> {
   const actions: SuiteAction[] = [];
+  const keyNames = declaredKeyNames(manifest);
   for (const [name, action] of Object.entries(manifest.actions ?? {})) {
     const at = ['actions', name];
     const path = action.run?.replaceAll('\\', '/') ?? null;
@@ -345,7 +359,9 @@ async function loadActions(folder: string, manifest: Manifest, servers: Set<stri
     }
     for (const field of ['keys', 'needs'] as const) {
       for (const key of action[field] ?? []) {
-        if (!manifest.keys?.[key]) problems.push({ file: MANIFEST_FILE, line: lineOf([...at, field]), message: `${key} isn't declared under keys.` });
+        // M11: `needs` may also name a service, met by its MCP sign-in or its key.
+        const known = keyNames.has(key) || (field === 'needs' && Object.hasOwn(manifest.services ?? {}, key));
+        if (!known) problems.push({ file: MANIFEST_FILE, line: lineOf([...at, field]), message: `${key} isn't declared under keys.` });
       }
     }
     const inputs = toFields(action.inputs);
@@ -378,11 +394,12 @@ async function loadActions(folder: string, manifest: Manifest, servers: Set<stri
 }
 
 function parsePolicies(manifest: Manifest, known: Set<string>, servers: Set<string>, lineOf: LineOf, problems: SuiteProblem[]): AgentPolicy[] {
+  const keyNames = declaredKeyNames(manifest);
   return Object.entries(manifest.agents ?? {}).map(([agent, policy]) => {
     const at = ['agents', agent];
     if (!known.has(agent)) problems.push({ file: MANIFEST_FILE, line: lineOf(at), message: `There is no ${AGENTS_DIR}/${agent}.md.` });
     for (const key of policy.keys ?? []) {
-      if (!manifest.keys?.[key]) problems.push({ file: MANIFEST_FILE, line: lineOf([...at, 'keys']), message: `${key} isn't declared under keys.` });
+      if (!keyNames.has(key)) problems.push({ file: MANIFEST_FILE, line: lineOf([...at, 'keys']), message: `${key} isn't declared under keys.` });
     }
     for (const server of policy.mcp ?? []) {
       if (!servers.has(server)) {
@@ -507,9 +524,24 @@ export function parseManifest(text: string): ManifestResult {
   // The removed key's own line, not its value's.
   const removed = removedKeyProblem(value, (path) => keyLine(doc, lines, path.slice(0, -1), String(path.at(-1))) ?? lineOf(path));
   if (removed) return { ok: false, problems: [removed] };
-  const result = Manifest.safeParse(value);
+  const result = safeParseManifest(value);
   if (!result.success) return { ok: false, problems: zodProblems(result.error, lineOf, doc, lines) };
   return { ok: true, manifest: result.data, lineOf };
+}
+
+/**
+ * `Manifest.safeParse`, with one fix to the problems. M11: `setup:` is either the setup chat's questions or the older
+ * map of fields, and zod reports a broken older map as the newer form's unknown keys. When it looks like the older map,
+ * its problems come from the older schema alone.
+ */
+export function safeParseManifest(value: unknown): ReturnType<typeof Manifest.safeParse> {
+  const result = Manifest.safeParse(value);
+  const setup = value && typeof value === 'object' ? (value as Record<string, unknown>)['setup'] : undefined;
+  if (result.success || !looksLikeSetupFields(setup)) return result;
+  const legacy = LegacySetupFields.safeParse(setup);
+  const others = result.error.issues.filter((issue) => issue.path[0] !== 'setup');
+  const own = legacy.success ? [] : legacy.error.issues.map((issue) => ({ ...issue, path: ['setup', ...issue.path] }));
+  return { success: false, error: new ZodError([...others, ...own]) } as ReturnType<typeof Manifest.safeParse>;
 }
 
 function nodeLine(doc: Document, lines: LineCounter, path: Array<string | number>): number | null {
