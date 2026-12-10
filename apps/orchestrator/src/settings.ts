@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AgentId, AskState, BrowserKind, BrowserTest, CompanyBasics, EndpointModel, KeyInfo, KeyName, McpServer, ModelPick, ProviderId, Role, RouteMove, Tiers } from '@halfdesk/types';
+import { AgentId, AskState, BrowserKind, BrowserPairing, BrowserTest, CompanyBasics, EndpointModel, KeyInfo, KeyName, McpServer, ModelPick, ProviderId, Role, RouteMove, Tiers } from '@halfdesk/types';
 import { z } from 'zod';
 
 /** M6b: smart model choosing's own settings. Every field is optional, so a `settings.json` from before M6b loads. */
@@ -56,8 +56,18 @@ export const Settings = z.object({
   /**
    * M10: the browser and profile suites with `browser:` use (no profile: the one the person browses with), the last
    * setup test, and whether a test connected through the extension (`seen`). The token is in the keychain only.
+   * M12: the extension's last hello through native messaging, per browser (`paired`); the pairing secret and a saved
+   * connection code are in the keychain only.
    */
-  browser: z.object({ browser: BrowserKind, profile: z.string().min(1).max(100).optional(), lastTest: BrowserTest.optional(), seen: z.boolean().optional() }).optional(),
+  browser: z
+    .object({
+      browser: BrowserKind,
+      profile: z.string().min(1).max(100).optional(),
+      lastTest: BrowserTest.optional(),
+      seen: z.boolean().optional(),
+      paired: z.partialRecord(BrowserKind, BrowserPairing).optional(),
+    })
+    .optional(),
   /** M9: how much Halfdesk asks, app-wide, and the app chat's "Allowed without asking". Absent: the default level, no rules. */
   ask: AskState.optional(),
 });

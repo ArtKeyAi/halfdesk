@@ -10,7 +10,8 @@ import type { BrowserKind, BrowserState, BrowserTest } from '@halfdesk/types';
 /**
  * M10: how Halfdesk starts Playwright MCP for a suite's sessions. It ships next to the orchestrator's bundle
  * (`dist/playwright-mcp`, copied at build time) and runs with the app's own binary as Node, so the person needs no
- * Node.js. The token reaches it only through its environment, never its arguments.
+ * Node.js. M12: it opens Halfdesk's extension (the patched playwright-core reads `PLAYWRIGHT_MCP_EXTENSION_ID`), and the
+ * token is the pairing secret or the person's connection code, only ever in its environment, never its arguments.
  */
 
 /** The tab group colours the extension knows. Each suite keeps one, from its id. */
@@ -56,7 +57,12 @@ export interface BrowserLaunchOptions {
    * that has the extension, so their own logins).
    */
   profile: string | null;
+  /** The pairing secret, or the connection code the person saved. */
   token: string;
+  /** The extension whose connect page Playwright opens: the one that said hello, else Halfdesk's default id. */
+  extensionId: string;
+  /** The browser's program Halfdesk found (the test one in a test instance); null: Playwright looks for it itself. */
+  executable: string | null;
   /** The tab group: its title (the suite's name) and colour. */
   session: { name: string; color: string };
   /** Adds the tools that click, drag and scroll at a position. */
@@ -98,15 +104,20 @@ export function browserLaunch(options: BrowserLaunchOptions): McpLaunch & { type
     '--init-script',
     options.initScript,
   ];
-  const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1', PLAYWRIGHT_MCP_EXTENSION_TOKEN: options.token };
-  if (options.test) {
-    env['PLAYWRIGHT_MCP_EXECUTABLE_PATH'] = options.test.executable;
-    env['PWTEST_EXTENSION_USER_DATA_DIR'] = options.test.userData;
-  }
+  const env: Record<string, string> = {
+    ELECTRON_RUN_AS_NODE: '1',
+    PLAYWRIGHT_MCP_EXTENSION_TOKEN: options.token,
+    PLAYWRIGHT_MCP_EXTENSION_ID: options.extensionId,
+  };
+  // The program Halfdesk found also skips Playwright's own install check, which reads the profile's Preferences.
+  if (options.executable) env['PLAYWRIGHT_MCP_EXECUTABLE_PATH'] = options.executable;
+  // No profile named: the browser opens the connect page in its last used profile, the window the person is in.
+  if (!options.profile) env['PLAYWRIGHT_MCP_EXTENSION_ANY_PROFILE'] = '1';
+  if (options.test) env['PWTEST_EXTENSION_USER_DATA_DIR'] = options.test.userData;
   return { name: BROWSER_SERVER, type: 'stdio', command: options.node, args, env };
 }
 
-/** The token from what was pasted: the value alone, or the extension's whole `PLAYWRIGHT_MCP_EXTENSION_TOKEN=…` line. */
+/** The connection code from what was pasted: the value alone, or the extension's whole `PLAYWRIGHT_MCP_EXTENSION_TOKEN=…` line. */
 export function tokenOf(text: string): string | null {
   let value = text.trim();
   const at = value.lastIndexOf('PLAYWRIGHT_MCP_EXTENSION_TOKEN');
@@ -115,12 +126,15 @@ export function tokenOf(text: string): string | null {
   return /^[A-Za-z0-9_\-+/=.]{8,2000}$/.test(value) ? value : null;
 }
 
-/** Where setup stands, from what Halfdesk can see. */
-export function browserState(found: boolean, extension: boolean, token: boolean, lastTest: BrowserTest | null): BrowserState {
+/** Where setup stands: the browser, then the extension paired (or a code saved), then the last test. */
+export function browserState(found: boolean, paired: boolean, code: boolean, lastTest: BrowserTest | null): BrowserState {
   if (!found) return 'no-browser';
-  if (token) return !lastTest ? 'test' : lastTest.ok ? 'ready' : 'failed';
-  return extension ? 'connect' : 'install';
+  if (!paired && !code) return 'install';
+  return !lastTest ? 'test' : lastTest.ok ? 'ready' : 'failed';
 }
 
-/** The keychain entry of a browser profile's token (the extension gives each profile its own). */
-export const tokenEntry = (browser: BrowserKind, profile: string) => `browser-token:${browser}/${profile}`;
+/**
+ * The keychain entry of the fallback connection code, per browser and profile. M12 renamed it from M10's
+ * `browser-token:`: a token saved for Microsoft's extension would only fail against Halfdesk's.
+ */
+export const tokenEntry = (browser: BrowserKind, profile: string) => `browser-code:${browser}/${profile}`;

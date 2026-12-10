@@ -124,6 +124,8 @@ export function createOrchestrator(
         // Other agents' MCP doorway runs with the app's binary as Node, and starts the app when it's closed (2026-12-10).
         HALFDESK_APP_EXE: appExe(),
         HALFDESK_APP_LAUNCH: JSON.stringify(appLaunch()),
+        // M12: only the installed app registers the browser extension's native messaging host for Chrome and Edge.
+        HALFDESK_APP_PACKAGED: app.isPackaged ? '1' : '',
         // esbuild compiles dashboards (M5); its binary sits next to the bundle. Read when the bundle loads.
         ESBUILD_BINARY_PATH: join(dirname(path), process.platform === 'win32' ? 'esbuild.exe' : 'esbuild'),
         // M5b: the dashboard type check (native tsc plus the SDK's declarations), shipped with the dashboard runtime.

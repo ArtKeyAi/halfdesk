@@ -74,9 +74,24 @@ function copyPlaywrightMcp(): Plugin {
   };
 }
 
+/**
+ * M12: the browser extension's native messaging host. The orchestrator keeps its own copy in the data folder (bundled
+ * with `?raw`); this one, next to the bundle, is what the Windows installer's wrappers run (`resources/browser-host`).
+ */
+function copyBrowserHost(): Plugin {
+  return {
+    name: 'copy-browser-host',
+    apply: 'build',
+    closeBundle() {
+      mkdirSync('dist', { recursive: true });
+      copyFileSync(join('src', 'browser', 'halfdesk-browser-host.mjs'), join('dist', 'halfdesk-browser-host.mjs'));
+    },
+  };
+}
+
 // One self-contained ESM file (plus the keychain's and esbuild's native files), so the installed app needs no node_modules.
 export default defineConfig({
-  plugins: [copyKeyringBinding(), copyEsbuildBinary(), copyPlaywrightMcp()],
+  plugins: [copyKeyringBinding(), copyEsbuildBinary(), copyPlaywrightMcp(), copyBrowserHost()],
   build: {
     ssr: 'src/index.ts',
     outDir: 'dist',

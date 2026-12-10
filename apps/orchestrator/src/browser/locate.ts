@@ -1,12 +1,13 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { BROWSER_EXTENSION_ID, type BrowserKind, type BrowserProfile } from '@halfdesk/types';
+import { BROWSER_EXTENSION_STORE_ID, type BrowserKind, type BrowserProfile } from '@halfdesk/types';
 
 /**
  * M10: where the person's Chrome or Edge is, and its profile folders. Chrome's own files are never read: a profile is a
  * folder name (`Default`, `Profile 1`…), and the extension counts as installed when its folder is in the profile.
- * Playwright looks in the same places (its registry's channel paths).
+ * Playwright looks in the same places (its registry's channel paths). M12: only a store install has a folder named
+ * after its id (an unpacked one doesn't), so the folder check is the store id's, once the extension is published.
  */
 
 export interface LocateDeps {
@@ -83,12 +84,12 @@ export function userDataDir(kind: BrowserKind, deps: Pick<LocateDeps, 'platform'
 const isProfile = (name: string) => name === 'Default' || /^Profile \d+$/.test(name);
 const rank = (name: string) => (name === 'Default' ? -1 : Number(name.slice('Profile '.length)));
 
-/** The profile folders, `Default` first, each with whether the extension's folder is in it. */
-export function listProfiles(kind: BrowserKind, deps: LocateDeps): BrowserProfile[] {
+/** The profile folders, `Default` first, each with whether the store extension's folder is in it. */
+export function listProfiles(kind: BrowserKind, deps: LocateDeps, storeId: string | null = BROWSER_EXTENSION_STORE_ID): BrowserProfile[] {
   const root = userDataDir(kind, deps);
   return deps
     .list(root)
     .filter(isProfile)
     .sort((a, b) => rank(a) - rank(b))
-    .map((dir) => ({ dir, extension: deps.exists(join(root, dir, 'Extensions', BROWSER_EXTENSION_ID)) }));
+    .map((dir) => ({ dir, extension: storeId !== null && deps.exists(join(root, dir, 'Extensions', storeId)) }));
 }

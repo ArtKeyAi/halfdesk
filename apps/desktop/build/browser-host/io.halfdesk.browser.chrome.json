@@ -1,0 +1,9 @@
+{
+  "name": "io.halfdesk.browser",
+  "description": "Halfdesk: pairs its browser extension with the app on this computer.",
+  "path": "halfdesk-browser-chrome.cmd",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://doipelipniampojfeofahkabhklhbfjh/"
+  ]
+}

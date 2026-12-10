@@ -1,25 +1,41 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { RpcError, BROWSER_EXTENSION_ID, BROWSER_STORE_URL, type BrowserKind, type BrowserStatus, type BrowserTest } from '@halfdesk/types';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  RpcError,
+  BROWSER_EXTENSION_ID,
+  BROWSER_STORE_URL,
+  type BrowserKind,
+  type BrowserPairing,
+  type BrowserProfile,
+  type BrowserStatus,
+  type BrowserTest,
+} from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import type { Settings } from '../settings';
 import { connectUpstream } from '../mcp-proxy/upstream';
+import { registerHost } from './host';
 import { browserLaunch, browserState, playwrightCli, SAME_TAB_LINKS, sessionColor, tokenEntry, tokenOf } from './launch';
 import { findBrowser, listProfiles, realLocate, testBrowser, type LocateDeps } from './locate';
+import { openPairing, type Pairing } from './pairing';
 
 /**
- * M10: the person's own browser for suites that declare `browser:`. One browser and profile for the app (Settings →
- * Browser), its extension's token in the keychain, and the three setup steps: open the extension's store page, save
- * its token (the app's own field only), and test a connection. `upstream` gives the MCP proxy the server to start.
+ * M10, M12: the person's own browser for suites that declare `browser:`. One browser and profile for the app (Settings →
+ * Browser), and two setup steps: install Halfdesk's extension, which pairs by itself through native messaging (its
+ * hello gets the pairing secret, see `pairing.ts`), and test a connection. A connection code from the extension's page
+ * stays as a fallback (the app's own field only). `upstream` gives the MCP proxy the server to start.
  */
 
 type BrowserSetting = NonNullable<Settings['browser']>;
 /** Chrome, and no profile named: the one the person browses with, where they add the extension. */
 export const DEFAULT_BROWSER: BrowserSetting = { browser: 'chrome' };
-/** The keychain's name for the token of the automatic profile. */
+/** The keychain's name for the connection code of the automatic profile. */
 const AUTO = 'auto';
+/** The keychain entry of the pairing secret: one per install, the same for every browser and profile. */
+export const PAIRING_ENTRY = 'browser-pairing';
 /**
  * The setup test's page: a blank tab with a few words written into it, nothing loaded from anywhere. (Chrome aborts a
  * `data:` URL opened through the extension, so the words are written after `about:blank` loads.)
@@ -38,15 +54,27 @@ type Handlers = HandlerGroup<
 export interface BrowserService {
   handlers: Handlers;
   /**
-   * The Playwright MCP server for a suite's session, or null when it isn't set up (no token). The token rides in its
-   * environment; the proxy holds it, and agents only ever see the proxy's URL.
+   * The Playwright MCP server for a suite's session, or null when it isn't set up (not paired, no code). The secret
+   * rides in its environment; the proxy holds it, and agents only ever see the proxy's URL.
    */
   upstream(options: { suiteId: string; suiteName: string; vision: boolean }): Promise<ReturnType<typeof browserLaunch> | null>;
   /** Where setup stands, without which suites use it (requirements read this: it never calls back into the suites). */
   state(): Promise<Omit<BrowserStatus, 'usedBy'>>;
   status(): Promise<BrowserStatus>;
-  /** A browser tool said the extension didn't connect: the setup shows it failed until a test or a new token. */
+  /** A browser tool said the extension didn't connect: the setup shows it failed until a test, a hello or a new code. */
   noteFailure(error: string): Promise<void>;
+  /** Listens for the extension's hello and registers the native messaging host (once, at start). */
+  start(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** The app the orchestrator runs in, as main tells it. */
+export interface BrowserApp {
+  /** The app's binary, which runs the native messaging host as Node. */
+  exe: string | null;
+  version: string;
+  /** The installed app (not a development run): only it registers the host for Chrome and Edge. */
+  packaged: boolean;
 }
 
 export interface BrowserDeps {
@@ -55,6 +83,9 @@ export interface BrowserDeps {
   open?: (executable: string, args: string[]) => void;
   /** The program that runs Playwright MCP's `cli.js` as Node. */
   node?: string;
+  app?: BrowserApp;
+  /** The unpacked extension's folder (tests); by default the app's copy, or the repo's build in development. */
+  extensionFolder?: () => string | null;
 }
 
 function openDetached(executable: string, args: string[]): void {
@@ -63,10 +94,32 @@ function openDetached(executable: string, args: string[]): void {
   child.unref();
 }
 
+/**
+ * The unpacked extension for "Load the Halfdesk extension": `resources/browser-extension` in the installed app (next to
+ * the orchestrator's folder), else `packages/browser-extension/dist` in the repo (from the bundle, or from the sources
+ * under vitest). Null until it's built.
+ */
+function shippedExtension(packaged: boolean): string | null {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const repo = (up: number) => join(here, ...Array<string>(up).fill('..'), 'packages', 'browser-extension', 'dist');
+  const candidates = packaged ? [join(here, '..', 'browser-extension')] : [repo(3), repo(4)];
+  return candidates.find((folder) => existsSync(join(folder, 'manifest.json'))) ?? null;
+}
+
+/** Automatic: the one profile with the store extension's folder; with none or several, none is named. */
+const onlyOne = (profiles: BrowserProfile[]): string | null => {
+  const withExtension = profiles.filter((item) => item.extension);
+  return withExtension.length === 1 ? withExtension[0]!.dir : null;
+};
+
+const log = (line: string) => console.log(`[orchestrator] Browser: ${line}`);
+
 export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): BrowserService {
   const locate = deps.locate ?? realLocate();
   const open = deps.open ?? openDetached;
   const node = deps.node ?? process.execPath;
+  const app = deps.app ?? { exe: null, version: '0.0.0', packaged: false };
+  const extensionFolder = deps.extensionFolder ?? (() => shippedExtension(app.packaged));
   let usedBy: BrowserStatus['usedBy'] | null = null;
   context.on((event) => {
     if (event.name === 'suites.changed') usedBy = null;
@@ -76,19 +129,26 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     const saved = context.settings.get().browser ?? DEFAULT_BROWSER;
     return { browser: saved.browser, profile: saved.profile ?? null };
   };
-  const token = async () => {
+  const pairedWith = (browser: BrowserKind): BrowserPairing | null => context.settings.get().browser?.paired?.[browser] ?? null;
+  /** The fallback connection code the person saved for this browser and profile. */
+  const savedCode = async () => {
     const { browser, profile } = choice();
     return context.keychain.get(tokenEntry(browser, profile ?? AUTO)).catch(() => null);
   };
-  /**
-   * The profile a connection uses. A named one as it is. Automatic: the one profile that has the extension; with none or
-   * several, none is named and Playwright takes the last used profile that has it (the one the person browses with).
-   */
-  const profileInUse = (browser: BrowserKind, profile: string | null): string | null => {
-    if (profile) return profile;
-    const withExtension = listProfiles(browser, locate).filter((item) => item.extension);
-    return withExtension.length === 1 ? withExtension[0]!.dir : null;
-  };
+
+  /** The pairing secret: made once per install, then kept in the keychain. Never logged or written to a file. */
+  let secret: Promise<string> | null = null;
+  const pairingSecret = (): Promise<string> =>
+    (secret ??= (async () => {
+      const saved = await context.keychain.get(PAIRING_ENTRY).catch(() => null);
+      if (saved) return saved;
+      const made = randomBytes(32).toString('base64url');
+      await context.keychain.set(PAIRING_ENTRY, made);
+      return made;
+    })().catch((error: unknown) => {
+      secret = null;
+      throw error;
+    }));
 
   async function suitesUsing(): Promise<BrowserStatus['usedBy']> {
     if (usedBy) return usedBy;
@@ -106,13 +166,24 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   async function state(): Promise<Omit<BrowserStatus, 'usedBy'>> {
     const { browser, profile } = choice();
     const saved = context.settings.get().browser;
+    const paired = pairedWith(browser);
     const found = findBrowser(browser, locate) !== null;
+    const profiles = listProfiles(browser, locate);
+    const inFolder = profiles.some((item) => (profile ? item.dir === profile : true) && item.extension);
+    const code = (await savedCode()) !== null;
     const lastTest = saved?.lastTest ?? null;
-    const inFolder = listProfiles(browser, locate).some((item) => (profile ? item.dir === profile : true) && item.extension);
-    const extension = inFolder || saved?.seen === true;
-    const hasToken = (await token()) !== null;
-    const inUse = profileInUse(browser, profile);
-    return { browser, profile, profileInUse: inUse, found, extension, token: hasToken, lastTest, state: browserState(found, extension, hasToken, lastTest) };
+    return {
+      browser,
+      profile,
+      profileInUse: profile ?? onlyOne(profiles),
+      found,
+      extension: paired !== null || inFolder || saved?.seen === true,
+      paired,
+      code,
+      lastTest,
+      state: browserState(found, paired !== null, code, lastTest),
+      install: { storeUrl: BROWSER_STORE_URL, folder: extensionFolder() },
+    };
   }
 
   async function status(): Promise<BrowserStatus> {
@@ -125,18 +196,39 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     return now;
   }
 
-  /** `profile`: a folder name, null for automatic, absent to keep it. */
+  /** `profile`: a folder name, null for automatic, absent to keep it. The pairings are the browsers', so they stay. */
   async function save(change: { browser?: BrowserKind; profile?: string | null; lastTest?: BrowserTest | null; seen?: boolean }): Promise<void> {
     await context.settings.update((current) => {
       const before = current.browser ?? DEFAULT_BROWSER;
       const browser = change.browser ?? before.browser;
       const profile = change.profile !== undefined ? change.profile : (before.profile ?? null);
-      // A new browser or profile has its own extension and token: what the last one proved doesn't carry over.
+      // A new browser or profile has its own extension and code: what the last one proved doesn't carry over.
       const same = browser === before.browser && profile === (before.profile ?? null);
       const lastTest = change.lastTest !== undefined ? change.lastTest : same ? (before.lastTest ?? null) : null;
       const seen = change.seen ?? (same ? before.seen === true : false);
-      return { ...current, browser: { browser, ...(profile ? { profile } : {}), ...(lastTest ? { lastTest } : {}), ...(seen ? { seen } : {}) } };
+      return {
+        ...current,
+        browser: { browser, ...(profile ? { profile } : {}), ...(lastTest ? { lastTest } : {}), ...(seen ? { seen } : {}), ...(before.paired ? { paired: before.paired } : {}) },
+      };
     });
+  }
+
+  /**
+   * The extension said hello through the host: it's installed and holds the secret now. A failure recorded before the
+   * hello no longer stands (the extension came back), so runs waiting for the browser go on.
+   */
+  async function hello(pairing: BrowserPairing): Promise<{ secret: string; app: string }> {
+    const value = await pairingSecret();
+    await context.settings.update((current) => {
+      const { lastTest, ...before } = current.browser ?? DEFAULT_BROWSER;
+      const chosen = before.browser === pairing.browser;
+      const stale = chosen && lastTest !== undefined && !lastTest.ok && lastTest.at < pairing.at;
+      const paired: NonNullable<BrowserSetting['paired']> = { ...before.paired };
+      paired[pairing.browser] = pairing;
+      return { ...current, browser: { ...before, ...(lastTest && !stale ? { lastTest } : {}), ...(chosen ? { seen: true } : {}), paired } };
+    });
+    void changed().catch((error: unknown) => log(`couldn't tell the app about the hello (${(error as Error).message}).`));
+    return { secret: value, app: app.version };
   }
 
   /**
@@ -156,9 +248,19 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   }
 
   async function launchFor(options: { name: string; color: string; vision: boolean; background: boolean; key: string }) {
-    const value = await token();
-    if (value === null) return null;
     const { browser, profile } = choice();
+    const paired = pairedWith(browser);
+    const code = await savedCode();
+    if (code === null && !paired) return null;
+    let token = code;
+    if (token === null) {
+      try {
+        token = await pairingSecret();
+      } catch (error) {
+        log(`couldn't read the pairing secret from the keychain (${(error as Error).message}).`);
+        return null;
+      }
+    }
     const outputDir = join(context.dataDir, 'browser', 'output', options.key);
     mkdirSync(outputDir, { recursive: true });
     const initScript = join(context.dataDir, 'browser', 'same-tab-links.js');
@@ -167,8 +269,10 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       cli: playwrightCli(),
       node,
       browser,
-      profile: profileInUse(browser, profile),
-      token: value,
+      profile: profile ?? onlyOne(listProfiles(browser, locate)),
+      token,
+      extensionId: paired?.extensionId ?? BROWSER_EXTENSION_ID,
+      executable: findBrowser(browser, locate),
       session: { name: options.name, color: options.color },
       vision: options.vision,
       background: options.background,
@@ -178,12 +282,12 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     });
   }
 
-  /** Step 3: connects with the token and opens one tab in the group, in front, so the person sees it. */
+  /** Step 2: connects through the extension and opens one tab in the group, in front, so the person sees it. */
   async function test(suiteId: string | undefined): Promise<BrowserStatus> {
     let name = 'Halfdesk';
     if (suiteId) name = (await context.call('suites.get', { suiteId })).name;
     const launch = await launchFor({ name, color: sessionColor(suiteId ?? 'halfdesk'), vision: false, background: false, key: suiteId ?? 'test' });
-    if (!launch) throw new RpcError('invalid_params', 'Save the token from the extension first.');
+    if (!launch) throw new RpcError('invalid_params', 'Install the Halfdesk extension first.');
     let result: BrowserTest;
     try {
       const folder = join(context.dataDir, 'browser');
@@ -210,7 +314,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   }
 
   const appOnly = (origin: CallOrigin | undefined) => {
-    if (origin && origin.by !== 'host') throw new RpcError('invalid_params', "The browser's token is saved from the app's own field only.");
+    if (origin && origin.by !== 'host') throw new RpcError('invalid_params', "The browser's connection code is saved from the app's own field only.");
   };
 
   const handlers: Handlers = {
@@ -221,17 +325,18 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       return changed();
     },
     'browser.openStore': async () => {
-      openPage(BROWSER_STORE_URL);
+      // Until the extension is published: the extensions page, to load it unpacked (Edge opens its own for this URL).
+      openPage(BROWSER_STORE_URL ?? 'chrome://extensions');
       return status();
     },
     'browser.openManage': async () => {
-      openPage(`chrome-extension://${BROWSER_EXTENSION_ID}/manage.html`);
+      openPage(`chrome-extension://${pairedWith(choice().browser)?.extensionId ?? BROWSER_EXTENSION_ID}/manage.html`);
       return status();
     },
     'browser.setToken': async ({ token: text }, origin?: CallOrigin) => {
       appOnly(origin);
       const value = tokenOf(text);
-      if (!value) throw new RpcError('invalid_params', "That isn't the extension's token. Copy the line that starts with PLAYWRIGHT_MCP_EXTENSION_TOKEN.");
+      if (!value) throw new RpcError('invalid_params', "That isn't the extension's connection code. Copy it from the Halfdesk extension's page.");
       const { browser, profile } = choice();
       await context.keychain.set(tokenEntry(browser, profile ?? AUTO), value);
       await save({ lastTest: null });
@@ -246,6 +351,8 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     'browser.test': ({ suiteId }) => test(suiteId),
   };
 
+  let pairing: Promise<Pairing | null> | null = null;
+
   return {
     handlers,
     status,
@@ -256,6 +363,32 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     },
     // Runs and chats work in the background: the person keeps working while an agent uses their browser.
     upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, background: true, key: suiteId }),
+    async start() {
+      pairing ??= openPairing({ dataDir: context.dataDir, onHello: hello, log }).catch((error: unknown) => {
+        log(`couldn't listen for the extension (${(error as Error).message}).`);
+        return null;
+      });
+      await pairing;
+      try {
+        const placed = await registerHost({
+          dataDir: context.dataDir,
+          appExe: app.exe,
+          packaged: app.packaged,
+          platform: locate.platform,
+          env: locate.env,
+          home: locate.home,
+          test: testBrowser(locate.env),
+        });
+        if (placed.length > 0) log(`registered the extension's native messaging host (${placed.length} ${placed.length === 1 ? 'place' : 'places'}).`);
+      } catch (error) {
+        log(`couldn't register the extension's native messaging host (${(error as Error).message}).`);
+      }
+    },
+    async close() {
+      const listening = await pairing;
+      pairing = null;
+      await listening?.close();
+    },
   };
 }
 

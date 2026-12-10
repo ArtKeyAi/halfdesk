@@ -196,7 +196,8 @@ export function createService({
   const catalog = openCatalog({ dataDir, serverUrl: serverUrlOf(marketOptions?.env ?? process.env), firstRefreshMs: marketOptions?.firstCheckMs === null ? null : 15_000 });
   context.catalog = catalog.current;
   // M10: the person's own browser for suites with `browser:` (the proxy starts its server; its setup is Settings → Browser).
-  const browser = createBrowser(context);
+  // M12: its extension pairs through a native messaging host run by the app's binary; only the installed app registers it.
+  const browser = createBrowser(context, { app: { exe: app.exe, version: app.version, packaged: process.env['HALFDESK_APP_PACKAGED'] === '1' } });
   context.browser = browser;
   // M6d: the old suites' app data goes once, before the suites load (its notice: `cleanupLegacy(…).notice`).
   cleanupLegacy(dataDir);
@@ -220,7 +221,7 @@ export function createService({
       const checked = await requirementsFor(context, internals.entry(suiteId), serviceConnect);
       if (!checked) throw new Error("The suite doesn't load, so its setup can't be read.");
       const onboarding = checked.suite.declares.onboarding;
-      return { onboarding, services: serviceStates(onboarding, checked.items, catalog.current()) };
+      return { onboarding, services: serviceStates(onboarding, checked.items, catalog.current()), browser: !!checked.suite.declares.browser };
     },
   });
   // M8: the marketplace hands checked packages to the import review.
@@ -255,6 +256,7 @@ export function createService({
     catalog.close();
     folders.close();
     await closeAgentAccess();
+    await browser.close();
     await Promise.all([closeChats(), closeDashboards(), closeLearning(), closeEditing(), closeSuggestions(), closeContext(), closeFinds(), imports.closeAll(), devmode.close(), closeSuites(), closeAgents()]);
     await bridge?.then((started) => started.stop()).catch(() => {});
     await context.servicesHelper?.close();
@@ -335,6 +337,8 @@ export function createService({
   const folders = watchSuiteFolders(context);
   // M8b: developer mode comes back on for the suites that had it on (it pulls in what was saved meanwhile).
   devmode.resume();
+  // M12: the browser extension's pairing pipe, then the native messaging host's registration (failures are logged).
+  void browser.start();
 
   // `call` runs a method in-process with a caller's origin (the app's own requests through `dispatch` are the host's).
   return { dispatch, closeAll, call: context.call };
