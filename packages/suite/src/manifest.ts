@@ -195,6 +195,36 @@ const ManifestMcpNeed = z
     examples: [{ title: 'Mail', why: 'Reading threads and sending email.', tools: { send_email: { gate: { kind: 'send', label: 'Send an email' } } } }],
   });
 
+/** M10: the person's own browser, driven through Playwright MCP's extension (`browser:`). */
+export const BROWSER_SERVER = 'browser';
+
+const ManifestBrowser = z
+  .union([
+    z.boolean(),
+    z.strictObject({
+      why: z.string().max(300).optional().meta({ description: 'What the agents do in the browser, shown at setup, in the import review and on the Marketplace.' }),
+      vision: z
+        .boolean()
+        .optional()
+        .meta({
+          description:
+            "Also give the agents the tools that click, drag and scroll at a position on the page, for what the page's structure doesn't show (a canvas, a map, a custom control).",
+          default: false,
+        }),
+    }),
+  ])
+  .meta({
+    title: 'Browser access',
+    description:
+      "Lets the agents drive the person's own Chrome or Edge, signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with its browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.",
+    'x-rules': [
+      'A suite with `browser:` can\'t name an MCP server `browser`: that name is the browser\'s.',
+      'Sending, buying, publishing and deleting in the browser still go through the suite\'s gated actions or `ask_approval`: the agents are told so.',
+      'Adding `browser:` or `vision:` after the suite was reviewed waits for the person to confirm it in the app.',
+    ],
+    examples: [true, { why: 'Posts your listings on the marketplaces you are signed in to.', vision: true }],
+  });
+
 const ManifestRequirements = z
   .strictObject({
     tools: z.array(z.string().min(1).max(60)).optional().meta({ description: 'Command-line tools that must be installed, such as `ffmpeg` or `chrome`.' }),
@@ -526,6 +556,7 @@ export const Manifest = z
           "The hosts the suite talks to. A dashboard's `netFetch` sends key headers only to these, and reaches a private or loopback address only when it's listed. A domain added later gets no key headers until the person confirms it in the app.",
       }),
     requirements: ManifestRequirements.optional(),
+    browser: ManifestBrowser.optional(),
     setup: z
       .record(InputId, ManifestInput)
       .optional()

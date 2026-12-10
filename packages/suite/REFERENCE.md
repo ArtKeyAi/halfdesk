@@ -132,7 +132,7 @@ parameters:
 
 ## Top-level keys
 
-[`name`](#name) · [`description`](#description) · [`version`](#version) · [`author`](#author) · [`license`](#license) · [`minTier`](#mintier) · [`inputs`](#inputs) · [`keys`](#keys) · [`domains`](#domains) · [`requirements`](#requirements) · [`setup`](#setup) · [`parameters`](#parameters) · [`workflows`](#workflows) · [`agents`](#agents) · [`actions`](#actions) · [`collections`](#collections) · [`outcomes`](#outcomes) · [`mcp`](#mcp) · [`bundles`](#bundles) · [`outputs`](#outputs)
+[`name`](#name) · [`description`](#description) · [`version`](#version) · [`author`](#author) · [`license`](#license) · [`minTier`](#mintier) · [`inputs`](#inputs) · [`keys`](#keys) · [`domains`](#domains) · [`requirements`](#requirements) · [`browser`](#browser) · [`setup`](#setup) · [`parameters`](#parameters) · [`workflows`](#workflows) · [`agents`](#agents) · [`actions`](#actions) · [`collections`](#collections) · [`outcomes`](#outcomes) · [`mcp`](#mcp) · [`bundles`](#bundles) · [`outputs`](#outputs)
 
 ### `name`
 
@@ -239,6 +239,10 @@ The hosts the suite talks to. A dashboard's `netFetch` sends key headers only to
 ### `requirements`
 
 Optional · [Run requirements](#run-requirements)
+
+### `browser`
+
+Optional · [Browser access](#browser-access)
 
 ### `setup`
 
@@ -355,7 +359,7 @@ outputs:
 
 ## Objects
 
-[Input field](#input-field) · [Key](#key) · [Domain](#domain) · [Run requirements](#run-requirements) · [Workflow](#workflow) · [Agent policy](#agent-policy) · [Action](#action) · [Collection](#collection) · [MCP need](#mcp-need) · [Bundle](#bundle) · [Gate](#gate) · [MCP tool call](#mcp-tool-call) · [Tool override](#tool-override) · [Bundle part](#bundle-part) · [Price](#price)
+[Input field](#input-field) · [Key](#key) · [Domain](#domain) · [Run requirements](#run-requirements) · [Browser access](#browser-access) · [Workflow](#workflow) · [Agent policy](#agent-policy) · [Action](#action) · [Collection](#collection) · [MCP need](#mcp-need) · [Bundle](#bundle) · [Gate](#gate) · [MCP tool call](#mcp-tool-call) · [Tool override](#tool-override) · [Bundle part](#bundle-part) · [Price](#price)
 
 ### Input field
 
@@ -468,6 +472,38 @@ tools:
   - ffmpeg
 gpu: helps
 notes: Renders video locally.
+```
+
+### Browser access
+
+Used in [`browser`](#browser).
+
+Lets the agents drive the person's own Chrome or Edge, signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with its browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.
+
+One of:
+
+- true or false
+- an object with:
+  - **`why`** · optional · text, up to 300 characters  
+    What the agents do in the browser, shown at setup, in the import review and on the Marketplace.
+  - **`vision`** · optional · true or false · default `false`  
+    Also give the agents the tools that click, drag and scroll at a position on the page, for what the page's structure doesn't show (a canvas, a map, a custom control).
+
+Rules:
+
+- A suite with `browser:` can't name an MCP server `browser`: that name is the browser's.
+- Sending, buying, publishing and deleting in the browser still go through the suite's gated actions or `ask_approval`: the agents are told so.
+- Adding `browser:` or `vision:` after the suite was reviewed waits for the person to confirm it in the app.
+
+Examples:
+
+```yaml
+true
+```
+
+```yaml
+why: Posts your listings on the marketplaces you are signed in to.
+vision: true
 ```
 
 ### Workflow

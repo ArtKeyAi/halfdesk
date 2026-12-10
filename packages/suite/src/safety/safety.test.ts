@@ -33,7 +33,7 @@ const action = (name: string, extra: Partial<SuiteAction> = {}): SuiteAction => 
   ...extra,
 });
 
-function suiteOf(parts: { policies?: AgentPolicy[]; actions?: SuiteAction[]; domains?: string[]; servers?: SuiteMcpServer[] }): Suite {
+function suiteOf(parts: { policies?: AgentPolicy[]; actions?: SuiteAction[]; domains?: string[]; servers?: SuiteMcpServer[]; browser?: { vision: boolean } }): Suite {
   return {
     folder: '.',
     name: 'Test',
@@ -43,7 +43,11 @@ function suiteOf(parts: { policies?: AgentPolicy[]; actions?: SuiteAction[]; dom
     agents: ['writer', 'editor', 'publisher', 'outreach'].map(agentFile),
     rules: null,
     version: null,
-    declares: { domains: (parts.domains ?? []).map((host) => ({ host, why: null })), mcpServers: parts.servers ?? [] } as unknown as SuiteDeclares,
+    declares: {
+      domains: (parts.domains ?? []).map((host) => ({ host, why: null })),
+      mcpServers: parts.servers ?? [],
+      ...(parts.browser ? { browser: { why: null, ...parts.browser } } : {}),
+    } as unknown as SuiteDeclares,
     workflows: [],
     agentPolicies: parts.policies ?? [],
     actions: parts.actions ?? [],
@@ -132,6 +136,18 @@ describe('pinned safety settings', () => {
       'The action send',
       'Key headers to evil.example.net',
     ]);
+  });
+
+  it('M10: keeps a browser gained after the review off until confirmed, and drops a removed one at once', () => {
+    const gained = safetySettings(suiteOf({ browser: { vision: true } }));
+    expect(effectiveSafety(safetySettings(suiteOf({})), gained).browser).toBeNull();
+    expect(safetyChanges(safetySettings(suiteOf({})), gained)).toEqual([{ what: 'Uses your browser, with your logins', before: 'off', after: 'on, with clicks by position' }]);
+    const reviewed = safetySettings(suiteOf({ browser: { vision: false } }));
+    expect(effectiveSafety(reviewed, gained).browser).toBe('on');
+    expect(effectiveSafety(gained, reviewed).browser).toBe('on');
+    expect(effectiveSafety(reviewed, safetySettings(suiteOf({}))).browser).toBeNull();
+    expect(effectiveSafety(null, gained).browser).toBe('vision');
+    expect('browser' in safetySettings(suiteOf({}))).toBe(false);
   });
 
   it("holds a gated subagent whose instructions changed, and ignores an ungated one's", () => {

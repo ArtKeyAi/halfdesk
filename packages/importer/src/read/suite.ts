@@ -80,6 +80,7 @@ export async function readHalfdesk(bag: Bag): Promise<{ meta: PluginMeta; draft:
         : {}),
     },
     ...(declares.minTier ? { minTier: declares.minTier } : {}),
+    ...(declares.browser ? { browser: declares.browser.why || declares.browser.vision ? { ...(declares.browser.why ? { why: declares.browser.why } : {}), ...(declares.browser.vision ? { vision: true } : {}) } : true } : {}),
   };
   return {
     meta: { name: suite.name, title: null, description: suite.description, version: suite.version, author: declares.author, license: declares.license },

@@ -17,7 +17,7 @@ import {
 import { isMap, isScalar, LineCounter, parseDocument, type Document } from 'yaml';
 import type { ZodError } from 'zod';
 import { mcpNeeds, readDeclares } from './declares';
-import { AgentFrontmatter, BUNDLE_KEY, frontmatterTier, Manifest, NOT_ACTION_DIRS, OUTCOMES_COLLECTION, type ManifestGate } from './manifest';
+import { AgentFrontmatter, BROWSER_SERVER, BUNDLE_KEY, frontmatterTier, Manifest, NOT_ACTION_DIRS, OUTCOMES_COLLECTION, type ManifestGate } from './manifest';
 import { checkReservations } from './safety/reserve';
 
 /** Reads a suite folder into one validated value (M6d `suite.yaml` v2: actions, bundles, outputs, MCP, saved tasks). */
@@ -214,6 +214,10 @@ export async function loadSuite(folder: string): Promise<LoadResult> {
   const declares = await readDeclares(folder, { manifest, lineOf }, problems);
   const mcp = mcpNeeds(manifest);
   const servers = new Set([...mcp.map((need) => need.name), ...declares.mcpServers.map((server) => server.name)]);
+  if (declares.browser && servers.has(BROWSER_SERVER)) {
+    const at = mcp.some((need) => need.name === BROWSER_SERVER) ? ['mcp', BROWSER_SERVER] : ['browser'];
+    problems.push({ file: MANIFEST_FILE, line: lineOf(at), message: `The MCP server name "${BROWSER_SERVER}" is the browser's when the suite has browser:. Give your server another name.` });
+  }
   const actions = await loadActions(folder, manifest, servers, lineOf, problems);
   const agentPolicies = parsePolicies(manifest, known, servers, lineOf, problems);
   const collections = parseCollections(manifest, lineOf, problems);

@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { McpNeed, SuiteDeclares, SuiteHook, SuiteMcpServer, SuiteProblem, SkillInfo } from '@halfdesk/types';
+import type { DeclaredBrowser, McpNeed, SuiteDeclares, SuiteHook, SuiteMcpServer, SuiteProblem, SkillInfo } from '@halfdesk/types';
 import { z } from 'zod';
 import { parseAgentFile, toFields, MANIFEST_FILE } from './load';
 import type { Manifest } from './manifest';
@@ -90,7 +90,15 @@ export async function readDeclares(
     hasBin: isDir(join(folder, BIN_DIR)),
     parameters: toFields(manifest?.parameters),
     hasDashboard: isDir(join(folder, DASHBOARD_DIR)),
+    ...browserOf(manifest),
   };
+}
+
+/** M10: `browser:` as declared: absent when it's off. */
+export function browserOf(manifest: Pick<Manifest, 'browser'> | undefined): { browser?: DeclaredBrowser } {
+  const browser = manifest?.browser;
+  if (!browser) return {};
+  return { browser: browser === true ? { why: null, vision: false } : { why: browser.why ?? null, vision: browser.vision ?? false } };
 }
 
 /** M6d: the `mcp:` entries, with each tool override as a gate spec. */

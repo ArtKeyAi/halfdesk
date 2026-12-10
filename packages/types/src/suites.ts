@@ -101,6 +101,13 @@ export type DeclaredKey = z.infer<typeof DeclaredKey>;
 export const DeclaredDomain = z.object({ host: z.string(), why: z.string().nullable() });
 export type DeclaredDomain = z.infer<typeof DeclaredDomain>;
 
+/**
+ * M10: `browser:` in `suite.yaml`: the agents drive the person's own Chrome or Edge, signed in as them, through
+ * Playwright MCP's extension. `vision` adds the tools that click, drag and scroll at a position.
+ */
+export const DeclaredBrowser = z.object({ why: z.string().nullable(), vision: z.boolean() });
+export type DeclaredBrowser = z.infer<typeof DeclaredBrowser>;
+
 export const GpuNeed = z.enum(['none', 'helps', 'required']);
 export type GpuNeed = z.infer<typeof GpuNeed>;
 
@@ -135,7 +142,7 @@ export const Requirements = z.object({
 export type Requirements = z.infer<typeof Requirements>;
 
 /** What a run needs before it starts: setup fields, keys, MCP servers, tools, files and installed dependencies. */
-export const RequirementKind = z.enum(['setup', 'key', 'mcp', 'tool', 'file', 'deps']);
+export const RequirementKind = z.enum(['setup', 'key', 'mcp', 'tool', 'file', 'deps', 'browser']);
 export type RequirementKind = z.infer<typeof RequirementKind>;
 
 /**
@@ -247,6 +254,8 @@ export const SuiteDeclares = z.object({
   collections: z.array(DeclaredCollection).optional(),
   /** Outcome fields from `outcomes:` (M6): what you record on a run (a reply, a signature). */
   outcomes: z.array(InputField).optional(),
+  /** M10: `browser:`, when the suite drives the person's own browser. Absent otherwise. */
+  browser: DeclaredBrowser.optional(),
 });
 export type SuiteDeclares = z.infer<typeof SuiteDeclares>;
 

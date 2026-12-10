@@ -23,7 +23,7 @@ export const sections: Array<{ id: Section; label: string }> = [
 const sectionOf = (item: RequirementItem): Section => (isMissing(item) ? 'needed' : isOpen(item) ? 'optional' : 'done');
 
 /** Within a section, the plan's order: servers first, files last. */
-const kindRank: Record<RequirementKind, number> = { mcp: 0, key: 1, setup: 2, tool: 3, file: 4, deps: 4 };
+const kindRank: Record<RequirementKind, number> = { mcp: 0, browser: 0, key: 1, setup: 2, tool: 3, file: 4, deps: 4 };
 
 /** The small caption that says what kind of thing a row is, now that the sections don't. */
 export const kindLabels: Record<RequirementKind, string> = {
@@ -33,6 +33,7 @@ export const kindLabels: Record<RequirementKind, string> = {
   tool: 'Tool',
   file: 'File',
   deps: 'Dependencies',
+  browser: 'Browser',
 };
 
 /**
@@ -54,6 +55,7 @@ const metWords: Record<RequirementKind, string> = {
   tool: 'Installed',
   file: 'In the folder',
   deps: 'Installed',
+  browser: 'Connected',
 };
 
 /** The one line under a row's title that says where it stands. */

@@ -43,7 +43,15 @@ export interface SafetySettings {
   servers?: Record<string, PinnedServer>;
   /** Hosts `net.fetch` may send key headers to: the declared `domains:`. */
   keyDomains: string[];
+  /**
+   * M10: `browser:` as reviewed: `on`, or `vision` with the clicks by position. Absent when the suite has none (so the
+   * settings of a suite without it are what they were before M10). Gaining it waits for the user's confirm.
+   */
+  browser?: BrowserAccess;
 }
+
+/** M10: what the browser setting allows. */
+export type BrowserAccess = 'on' | 'vision';
 
 /** A reserved MCP server as pinned. */
 export interface PinnedServer {
@@ -171,6 +179,7 @@ export function safetySettings(suite: SafetySuite, hashes: Record<string, string
     actions: sortKeys(Object.fromEntries(suite.actions.map((action) => [action.name, actionFingerprint(action)]))),
     toolOverrides: sortKeys(toolOverrides(suite)),
     keyDomains: [...new Set(suite.declares.domains.map((domain) => domain.host.toLowerCase()))].sort(),
+    ...(suite.declares.browser ? { browser: suite.declares.browser.vision ? ('vision' as const) : ('on' as const) } : {}),
   };
 }
 
@@ -199,6 +208,14 @@ export interface EffectiveSafety {
   changedAgents: Set<string>;
   /** Reserved MCP servers whose entry or files changed since they were pinned: their owner doesn't run until the user confirms. */
   changedServers: Set<string>;
+  /** M10: the browser access that applies: the pinned one, narrowed by the current one. Null: no browser. */
+  browser: BrowserAccess | null;
+}
+
+/** The browser access both allow: gaining it, or `vision`, waits for the user's confirm; losing it applies at once. */
+export function browserAllowed(pinned: BrowserAccess | undefined, current: BrowserAccess | undefined): BrowserAccess | null {
+  if (!pinned || !current) return null;
+  return pinned === 'vision' && current === 'vision' ? 'vision' : 'on';
 }
 
 export function effectiveSafety(pinned: SafetySettings | null, current: SafetySettings): EffectiveSafety {
@@ -212,6 +229,7 @@ export function effectiveSafety(pinned: SafetySettings | null, current: SafetySe
       changedAgents: new Set(),
       changedServers: new Set(),
       changedTools: new Set(),
+      browser: current.browser ?? null,
     };
   }
   const changedAgents = new Set(changedGatedAgents(pinned, current));
@@ -233,6 +251,7 @@ export function effectiveSafety(pinned: SafetySettings | null, current: SafetySe
     changedAgents,
     changedServers,
     changedTools,
+    browser: browserAllowed(pinned.browser, current.browser),
   };
 }
 
@@ -266,6 +285,8 @@ function overrideText(json: string | undefined): string {
   return value === 'read' ? 'read, never asks' : `${gateText(value)}`;
 }
 const targetText = (key: string) => key.replace(/^agent:/, 'the subagent ').replace(/^action:/, 'the action ');
+
+const browserText = (access: BrowserAccess | undefined) => (access === 'vision' ? 'on, with clicks by position' : access === 'on' ? 'on' : 'off');
 
 /** The differences the user confirms, in plain words. Empty when nothing changed. */
 export function safetyChanges(pinned: SafetySettings, current: SafetySettings): SafetyChange[] {
@@ -319,6 +340,9 @@ export function safetyChanges(pinned: SafetySettings, current: SafetySettings): 
   }
   for (const host of current.keyDomains.filter((item) => !pinned.keyDomains.includes(item))) {
     changes.push({ what: `Key headers to ${host}`, before: 'not allowed', after: 'allowed' });
+  }
+  if ((pinned.browser ?? null) !== (current.browser ?? null)) {
+    changes.push({ what: 'Uses your browser, with your logins', before: browserText(pinned.browser), after: browserText(current.browser) });
   }
   return changes;
 }

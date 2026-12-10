@@ -103,6 +103,8 @@ export const Draft = z.strictObject({
   actions: Manifest.shape.actions,
   bundles: Manifest.shape.bundles,
   outputs: Manifest.shape.outputs,
+  /** M10: the agents drive the person's own browser (the source automates a browser, such as with Playwright). */
+  browser: Manifest.shape.browser,
 });
 export type Draft = z.infer<typeof Draft>;
 
@@ -339,6 +341,7 @@ export function toManifest(draft: Draft, summary: Pick<SourceSummary, 'version' 
     actions: draft.actions,
     bundles: draft.bundles,
     outputs: draft.outputs,
+    browser: draft.browser || undefined,
   };
   return JSON.parse(JSON.stringify(manifest)) as Record<string, unknown>;
 }

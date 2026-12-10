@@ -178,7 +178,7 @@ export function skippedNames(declares: SuiteDeclares, setup: SetupFile): string[
   return (setup.skip ?? []).filter((id) => known.has(id) || id.startsWith('deps:')).map((id) => id.slice(id.indexOf(':') + 1));
 }
 
-const KIND_WORDS: Record<RequirementItem['kind'], string> = { setup: 'setup field', key: 'key', mcp: 'MCP server', tool: 'tool', file: 'file', deps: 'dependencies' };
+const KIND_WORDS: Record<RequirementItem['kind'], string> = { setup: 'setup field', key: 'key', mcp: 'MCP server', tool: 'tool', file: 'file', deps: 'dependencies', browser: 'browser' };
 
 /** What's missing, in words: "TinyFish (MCP server, not signed in), EXA_API_KEY (key, not linked)". Names only. */
 export function missingText(items: RequirementItem[]): string {
