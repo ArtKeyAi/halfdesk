@@ -1,10 +1,12 @@
 import type { RunRecord } from '@halfdesk/suite';
-import { connectNames, type ConnectNeed, type RequirementItem } from '@halfdesk/types';
+import { BUNDLED_CATALOG, connectNames, type ConnectNeed, type RequirementItem } from '@halfdesk/types';
+import { serviceOf, serviceStates } from '../services/state';
+import { readOnboarding } from '../services/store';
 import { missingRefusal, requirementsFor } from '../suites/requirements';
 import { syncWaiting, type Live, type RunKit } from './kit';
 
 /**
- * M11 just in time: a run that needs something the user can connect on the spot (a key, an MCP server or its sign-in)
+ * M11 just in time: a run that needs something the user can connect on the spot (a service, a key, an MCP sign-in)
  * waits for it instead of failing. The run reads "Waiting for ElevenLabs", the app shows the connect card in a popup
  * with a notification (`attention`'s `connect` item), and once it's connected the run goes on by itself. Anything else
  * that's missing (a tool, a file) still fails the run, as before.
@@ -18,20 +20,42 @@ export const connectable = (item: Pick<RequirementItem, 'kind'>): boolean => ite
 /** How often a wait looks again without an event (a key added from another app, a sign-in that expired). */
 const RECHECK_MS = 15_000;
 /** The events after which a wait looks again at what's connected. */
-const RECHECK_ON = new Set(['suites.changed', 'mcp.changed', 'keys.changed', 'browser.changed']);
+const RECHECK_ON = new Set(['suites.changed', 'mcp.changed', 'keys.changed', 'browser.changed', 'services.changed']);
 
 const needOf = (item: RequirementItem): ConnectNeed => ({ id: item.id, kind: item.kind === 'key' ? 'key' : 'mcp', name: item.name, title: item.title, why: item.why });
 
 /**
- * What the run is missing now: the requirements it can't go without, plus `also` (an action's `needs`, which the suite
- * may list as optional) unless they're met or set to "Run without it". Null when the suite doesn't load (the run fails
- * on that by itself).
+ * What the run is missing now: the requirements it can't go without, plus `also` (an action's `needs`: services or keys,
+ * which the suite may list as optional) unless they're connected or set to "Run without it". A service's MCP need and
+ * keys count as one need, met by either. Null when the suite doesn't load (the run fails on that by itself).
  */
 async function missingFor(kit: RunKit, record: RunRecord, also: readonly string[]): Promise<{ needs: ConnectNeed[]; refusal: string | null } | null> {
   const checked = await requirementsFor(kit.context, kit.entry(record.suiteId), kit.connect);
   if (!checked) return null;
-  const missing = checked.items.filter((item) => item.state === 'missing' || (item.state === 'warning' && also.includes(item.id)));
-  return { needs: missing.filter(connectable).map(needOf), refusal: missingRefusal(missing.filter((item) => !connectable(item))) };
+  const onboarding = checked.suite.declares.onboarding;
+  const states = serviceStates(onboarding, checked.items, kit.context.catalog?.() ?? BUNDLED_CATALOG);
+  // A service set to Later isn't waited for when it's only wanted (an action's needs, a script's ask): it goes on without.
+  const later = new Set(readOnboarding(kit.dataDir, record.suiteId).later);
+  const needs: ConnectNeed[] = [];
+  const add = (need: ConnectNeed) => needs.some((item) => item.id === need.id) || needs.push(need);
+  const service = (id: string) => {
+    const state = states.find((item) => item.service.id === id);
+    if (state && !state.via) add({ id: `service:${id}`, kind: 'service', name: id, title: state.title, why: null });
+  };
+  const either = (item: RequirementItem) => {
+    const owner = serviceOf(onboarding, item.id);
+    if (owner) service(owner);
+    else add(needOf(item));
+  };
+  const missing = checked.items.filter((item) => item.state === 'missing');
+  for (const item of missing.filter(connectable)) either(item);
+  for (const name of also) {
+    if (later.has(name)) continue;
+    if (states.some((state) => state.service.id === name)) service(name);
+    const item = checked.items.find((candidate) => candidate.id === `key:${name}`);
+    if (item && (item.state === 'missing' || item.state === 'warning')) either(item);
+  }
+  return { needs, refusal: missingRefusal(missing.filter((item) => !connectable(item))) };
 }
 
 /**

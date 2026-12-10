@@ -63,7 +63,7 @@ async function invoke(kit: RunKit, record: RunRecord, state: Live, first: Suite,
   // A key it can't run without is asked for before its gate: nothing waits for approval that couldn't run. M11: the run
   // waits for the user to connect it (the action's `needs` included, even when the suite lists the key as optional).
   const declared = found(first)!;
-  const ready = await connectFirst(kit, record, state, { before: declared.title, also: declared.needs.map((need) => `key:${need}`) });
+  const ready = await connectFirst(kit, record, state, { before: declared.title, also: declared.needs });
   if (ready === 'stopped') return stopped;
   if (ready !== 'ready') return refused(ready.refusal);
   let effective = await effectiveForRun(kit, record, first);
@@ -173,13 +173,16 @@ async function runTrackedScript(
   const othersFile = join(dir, 'other-runs.json');
   writeFileSync(othersFile, `${JSON.stringify(otherRunsOf(kit, record, suite), null, 2)}\n`, 'utf8');
   const noteWrites = watchWrites(record.suiteId, folder);
+  // M11: the connection helper, so the script reaches its services however the person connected them.
+  const helper = await kit.context.servicesHelper?.grant({ suiteId: record.suiteId, before: action.title, withheld: options.withheld, run: { kit, record, state } });
   let result;
   try {
     result = await executeScript({
       folder,
       file,
       args: renderArgs(action.args, call.inputs, call.fields),
-      env: { ...keys.values, HALFDESK_OTHER_RUNS: othersFile },
+      env: { ...keys.values, HALFDESK_OTHER_RUNS: othersFile, ...helper?.env },
+      ...(helper ? { clock: helper.setClock } : {}),
       hasBin: suite.declares.hasBin,
       records: recordsInput(folder, suite),
       dir,
@@ -193,6 +196,7 @@ async function runTrackedScript(
     });
   } finally {
     noteWrites();
+    helper?.revoke();
   }
   if (result.status === 'stopped') return { status: 'stopped', error: 'The run was stopped.' };
   const { summary, output } = result;

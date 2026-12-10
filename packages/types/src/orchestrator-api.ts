@@ -77,6 +77,7 @@ import { appSettingsApi, AppSettingsRequest } from './app-settings';
 import { devApi, devEvents } from './devmode';
 import { AgentAccess, agentAccessApi } from './agent-access';
 import { browserApi, BrowserStatus } from './browser';
+import { servicesApi } from './services';
 import { DashboardFrameEvent, DashboardInfo, EditJob, SuiteChange, SuiteParameters } from './dashboards';
 import type { Contract, EventContract } from './rpc';
 
@@ -541,6 +542,8 @@ export const orchestratorApi = {
   ...agentAccessApi,
   // M10: the person's own browser, for suites that declare `browser:`.
   ...browserApi,
+  // M11: the services a suite connects to (the connect card), merged with the catalog.
+  ...servicesApi,
 
   // Safety settings (M5b): gates and reservations are pinned. Confirming is the app's own click: never a chat tool or a dashboard call.
   'suites.safety': { params: suite, result: SafetyState },
@@ -562,6 +565,8 @@ export const orchestratorEvents = {
   'mcp.changed': z.array(McpServer),
   /** M11: a key was saved or deleted (names only): a run waiting for it goes on, and connect cards look again. */
   'keys.changed': z.object({ names: z.array(KeyName) }),
+  /** M11: a suite's services or setup changed (a key saved through the card, a sign-in linked, Later, a setup answer). */
+  'services.changed': z.object({ suiteId: SuiteId }),
   /** A sign-in URL for the app to open in the system browser (https, or http on 127.0.0.1 only). */
   'mcp.openUrl': z.object({ url: z.string() }),
   /** An agent search for an MCP need, as it goes. */

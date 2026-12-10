@@ -1,8 +1,9 @@
-import type { EventOf, MethodName, OrchestratorApi, OrchestratorEvents, Params, Result } from '@halfdesk/types';
+import type { EventOf, MethodName, OrchestratorApi, OrchestratorEvents, Params, Result, ServiceCatalog } from '@halfdesk/types';
 import type { Activity } from './activity';
 import type { Registry } from './agents/registry';
 import type { Bridge } from './bridge';
 import type { BrowserService } from './browser';
+import type { ServicesHelper } from './services/helper';
 import type { Emit } from './handlers';
 import type { Keychain } from './keychain';
 import type { Routing } from './routing';
@@ -56,6 +57,10 @@ export interface ServiceContext {
   call<M extends MethodName<OrchestratorApi>>(method: M, params: Params<OrchestratorApi, M>, origin?: CallOrigin): Promise<Result<OrchestratorApi, M>>;
   /** The `Authorization` header for a signed-in shared MCP server (refreshed when near expiry); null when there's none. */
   mcpAuthHeader?: (serverId: string) => Promise<string | null>;
+  /** M11: the scripts' connection helper (`HALFDESK_SERVICES_URL`). Absent in tests that don't need it. */
+  servicesHelper?: ServicesHelper;
+  /** M11: the service catalog as it is now (the bundled copy, or the server's newer one). */
+  catalog?: () => ServiceCatalog;
   /** M11: a signed-in server refused its token: refreshed once, else signed out (`McpAuth.rejected`). True when refreshed. */
   mcpRejected?: (serverId: string) => Promise<boolean>;
   /** M10: the person's own browser (Playwright MCP), for suites that declare `browser:`. Absent in tests that don't need it. */

@@ -7,6 +7,7 @@ export * from './environment';
 export * from './suites';
 export * from './setup';
 export * from './catalog';
+export * from './services';
 export * from './gates';
 export * from './orchestrator-api';
 export * from './app-api';

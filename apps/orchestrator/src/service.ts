@@ -49,6 +49,10 @@ import { createExportHandlers } from './suites/export/handlers';
 import { createDesktopService } from './suites/desktop';
 import { createTransferService } from './suites/transfer';
 import { createMarketService, type MarketOptions } from './market/handlers';
+import { serverUrlOf } from './market/client';
+import { openCatalog } from './services/catalog';
+import { createServices } from './services';
+import { createServicesHelper } from './services/helper';
 import { createUpdatesHandlers } from './updates/handlers';
 import { createAppSettingsHandlers } from './app-settings';
 import { cleanupLegacy, legacyNotice } from './suites/legacy';
@@ -185,6 +189,9 @@ export function createService({
       return orchestratorApi[method].result.parse(await handler(parsed, origin)) as never;
     },
   };
+  // M11: the service catalog (bundled, refreshed from the Marketplace's server) and the connect card's services.
+  const catalog = openCatalog({ dataDir, serverUrl: serverUrlOf(marketOptions?.env ?? process.env), firstRefreshMs: marketOptions?.firstCheckMs === null ? null : 15_000 });
+  context.catalog = catalog.current;
   // M10: the person's own browser for suites with `browser:` (the proxy starts its server; its setup is Settings → Browser).
   const browser = createBrowser(context);
   context.browser = browser;
@@ -200,6 +207,9 @@ export function createService({
     sourceHas: (suiteId, id) => connect?.sourceHas(suiteId, id) ?? false,
   });
   const imports = createImportService({ context, suites: internals, ...importOptions });
+  const serviceConnect = { signedIn: (id: string) => mcpAuth.signedIn(id), authHeader: (id: string) => mcpAuth.authHeader(id) };
+  const serviceHandlers = createServices({ context, catalog, entry: internals.entry, connect: serviceConnect });
+  context.servicesHelper = createServicesHelper({ context, entry: internals.entry, connect: serviceConnect });
   // M8: the marketplace hands checked packages to the import review.
   const { closeAll: closeMarket, ...marketHandlers } = createMarketService(context, imports, marketOptions);
   const connect: ReturnType<typeof createConnect> | null = createConnect({ context, suites: internals });
@@ -229,10 +239,12 @@ export function createService({
     // Schedules first, so nothing fires while the rest stops.
     await closeSchedules();
     closeMarket();
+    catalog.close();
     folders.close();
     await closeAgentAccess();
     await Promise.all([closeChats(), closeDashboards(), closeLearning(), closeEditing(), closeSuggestions(), closeContext(), closeFinds(), imports.closeAll(), devmode.close(), closeSuites(), closeAgents()]);
     await bridge?.then((started) => started.stop()).catch(() => {});
+    await context.servicesHelper?.close();
   };
 
   const all: OrchestratorHandlers = {
@@ -282,6 +294,7 @@ export function createService({
     ...createTransferService({ emit: context.emit, check: (suiteId) => context.call('suites.get', { suiteId }) }),
     // M8: the marketplace (T4a) and the chat's way to the app's own updates (T3).
     ...marketHandlers,
+    ...serviceHandlers,
     ...createUpdatesHandlers(context),
     // The app's own settings (start at login, the theme): the chat asks main.
     ...createAppSettingsHandlers({ emit: context.emit }),

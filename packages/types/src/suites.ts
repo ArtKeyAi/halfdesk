@@ -564,12 +564,13 @@ export const KeyNeed = z.object({
 export type KeyNeed = z.infer<typeof KeyNeed>;
 
 /**
- * M11 just in time: something a run needs that the user can connect on the spot (a key, or an MCP server's sign-in).
- * `id` is the requirement's (`key:ELEVENLABS_API_KEY`, `mcp:elevenlabs`).
+ * M11 just in time: something a run needs that the user can connect on the spot: a service (`services:`, connected by
+ * its MCP sign-in or its key), or a key or an MCP server of the suite's own. `id`: `service:elevenlabs`, or the
+ * requirement's (`key:ELEVENLABS_API_KEY`, `mcp:notes`).
  */
 export const ConnectNeed = z.object({
   id: z.string(),
-  kind: z.enum(['key', 'mcp']),
+  kind: z.enum(['service', 'key', 'mcp']),
   name: z.string(),
   title: z.string(),
   why: z.string().nullable(),

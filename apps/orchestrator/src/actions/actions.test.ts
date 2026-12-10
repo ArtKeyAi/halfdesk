@@ -431,3 +431,63 @@ describe('a key an action needs', () => {
     await service.closeAll();
   }, 60_000);
 });
+
+describe('the connection helper (M11)', () => {
+  const HELPER: Record<string, string> = {
+    'AGENTS.md': '# SOP\n\nNothing to do.\n',
+    'agents/helper.md': '---\nname: helper\ndescription: Helps.\n---\nHelp.\n',
+    'suite.yaml': ['name: Acme', 'services:', '  acme: { key: ACME_API_KEY }', 'actions:', '  fetch:', '    title: Fetch from Acme', '    run: helpers/fetch.mjs', ''].join('\n'),
+    // Asks once without waiting (409), then waits for the person; prints whether the key came, never the key itself.
+    'helpers/fetch.mjs': [
+      'const url = process.env.HALFDESK_SERVICES_URL;',
+      'const headers = { authorization: `Bearer ${process.env.HALFDESK_SERVICES_TOKEN}` };',
+      'const first = await fetch(`${url}/acme?wait=0`, { headers });',
+      'const body = await (await fetch(`${url}/acme`, { headers })).json();',
+      "console.log(`RESULT: ok - ${first.status} ${body.via} ${body.keys?.ACME_API_KEY === 'acme-secret-1'}`);",
+      '',
+    ].join('\n'),
+  };
+  const CATALOG = {
+    version: 1,
+    updated: '2099-01-01',
+    services: [
+      {
+        id: 'acme',
+        title: 'Acme',
+        about: 'A test service',
+        domain: 'acme.test',
+        free: true,
+        mcp: null,
+        key: { fields: [{ env: 'ACME_API_KEY', title: 'API key', secret: true }], link: 'https://acme.test/keys', steps: ['Open the page', 'Copy the key'], check: null, docs: 'https://acme.test/docs' },
+      },
+    ],
+  };
+
+  it('hands a script the key once the person connects it; meanwhile the run waits for the service, and wait=0 answers 409', async () => {
+    const folder = join(base, 'acme');
+    for (const [path, text] of Object.entries(HELPER)) {
+      mkdirSync(dirname(join(folder, path)), { recursive: true });
+      writeFileSync(join(folder, path), text);
+    }
+    mkdirSync(join(base, 'data'), { recursive: true });
+    writeFileSync(join(base, 'data', 'catalog.json'), JSON.stringify(CATALOG));
+    const { service, call, suite, run, get } = await open(folder);
+
+    // The connect card's view: the catalog's title, key page and steps, not connected yet.
+    const listed = await call<Array<Record<string, unknown>>>('services.list', { suiteId: suite.id });
+    expect(listed).toMatchObject([{ id: 'acme', title: 'Acme', via: null, signIn: null, key: { link: 'https://acme.test/keys', steps: ['Open the page', 'Copy the key'], checks: false } }]);
+
+    const result = await run('fetch');
+    if (result.kind !== 'run') throw new Error('Expected a tracked run.');
+    const waiting = await waitFor(() => get(result.run.id), (info) => info.status === 'waiting');
+    expect(waiting.connect).toMatchObject({ needs: [{ id: 'service:acme', kind: 'service', title: 'Acme' }], before: 'Fetch from Acme' });
+
+    // Only the app's card sends key values.
+    await expect(service.call('services.saveKeys', { suiteId: suite.id, service: 'acme', values: { ACME_API_KEY: 'x' } }, { by: 'chat' })).rejects.toThrow(/secure field/);
+    await call('services.saveKeys', { suiteId: suite.id, service: 'acme', values: { ACME_API_KEY: 'acme-secret-1' } });
+    const done = await waitFor(() => get(result.run.id), (info) => info.status !== 'running' && info.status !== 'waiting');
+    expect(done.status).toBe('completed');
+    expect(done.steps[0]?.summary).toBe('409 key true');
+    await service.closeAll();
+  }, 60_000);
+});

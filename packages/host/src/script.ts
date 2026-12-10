@@ -284,6 +284,11 @@ export interface ActionExec {
   /** Stored key values, scrubbed from everything it gives back. */
   secrets: Secrets;
   onOutput?: (text: string) => void;
+  /**
+   * M11: gets the timeout's clock, so a wait the script doesn't control (a service it asked for that the person is
+   * connecting) doesn't count: `pause` until the matching `resume`. Waits may overlap.
+   */
+  clock?: (clock: { pause(): void; resume(): void }) => void;
 }
 
 export interface ActionExecResult {
@@ -328,10 +333,26 @@ export async function executeScript(exec: ActionExec): Promise<ActionExecResult>
   const stop = () => control.abort();
   signal.addEventListener('abort', stop, { once: true });
   if (signal.aborted) control.abort();
-  const timer = setTimeout(() => {
+  const fire = () => {
     timedOut = true;
     control.abort();
-  }, timeoutSeconds * 1000);
+  };
+  let remaining = timeoutSeconds * 1000;
+  let since = Date.now();
+  let paused = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(fire, remaining);
+  exec.clock?.({
+    pause() {
+      if (paused++ > 0) return;
+      clearTimeout(timer);
+      remaining -= Date.now() - since;
+    },
+    resume() {
+      if (paused === 0 || --paused > 0) return;
+      since = Date.now();
+      timer = setTimeout(fire, Math.max(0, remaining));
+    },
+  });
   let stdout = '';
   let cut = false;
   try {

@@ -165,12 +165,14 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
   const file = actionFile(real, action.run as string);
   const dir = mkdtempSync(join(tmpdir(), 'dash-act-'));
   const noteWrites = watchWrites(suiteId, real);
+  // M11: the connection helper; a quick action has no run, so a service that isn't connected answers at once (409).
+  const helper = await ctx.servicesHelper?.grant({ suiteId, before: action.title, withheld, run: null });
   try {
     const result = await executeScript({
       folder: real,
       file,
       args,
-      env: keys.values,
+      env: { ...keys.values, ...helper?.env },
       hasBin: suite.declares.hasBin,
       records: recordsInput(real, suite),
       dir,
@@ -178,6 +180,7 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
       timeoutSeconds: action.timeoutSeconds,
       signal: new AbortController().signal,
       secrets,
+      ...(helper ? { clock: helper.setClock } : {}),
     });
     if (result.status !== 'ok') return failed(result.error ?? 'The action was stopped.', result.summary, result.output);
     const skipped = [...result.problems, ...(await applyToEditsLog(ctx, suiteId, result.changes, caller))];
@@ -187,6 +190,7 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
     return { kind: 'quick', ok: true, summary, output: result.output, records: applied, error: null };
   } finally {
     noteWrites();
+    helper?.revoke();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
