@@ -65,7 +65,7 @@ function opsOf(original: WorkflowInfo | null, suite: SuiteText, draft: Draft): E
 
 const shapeOf = (workflow: WorkflowInfo) => {
   if (workflow.id === DEFAULT_WORKFLOW) return 'Follows AGENTS.md';
-  return workflow.agents.length > 0 ? `${formatCount(workflow.agents.length)} ${workflow.agents.length === 1 ? 'subagent' : 'subagents'}` : 'Every subagent';
+  return workflow.agents.length > 0 ? `${formatCount(workflow.agents.length)} ${workflow.agents.length === 1 ? 'subagent' : 'subagents'}` : 'Works alone';
 };
 
 /**
@@ -277,7 +277,8 @@ function TaskFields({
 }) {
   const { suite } = useEditor();
   const fields = draft.fields;
-  const every = fields.agents === null || fields.agents.length === 0;
+  // M9: null is every subagent; an empty list is a workflow the orchestrator does alone.
+  const every = fields.agents === null;
   const chosen = new Set(fields.agents ?? []);
   return (
     <>
