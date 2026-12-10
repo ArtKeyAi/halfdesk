@@ -94,6 +94,9 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
   const name = browserName(status.browser);
   const edge = status.browser === 'msedge';
   const installed = step > 0;
+  // Paired before, but a run or the test couldn't reach it: it may have been removed or turned off, so the way to add
+  // it shows again (it reconnects by itself once it's back).
+  const reconnect = status.state === 'failed' && !!status.paired;
   const { storeUrl, folder } = status.install;
 
   const act = async (what: Busy, where: Where, run: () => Promise<BrowserStatus>) => {
@@ -115,12 +118,14 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
   const errorAt = (where: Where) => (error?.where === where ? <Notice tone="failed" className="mt-2">{error.text}</Notice> : null);
 
   // Amber only where the browser is needed now (the surface gives it the primary): otherwise nothing waits for you.
-  const installMark: Mark = installed ? DONE : step === 0 ? (primary ? { tone: 'waiting', label: 'Waiting for you' } : { tone: 'idle', label: 'Next' }) : NOT_YET;
+  const installMark: Mark = reconnect ? { tone: 'idle', label: 'Not connected' } : installed ? DONE : step === 0 ? (primary ? { tone: 'waiting', label: 'Waiting for you' } : { tone: 'idle', label: 'Next' }) : NOT_YET;
   // Never amber: runs don't wait for the test. Red only for a failed one.
   const testMark: Mark =
     status.state === 'ready' ? DONE : status.state === 'failed' ? { tone: 'failed', label: 'Failed' } : step === 1 ? { tone: 'idle', label: 'Next' } : NOT_YET;
 
-  const installText = installed
+  const installText = reconnect
+    ? `Halfdesk couldn’t reach the extension. If you removed it or turned it off in ${name}, add it again: it reconnects by itself.`
+    : installed
     ? status.paired
       ? 'Halfdesk extension connected.'
       : 'Connected with a connection code.'
@@ -158,9 +163,9 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           mark={installMark}
           title={storeUrl ? 'Add the Halfdesk extension' : 'Load the Halfdesk extension'}
           text={installText}
-          fresh={installed && waited}
+          fresh={installed && waited && !reconnect}
           action={
-            step === 0 &&
+            (step === 0 || reconnect) &&
             storeUrl && (
               <LoadingButton size="sm" variant={primary && !opened ? 'primary' : 'secondary'} loading={busy === 'store'} onClick={openStore}>
                 <ExternalLink strokeWidth={1.75} aria-hidden />
@@ -169,10 +174,10 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
             )
           }
         >
-          {step === 0 &&
+          {(step === 0 || reconnect) &&
             !storeUrl &&
             (folder ? (
-              <LoadSteps edge={edge} folder={folder} primary={primary && !opened} opening={busy === 'store'} onOpen={openStore} />
+              <LoadSteps edge={edge} folder={folder} />
             ) : (
               <Notice icon={CircleAlert} className="mt-2">
                 This build of Halfdesk doesn’t include the extension, so there’s nothing to load yet.
@@ -212,7 +217,8 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           {/* Neutral: the step's dot already carries the red (the One Red Thing Rule). */}
           {status.state === 'failed' && status.lastTest?.error && error?.where !== 'test' && (
             <Notice icon={CircleAlert} className="mt-2">
-              {status.lastTest.error} Is Halfdesk’s extension turned on in {name}?
+              {status.lastTest.error}
+              {/turned on/.test(status.lastTest.error) ? '' : ` Is Halfdesk’s extension turned on in ${name}?`}
             </Notice>
           )}
           {errorAt('test')}
@@ -295,23 +301,21 @@ function Step({
   );
 }
 
-/** Until the extension is in the store: open the extensions page, turn on Developer mode, Load unpacked this folder. */
-function LoadSteps({ edge, folder, primary, opening, onOpen }: { edge: boolean; folder: string; primary: boolean; opening: boolean; onOpen: () => void }) {
+/**
+ * Until the extension is in the store: go to the extensions page, turn on Developer mode, Load unpacked this folder.
+ * The browser won't open a chrome:// page from another program (checked live: it opens a new tab instead), so the
+ * address is to copy into the address bar.
+ */
+function LoadSteps({ edge, folder }: { edge: boolean; folder: string }) {
   const address = edge ? 'edge://extensions' : 'chrome://extensions';
   return (
     <ol className="mt-3 flex flex-col gap-2.5 text-body text-fg-secondary">
       <SubStep n={1}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <p className="min-w-0">
-            Open <span className="font-mono text-mono text-fg">{address}</span>
+            In a new tab, go to <span className="font-mono text-mono text-fg">{address}</span>
           </p>
-          <div className="flex shrink-0 items-center gap-1">
-            <LoadingButton size="sm" variant={primary ? 'primary' : 'secondary'} loading={opening} onClick={onOpen}>
-              <ExternalLink strokeWidth={1.75} aria-hidden />
-              Open it
-            </LoadingButton>
-            <CopyButton text={address} what="the address" />
-          </div>
+          <CopyButton text={address} what="the address" />
         </div>
       </SubStep>
       <SubStep n={2}>

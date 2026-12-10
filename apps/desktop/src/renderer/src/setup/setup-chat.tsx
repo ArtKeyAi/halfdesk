@@ -149,7 +149,7 @@ function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
   const question = {
     profile: 'Your business',
     features: 'What do you want me to do?',
-    connect: 'Connect what you picked',
+    connect: step.kind === 'connect' && step.services.length === 0 ? 'Connect your browser' : 'Connect what you picked',
     question: step.kind === 'question' ? step.question.ask : '',
     firstWin: step.kind === 'firstWin' ? step.firstWin.title : '',
   }[step.kind];

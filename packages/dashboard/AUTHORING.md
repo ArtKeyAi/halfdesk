@@ -867,17 +867,21 @@ browser:
   vision: true
 ```
 
-- **What the agents get:** Halfdesk runs Playwright MCP with its browser extension, and every agent (orchestrator,
-  subagents, the suite's chat) reaches it as the MCP server `browser`: `browser_navigate`, `browser_snapshot`,
-  `browser_click`, `browser_type`, `browser_fill_form`, `browser_file_upload` (files in the suite folder),
-  `browser_tabs`, `browser_take_screenshot`, and with `vision: true` `browser_mouse_click_xy`, `_drag_xy` and
+- **What the agents get:** Halfdesk runs Playwright MCP with Halfdesk's own browser extension (a fork of Playwright's),
+  and every agent (orchestrator, subagents, the suite's chat) reaches it as the MCP server `browser`: `browser_navigate`,
+  `browser_snapshot`, `browser_click`, `browser_type`, `browser_fill_form`, `browser_file_upload` (files in the suite
+  folder), `browser_tabs`, `browser_take_screenshot`, and with `vision: true` `browser_mouse_click_xy`, `_drag_xy` and
   `_wheel`. They work in one tab group named after the suite, in the person's own Chrome or Edge (the profile they
   browse with, unless they pick another), with their logins. The group keeps its tabs between runs, and the agents work
-  behind the person's windows: nothing comes to the front. In the agents' tabs, a link that would open a new tab opens
-  in the same tab; to keep two pages, open the second with `browser_tabs`.
-- **Nothing asks per click.** The person installs the extension and connects it once (Connect's Browser row, the chat,
-  or Settings → Browser walk them through it). A run doesn't start until it's connected, or the person chooses "Run
-  without it".
+  behind the person's windows: nothing comes to the front. A link that opens a new tab opens it in the group, where
+  `browser_tabs` lists it.
+- **Nothing to copy, nothing asks per click.** The person installs Halfdesk's extension once and it connects by itself.
+  A run that needs the browser while it isn't connected waits ("Waiting for your browser", with a popup and a
+  notification) and goes on by itself once it is; so does a run whose browser stops answering midway. Your SOP needs
+  nothing for this.
+- **In setup:** with a setup (`setup.questions`, `features` or `services`), the setup chat's connect step shows the
+  browser card next to the service cards, and `<SetupChecklist/>` lists "Connect your browser" until it's connected. A
+  feature that needs the browser lists `browser` in its `needs`.
 - **Sending, buying, publishing and deleting still ask.** The agents are told to use the suite's gated action or
   `ask_approval` before such a click. Say it in your `AGENTS.md` too, at the step that does it ("Before you click
   Publish, ask for approval: publish"), or make that step a gated subagent.
