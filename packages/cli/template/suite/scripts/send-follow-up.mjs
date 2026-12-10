@@ -1,8 +1,9 @@
 // Sends a follow-up to a lead: `node scripts/send-follow-up.mjs <company>`, the gated action send-follow-up. The app
 // runs it only after a person approves the gate. This starter never contacts anyone: it writes the message to
-// outbox/<company>.md and marks the lead contacted through HALFDESK_RECORDS_OUT. To send for real, call your mail
-// service here, with its key declared under keys: in suite.yaml and read from process.env (never written in a file).
+// outbox/<company>.md and marks the lead contacted through HALFDESK_RECORDS_OUT. To send for real, use the Resend
+// connection below (`resend.keys.RESEND_API_KEY`); a key is never written in a file.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect } from './lib/services.mjs';
 
 function fail(message) {
   console.error(message);
@@ -24,5 +25,8 @@ const greeting = lead.contact ? `Hi ${lead.contact.split(' ')[0]},` : 'Hello,';
 mkdirSync('outbox', { recursive: true });
 writeFileSync(file, `# Follow-up to ${company}\n\n${greeting}\n\nThanks for your time last week. Shall we pick a date to go through the proposal?\n`);
 
+// Without waiting: when Resend isn't connected, the follow-up stays in outbox/ (with `wait: true`, the app would ask
+// the person to connect Resend first, and carry on once they have).
+const resend = await connect('resend', { wait: false });
 appendFileSync(out, `${JSON.stringify({ collection: 'leads', op: 'upsert', id: lead.id, fields: { stage: 'contacted' } })}\n`);
-console.log(`RESULT: Wrote the follow-up to ${company} in ${file} (this starter doesn't send it).`);
+console.log(`RESULT: Wrote the follow-up to ${company} in ${file} (${resend ? 'Resend is connected, but this starter still doesn\'t send it' : "this starter doesn't send it"}).`);

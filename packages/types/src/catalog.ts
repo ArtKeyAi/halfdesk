@@ -68,6 +68,8 @@ export const CatalogMcp = z.object({
   transport: z.enum(['http', 'sse']),
   /** The service's own docs on its MCP server. */
   docs: Https,
+  /** One line the connect card shows beside the sign-in, such as a plan it needs. */
+  note: z.string().max(160).optional(),
 });
 export type CatalogMcp = z.infer<typeof CatalogMcp>;
 
@@ -76,8 +78,8 @@ export const CatalogService = z.object({
   title: z.string().min(1).max(60),
   /** One line on what it is, such as "Voices and speech from text". */
   about: z.string().min(1).max(120),
-  /** The service's site, for its logo and "Open". */
-  domain: z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, 'Use a domain, such as elevenlabs.io.'),
+  /** The service's site, for its logo and "Open". Absent for a kind of service rather than one company (a mail server). */
+  domain: z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, 'Use a domain, such as elevenlabs.io.').optional(),
   /** An https logo, when the catalog has one; otherwise the app shows a monogram. */
   logo: Https.optional(),
   /** Whether a free plan or free key is enough. */

@@ -81,5 +81,22 @@ The app ships this catalog and refreshes it from `https://api.halfdesk.io/v1/ser
 
 | id | Service | MCP sign-in | Key names | Free plan |
 |---|---|---|---|---|
+| `elevenlabs` | ElevenLabs: Voices and speech from text. | yes | `ELEVENLABS_API_KEY` [key page](https://elevenlabs.io/app/developers/api-keys) | yes |
+| `wordpress` | WordPress: Your self-hosted WordPress site. | no | `WORDPRESS_URL`, `WORDPRESS_USER`, `WORDPRESS_APP_PASSWORD` `{{WORDPRESS_URL}}/wp-admin/profile.php#application-passwords-section` | yes |
+| `ghost` | Ghost: Publishing and newsletters on Ghost. | no | `GHOST_URL`, `GHOST_ADMIN_API_KEY` `{{GHOST_URL}}/ghost/#/settings/integrations` | yes |
+| `ahrefs` | Ahrefs: SEO data: backlinks, keywords, Domain Rating. | yes | `AHREFS_API_KEY` [key page](https://app.ahrefs.com/account/api-keys) | yes |
+| `dataforseo` | DataForSEO: SEO data: search results, keywords, backlinks. | yes | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` [key page](https://app.dataforseo.com/api-access) | no |
+| `resend` | Resend: Sends email through an API. | yes | `RESEND_API_KEY` [key page](https://resend.com/api-keys) | yes |
+| `hunter` | Hunter: Finds and verifies work email addresses. | yes | `HUNTER_API_KEY` [key page](https://hunter.io/api-keys) | yes |
+| `stripe` | Stripe: Payments, customers and subscriptions. | yes | `STRIPE_SECRET_KEY` [key page](https://dashboard.stripe.com/apikeys) | yes |
+| `gmail` | Gmail: Your Gmail inbox. | no | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` [key page](https://myaccount.google.com/apppasswords) | yes |
+| `youtube` | YouTube: Public YouTube data: videos, channels, search. | no | `YOUTUBE_API_KEY` [key page](https://console.cloud.google.com/apis/credentials) | yes |
+| `hubspot` | HubSpot: CRM: contacts, companies and deals. | no | `HUBSPOT_ACCESS_TOKEN`  | yes |
+| `pipedrive` | Pipedrive: Sales CRM: deals, people and activities. | yes | `PIPEDRIVE_API_TOKEN` [key page](https://app.pipedrive.com/settings/api) | no |
+| `notion` | Notion: Notes, docs and databases. | yes | `NOTION_TOKEN` [key page](https://app.notion.com/developers/connections) | yes |
+| `linear` | Linear: Issues and projects for software teams. | yes | `LINEAR_API_KEY` [key page](https://linear.app/settings/account/security) | yes |
+| `pexels` | Pexels: Free stock photos and videos. | no | `PEXELS_API_KEY` [key page](https://www.pexels.com/api/) | yes |
+| `pixabay` | Pixabay: Free stock images and videos. | no | `PIXABAY_API_KEY` [key page](https://pixabay.com/api/docs/) | yes |
+| `smtp` | Mail server: Sends email through any mail server. | no | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`  | yes |
 
 A service missing here? Declare it as your own service (`title`, `link`, `steps`), and ask for it to be added to the catalog.

@@ -44,7 +44,7 @@ h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
 .card { padding: 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); margin: 0 0 8px; }
 .card h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .card .about { margin: 2px 0 12px; color: var(--fg-secondary); }
-.card ol { margin: 8px 0 12px; padding-left: 20px; color: var(--fg-secondary); }
+.card ol { margin: 8px 0 12px; padding-left: 20px; list-style: decimal; color: var(--fg-secondary); }
 .card .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .btn { height: 32px; padding: 0 12px; border-radius: 6px; display: inline-flex; align-items: center; font-weight: 500; border: 1px solid var(--border); background: var(--bg); }
 .btn.primary { background: var(--inverse-bg); color: var(--inverse-fg); border-color: var(--inverse-bg); }

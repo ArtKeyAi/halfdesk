@@ -48,9 +48,14 @@ When the person tries it in the app (`npx halfdesk open`), read what they see wi
   packages and no Node APIs: the app's build refuses them.
 - **Never edit the generated section** of `suite/AGENTS.md` (between `<!-- halfdesk:generated -->` and
   `<!-- /halfdesk:generated -->`): the app rewrites it from `suite.yaml`.
-- **Keys never go in code or files.** Declare each one under `keys:` in `suite.yaml`; scripts read it from the
-  environment, and the dashboard names it in `netFetch`'s `keyHeaders`, with its host under `domains:`. In `dev`
-  keys are placeholders unless the person writes `.halfdesk-dev/keys.env` themselves. Don't read or write that file.
+- **Keys never go in code or files.** A key belongs to a service under `services:` (a catalog id, such as `resend`,
+  inherits its MCP sign-in, key page and steps; `npx halfdesk docs services` lists them). Scripts read it from the
+  environment or through `scripts/lib/services.mjs`, and the dashboard names it in `netFetch`'s `keyHeaders`, with its
+  host under `domains:`. In `dev` keys are placeholders unless the person writes `.halfdesk-dev/keys.env` themselves.
+  Don't read or write that file.
+- **Setup is declared, never drawn.** `profile`, `features` (each with one line it `unlocks` and the services it
+  `needs`), `services` (`mcp: official` first when the catalog has it) and `setup.questions`: the app runs the setup
+  chat from them. Never build an onboarding page in the dashboard, and keep every line the setup shows short.
 - **Gates:** anything that spends money, publishes, sends or deletes gets a gate (`gate: { kind: money | publish |
   send | delete, label }`), and its keys are listed on that action alone. A quick action can't be gated.
 - **Never approve a gate yourself.** A gated action waits for a person's click on the dev page or in the app. No

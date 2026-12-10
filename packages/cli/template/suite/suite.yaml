@@ -5,6 +5,27 @@ name: Starter
 description: Keeps a small sales pipeline. Qualifies new leads, scores them, and drafts follow-ups that wait for your approval.
 version: 0.1.0
 
+# Setup: the app asks these in one short chat; a suite never draws its own onboarding. "halfdesk docs services".
+profile: [business, voice]
+features:
+  - id: scoring
+    title: Score leads
+    unlocks: Each open lead gets a score from its stage and value.
+  - id: follow-ups
+    title: Send follow-ups
+    unlocks: Follow-ups go out from your address once you approve them.
+    needs: [resend]
+services:
+  # A catalog service: its MCP sign-in, key page, steps and key check come from the catalog.
+  resend: { mcp: official, key: RESEND_API_KEY }
+setup:
+  questions:
+    - { ask: How many days should I wait before a follow-up?, choices: [2, 3, 5, 7], default: 3, saves: followUpDays }
+  firstWin: { run: score-leads, title: Score your leads now }
+
+parameters:
+  followUpDays: { type: number, title: Days before a follow-up, default: 3 }
+
 collections:
   leads:
     title: Leads

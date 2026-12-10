@@ -87,33 +87,55 @@ suite.yaml:23  error  manifest  collections.leads.fields.source.type: Invalid op
 
 `npx halfdesk docs reference` describes every key `suite.yaml` takes.
 
-## 4. Give an action a key
+## 4. Connect a service
 
-The starter's follow-up only writes to `outbox/`. To send for real, the script needs your mail service's key, and a
-key never goes in a file. Declare it, and give it to the gated action alone:
+People set your suite up in one short chat that the app runs: it reads their website, asks which features they want,
+connects the services those features need, and asks a few preferences. You don't draw any of it; `suite.yaml` says
+what to ask. The starter already does:
 
 ```yaml
-keys:
-  MAIL_TOKEN: { title: Mail token, description: Your mail service's API token. }
+features:
+  - id: follow-ups
+    title: Send follow-ups
+    unlocks: Follow-ups go out from your address once you approve them.
+    needs: [resend]
 
-actions:
-  send-follow-up:
-    # …as before…
-    keys: [MAIL_TOKEN]
+services:
+  resend: { mcp: official, key: RESEND_API_KEY }
 ```
 
-The script reads `process.env.MAIL_TOKEN`. In the app, the person who imports the suite types the token into their
-keychain, and only `send-follow-up` gets it, after its gate is approved. In `dev`, every key is a placeholder
-(`dev-placeholder-MAIL_TOKEN`), so nothing reaches a real service by accident. To test against a real one, write
-`MAIL_TOKEN=…` into `.halfdesk-dev/keys.env` yourself (it's git-ignored; a coding agent in the project can read it).
+`resend` is in the service catalog (`npx halfdesk docs services` lists it), so the connect card already has
+everything: **Sign in with Resend** (its official MCP server) first, and **Use an API key instead** with the exact key
+page, short steps and a check that the key works. A service outside the catalog gives its own `title`, `link` (the
+exact page where people make the key) and `steps`.
 
-The dashboard reaches an API through `netFetch`, naming the key in `keyHeaders`; the key's value never enters the
-dashboard, and it's sent only to hosts listed under `domains:`.
+A key never goes in a file. The script reads it through the connection helper the starter ships,
+`suite/scripts/lib/services.mjs`, which works whichever way the person connected:
+
+```js
+import { connect } from './lib/services.mjs';
+
+const resend = await connect('resend', { wait: false });
+if (resend?.via === 'mcp') {
+  // Signed in: call one of Resend's MCP tools through Halfdesk, with resend.call(tool, args).
+} else if (resend?.via === 'key') {
+  // A key: call Resend's API with resend.keys.RESEND_API_KEY.
+}
+```
+
+With `wait: true` (the default), the app pauses the run, asks the person to connect it in a popup with a notification,
+and carries on once they have. In `dev`, nothing is connected until you write `RESEND_API_KEY=…` into
+`.halfdesk-dev/keys.env` yourself (it's git-ignored; a coding agent in the project can read it). The **Setup** link in
+the dev bar shows the setup chat people will get.
+
+To keep a key from everything but one gated action, list it under that action's `keys:`: only that action gets it,
+after its gate is approved. The dashboard reaches an API through `netFetch`, naming the key in `keyHeaders`; the key's
+value never enters the dashboard, and it's sent only to hosts listed under `domains:`.
 
 ## 5. Check it all
 
 ```sh
-npx halfdesk validate                     # suite.yaml, files, scripts, gates, keys, secrets, the dashboard, the package
+npx halfdesk validate                     # suite.yaml, files, scripts, setup, gates, keys, secrets, the dashboard, the package
 npx halfdesk log --errors                 # what failed on the dev page
 npx halfdesk screenshot --data worst      # a PNG of the home page, with the hardest data
 npx halfdesk run score-leads              # one ungated action, without the page

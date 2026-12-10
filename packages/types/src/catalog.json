@@ -1,5 +1,635 @@
 {
   "version": 1,
   "updated": "2026-12-10",
-  "services": []
+  "services": [
+    {
+      "id": "elevenlabs",
+      "title": "ElevenLabs",
+      "about": "Voices and speech from text.",
+      "domain": "elevenlabs.io",
+      "free": true,
+      "note": "Free plan: 10,000 credits a month.",
+      "mcp": {
+        "url": "https://api.elevenlabs.io/v1/mcp",
+        "transport": "http",
+        "docs": "https://elevenlabs.io/docs/eleven-api/resources/mcp-server"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "ELEVENLABS_API_KEY",
+            "title": "API key",
+            "secret": true
+          }
+        ],
+        "link": "https://elevenlabs.io/app/developers/api-keys",
+        "steps": [
+          "Sign in to ElevenLabs and open MCP and API → API Keys.",
+          "Create a new API key.",
+          "Copy the key."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.elevenlabs.io/v1/user",
+          "headers": {
+            "xi-api-key": "{{ELEVENLABS_API_KEY}}"
+          },
+          "name": "email"
+        },
+        "docs": "https://elevenlabs.io/docs/api-reference/authentication"
+      }
+    },
+    {
+      "id": "wordpress",
+      "title": "WordPress",
+      "about": "Your self-hosted WordPress site.",
+      "domain": "wordpress.org",
+      "free": true,
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "WORDPRESS_URL",
+            "title": "Site address",
+            "secret": false,
+            "placeholder": "https://example.com"
+          },
+          {
+            "env": "WORDPRESS_USER",
+            "title": "Username",
+            "secret": false
+          },
+          {
+            "env": "WORDPRESS_APP_PASSWORD",
+            "title": "Application password",
+            "secret": true
+          }
+        ],
+        "link": "{{WORDPRESS_URL}}/wp-admin/profile.php#application-passwords-section",
+        "steps": [
+          "In wp-admin, open Users → Profile.",
+          "Under Application Passwords, type a name in New Application Password Name.",
+          "Click Add Application Password and copy the password.",
+          "Use your WordPress login name as the username."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "{{WORDPRESS_URL}}/wp-json/wp/v2/users/me",
+          "headers": {},
+          "basic": {
+            "user": "{{WORDPRESS_USER}}",
+            "password": "{{WORDPRESS_APP_PASSWORD}}"
+          },
+          "name": "name"
+        },
+        "docs": "https://developer.wordpress.org/advanced-administration/security/application-passwords/"
+      }
+    },
+    {
+      "id": "ghost",
+      "title": "Ghost",
+      "about": "Publishing and newsletters on Ghost.",
+      "domain": "ghost.org",
+      "free": true,
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "GHOST_URL",
+            "title": "Site address",
+            "secret": false,
+            "placeholder": "https://example.com"
+          },
+          {
+            "env": "GHOST_ADMIN_API_KEY",
+            "title": "Admin API key",
+            "secret": true
+          }
+        ],
+        "link": "{{GHOST_URL}}/ghost/#/settings/integrations",
+        "steps": [
+          "In Ghost Admin, open Settings → Advanced → Integrations.",
+          "Click Add custom integration and give it a name.",
+          "Copy the Admin API key."
+        ],
+        "check": null,
+        "docs": "https://docs.ghost.org/admin-api"
+      }
+    },
+    {
+      "id": "ahrefs",
+      "title": "Ahrefs",
+      "about": "SEO data: backlinks, keywords, Domain Rating.",
+      "domain": "ahrefs.com",
+      "free": true,
+      "note": "Free account: Domain Rating only. Full API and MCP need Lite or higher.",
+      "mcp": {
+        "url": "https://api.ahrefs.com/mcp/mcp",
+        "transport": "http",
+        "docs": "https://docs.ahrefs.com/en/mcp/docs/introduction",
+        "note": "Needs the Lite plan or higher; a free account connects with a key."
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "AHREFS_API_KEY",
+            "title": "API key",
+            "secret": true
+          }
+        ],
+        "link": "https://app.ahrefs.com/account/api-keys",
+        "steps": [
+          "Sign in to Ahrefs as a workspace owner or admin.",
+          "Open Account settings → API keys.",
+          "Create a key and copy it."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.ahrefs.com/v3/public/domain-rating-free?target=ahrefs.com",
+          "headers": {
+            "Authorization": "Bearer {{AHREFS_API_KEY}}"
+          }
+        },
+        "docs": "https://docs.ahrefs.com/en/api/docs/api-keys-creation-and-management"
+      }
+    },
+    {
+      "id": "dataforseo",
+      "title": "DataForSEO",
+      "about": "SEO data: search results, keywords, backlinks.",
+      "domain": "dataforseo.com",
+      "free": false,
+      "note": "No free plan: $1 trial credit, then pay as you go.",
+      "mcp": {
+        "url": "https://mcp.dataforseo.com/v3/mcp",
+        "transport": "http",
+        "docs": "https://dataforseo.com/help-center/connecting-the-remote-dataforseo-mcp-server-using-oauth"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "DATAFORSEO_LOGIN",
+            "title": "API login",
+            "secret": false,
+            "placeholder": "you@example.com"
+          },
+          {
+            "env": "DATAFORSEO_PASSWORD",
+            "title": "API password",
+            "secret": true
+          }
+        ],
+        "link": "https://app.dataforseo.com/api-access",
+        "steps": [
+          "Sign in to DataForSEO and open the API Access tab.",
+          "Copy the API login.",
+          "Copy the API password. It is not your account password."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.dataforseo.com/v3/appendix/user_data",
+          "headers": {},
+          "basic": {
+            "user": "{{DATAFORSEO_LOGIN}}",
+            "password": "{{DATAFORSEO_PASSWORD}}"
+          },
+          "name": "tasks.0.result.0.login"
+        },
+        "docs": "https://docs.dataforseo.com/v3/auth/"
+      }
+    },
+    {
+      "id": "resend",
+      "title": "Resend",
+      "about": "Sends email through an API.",
+      "domain": "resend.com",
+      "free": true,
+      "note": "Free plan: 3,000 emails a month, 100 a day.",
+      "mcp": {
+        "url": "https://mcp.resend.com/mcp",
+        "transport": "http",
+        "docs": "https://resend.com/docs/mcp-server"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "RESEND_API_KEY",
+            "title": "API key",
+            "secret": true,
+            "placeholder": "re_…"
+          }
+        ],
+        "link": "https://resend.com/api-keys",
+        "steps": [
+          "Open API Keys in Resend.",
+          "Create a key. Sending access is enough to send email.",
+          "Copy the key now. You can't view it again."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.resend.com/domains",
+          "headers": {
+            "Authorization": "Bearer {{RESEND_API_KEY}}",
+            "User-Agent": "Halfdesk"
+          },
+          "ok": [
+            401
+          ]
+        },
+        "docs": "https://resend.com/docs/dashboard/api-keys/introduction"
+      }
+    },
+    {
+      "id": "hunter",
+      "title": "Hunter",
+      "about": "Finds and verifies work email addresses.",
+      "domain": "hunter.io",
+      "free": true,
+      "note": "Free plan: 50 credits a month.",
+      "mcp": {
+        "url": "https://mcp.hunter.io/mcp",
+        "transport": "http",
+        "docs": "https://help.hunter.io/en/articles/15553243-how-to-connect-hunter-to-claude-with-mcp"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "HUNTER_API_KEY",
+            "title": "API key",
+            "secret": true
+          }
+        ],
+        "link": "https://hunter.io/api-keys",
+        "steps": [
+          "Sign in to Hunter and open API keys.",
+          "Copy your key, or create a new one."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.hunter.io/v2/account",
+          "headers": {
+            "X-API-KEY": "{{HUNTER_API_KEY}}"
+          },
+          "name": "data.email"
+        },
+        "docs": "https://hunter.io/api-documentation/v2"
+      }
+    },
+    {
+      "id": "stripe",
+      "title": "Stripe",
+      "about": "Payments, customers and subscriptions.",
+      "domain": "stripe.com",
+      "free": true,
+      "mcp": {
+        "url": "https://mcp.stripe.com",
+        "transport": "http",
+        "docs": "https://docs.stripe.com/mcp"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "STRIPE_SECRET_KEY",
+            "title": "Secret key",
+            "secret": true,
+            "placeholder": "rk_live_…"
+          }
+        ],
+        "link": "https://dashboard.stripe.com/apikeys",
+        "steps": [
+          "Open API keys in the Stripe Dashboard and click Create secret key.",
+          "Choose how you'll use it, then grant only the permissions you need.",
+          "Name the key, click Create key, and copy it."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.stripe.com/v1/balance",
+          "headers": {
+            "Authorization": "Bearer {{STRIPE_SECRET_KEY}}"
+          },
+          "ok": [
+            403
+          ]
+        },
+        "docs": "https://docs.stripe.com/keys"
+      }
+    },
+    {
+      "id": "gmail",
+      "title": "Gmail",
+      "about": "Your Gmail inbox.",
+      "domain": "gmail.com",
+      "free": true,
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "GMAIL_ADDRESS",
+            "title": "Gmail address",
+            "secret": false,
+            "placeholder": "you@gmail.com"
+          },
+          {
+            "env": "GMAIL_APP_PASSWORD",
+            "title": "App password",
+            "secret": true
+          }
+        ],
+        "link": "https://myaccount.google.com/apppasswords",
+        "steps": [
+          "Turn on 2-Step Verification for your Google Account.",
+          "Open App passwords and create one.",
+          "Copy the app password."
+        ],
+        "check": null,
+        "docs": "https://support.google.com/accounts/answer/185833"
+      }
+    },
+    {
+      "id": "youtube",
+      "title": "YouTube",
+      "about": "Public YouTube data: videos, channels, search.",
+      "domain": "youtube.com",
+      "free": true,
+      "note": "Free: 10,000 quota units a day.",
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "YOUTUBE_API_KEY",
+            "title": "API key",
+            "secret": true
+          }
+        ],
+        "link": "https://console.cloud.google.com/apis/credentials",
+        "steps": [
+          "In the Google Cloud console, pick or create a project.",
+          "Enable the YouTube Data API v3 for it.",
+          "On the Credentials page, click Create credentials → API key.",
+          "Copy the key."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://www.googleapis.com/youtube/v3/videoCategories?part=snippet&regionCode=US&key={{YOUTUBE_API_KEY}}",
+          "headers": {}
+        },
+        "docs": "https://developers.google.com/youtube/data/guides/authentication"
+      }
+    },
+    {
+      "id": "hubspot",
+      "title": "HubSpot",
+      "about": "CRM: contacts, companies and deals.",
+      "domain": "hubspot.com",
+      "free": true,
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "HUBSPOT_ACCESS_TOKEN",
+            "title": "Service key",
+            "secret": true,
+            "placeholder": "pat-na1-…"
+          }
+        ],
+        "link": null,
+        "steps": [
+          "In HubSpot, open Development → Keys → Service keys.",
+          "Click Create service key, name it, and add the scopes you need.",
+          "Click Create, then open the key and click Show → Copy."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.hubapi.com/account-info/v3/details",
+          "headers": {
+            "Authorization": "Bearer {{HUBSPOT_ACCESS_TOKEN}}"
+          },
+          "name": "portalId"
+        },
+        "docs": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys"
+      }
+    },
+    {
+      "id": "pipedrive",
+      "title": "Pipedrive",
+      "about": "Sales CRM: deals, people and activities.",
+      "domain": "pipedrive.com",
+      "free": false,
+      "note": "No free plan; 14-day free trial.",
+      "mcp": {
+        "url": "https://mcp.pipedrive.ai/mcp",
+        "transport": "http",
+        "docs": "https://support.pipedrive.com/en/article/mcp-claude"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "PIPEDRIVE_API_TOKEN",
+            "title": "API token",
+            "secret": true
+          }
+        ],
+        "link": "https://app.pipedrive.com/settings/api",
+        "steps": [
+          "Open your account name → Company settings → Personal preferences → API.",
+          "Copy your personal API token."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.pipedrive.com/v1/users/me",
+          "headers": {
+            "x-api-token": "{{PIPEDRIVE_API_TOKEN}}"
+          },
+          "name": "data.email"
+        },
+        "docs": "https://pipedrive.readme.io/docs/how-to-find-the-api-token"
+      }
+    },
+    {
+      "id": "notion",
+      "title": "Notion",
+      "about": "Notes, docs and databases.",
+      "domain": "notion.com",
+      "free": true,
+      "mcp": {
+        "url": "https://mcp.notion.com/mcp",
+        "transport": "http",
+        "docs": "https://developers.notion.com/guides/mcp/get-started-with-mcp"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "NOTION_TOKEN",
+            "title": "API token",
+            "secret": true
+          }
+        ],
+        "link": "https://app.notion.com/developers/connections",
+        "steps": [
+          "In the Notion Developer portal, create a new connection.",
+          "Open its Configuration tab, click Show, and copy the API token.",
+          "On each page it should use, click ••• → Add connections and pick it."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.notion.com/v1/users/me",
+          "headers": {
+            "Authorization": "Bearer {{NOTION_TOKEN}}",
+            "Notion-Version": "2026-03-11"
+          },
+          "name": "bot.workspace_name"
+        },
+        "docs": "https://developers.notion.com/guides/authorization/overview"
+      }
+    },
+    {
+      "id": "linear",
+      "title": "Linear",
+      "about": "Issues and projects for software teams.",
+      "domain": "linear.app",
+      "free": true,
+      "note": "Free plan includes the API and MCP.",
+      "mcp": {
+        "url": "https://mcp.linear.app/mcp",
+        "transport": "http",
+        "docs": "https://linear.app/docs/mcp"
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "LINEAR_API_KEY",
+            "title": "Personal API key",
+            "secret": true
+          }
+        ],
+        "link": "https://linear.app/settings/account/security",
+        "steps": [
+          "Open Settings → Account → Security & access.",
+          "Create a personal API key.",
+          "Copy the key."
+        ],
+        "check": {
+          "method": "POST",
+          "url": "https://api.linear.app/graphql",
+          "headers": {
+            "Authorization": "{{LINEAR_API_KEY}}",
+            "Content-Type": "application/json"
+          },
+          "body": {
+            "query": "{ viewer { email } }"
+          },
+          "name": "data.viewer.email"
+        },
+        "docs": "https://linear.app/developers/graphql"
+      }
+    },
+    {
+      "id": "pexels",
+      "title": "Pexels",
+      "about": "Free stock photos and videos.",
+      "domain": "pexels.com",
+      "free": true,
+      "note": "Free, but Pexels has paused new API keys.",
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "PEXELS_API_KEY",
+            "title": "API key",
+            "secret": true
+          }
+        ],
+        "link": "https://www.pexels.com/api/",
+        "steps": [
+          "Sign in to Pexels and open the API page.",
+          "Copy your API key."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://api.pexels.com/v1/curated?per_page=1",
+          "headers": {
+            "Authorization": "{{PEXELS_API_KEY}}"
+          }
+        },
+        "docs": "https://www.pexels.com/api/documentation/"
+      }
+    },
+    {
+      "id": "pixabay",
+      "title": "Pixabay",
+      "about": "Free stock images and videos.",
+      "domain": "pixabay.com",
+      "free": true,
+      "note": "Free. Up to 100 requests a minute.",
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "PIXABAY_API_KEY",
+            "title": "API key",
+            "secret": true
+          }
+        ],
+        "link": "https://pixabay.com/api/docs/",
+        "steps": [
+          "Sign in to Pixabay.",
+          "Open the API docs page.",
+          "Copy the key shown in the key row of the parameters table."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://pixabay.com/api/?key={{PIXABAY_API_KEY}}&q=test&per_page=3",
+          "headers": {}
+        },
+        "docs": "https://pixabay.com/api/docs/"
+      }
+    },
+    {
+      "id": "smtp",
+      "title": "Mail server",
+      "about": "Sends email through any mail server.",
+      "free": true,
+      "mcp": null,
+      "key": {
+        "fields": [
+          {
+            "env": "SMTP_HOST",
+            "title": "SMTP host",
+            "secret": false,
+            "placeholder": "smtp.gmail.com"
+          },
+          {
+            "env": "SMTP_PORT",
+            "title": "Port",
+            "secret": false,
+            "placeholder": "587"
+          },
+          {
+            "env": "SMTP_USER",
+            "title": "Username",
+            "secret": false
+          },
+          {
+            "env": "SMTP_PASSWORD",
+            "title": "Password",
+            "secret": true
+          },
+          {
+            "env": "EMAIL_FROM",
+            "title": "From address",
+            "secret": false,
+            "placeholder": "you@example.com"
+          }
+        ],
+        "link": null,
+        "steps": [
+          "Find the SMTP host, port and username in your mail provider's help.",
+          "For Gmail, create an app password and use it as the password.",
+          "Set the From address to the mailbox you send from."
+        ],
+        "check": null,
+        "docs": "https://support.google.com/accounts/answer/185833"
+      }
+    }
+  ]
 }
