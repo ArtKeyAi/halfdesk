@@ -17,12 +17,16 @@ import { findBrowser, listProfiles, realLocate, testBrowser, type LocateDeps } f
 
 type BrowserSetting = NonNullable<Settings['browser']>;
 export const DEFAULT_BROWSER: BrowserSetting = { browser: 'chrome', profile: 'Default' };
-/** The setup test's page: a few words in the tab, nothing loaded from anywhere. */
-const TEST_PAGE = `data:text/html;charset=utf-8,${encodeURIComponent(
-  '<!doctype html><title>Halfdesk is connected</title><body style="font:16px system-ui;margin:48px;color:#171717">' +
-    '<h1 style="font-size:20px;font-weight:600">Halfdesk is connected to this browser</h1>' +
-    "<p>Suites that use your browser work in their own tab group, like this one. You can close this tab.</p></body>",
-)}`;
+/**
+ * The setup test's page: a blank tab with a few words written into it, nothing loaded from anywhere. (Chrome aborts a
+ * `data:` URL opened through the extension, so the words are written after `about:blank` loads.)
+ */
+const TEST_WORDS = `() => {
+  document.title = 'Halfdesk is connected';
+  document.body.style.cssText = 'font: 16px system-ui, sans-serif; margin: 48px; color: #171717';
+  document.body.innerHTML = '<h1 style="font-size:20px;font-weight:600;margin:0 0 8px">Halfdesk is connected to this browser</h1><p style="margin:0">Suites that use your browser work in their own tab group, like this one. You can close this tab.</p>';
+  return true;
+}`;
 
 type Handlers = HandlerGroup<
   'browser.status' | 'browser.profiles' | 'browser.setProfile' | 'browser.openStore' | 'browser.openManage' | 'browser.setToken' | 'browser.forget' | 'browser.test'
@@ -162,9 +166,15 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       mkdirSync(folder, { recursive: true });
       const upstream = await connectUpstream(launch, folder);
       try {
-        const answer = await upstream.call('browser_navigate', { url: TEST_PAGE }, AbortSignal.timeout(60_000));
-        const text = answer.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
-        result = answer.isError ? { ok: false, at: Date.now(), error: plain(text) } : { ok: true, at: Date.now(), error: null };
+        const textOf = (answer: Awaited<ReturnType<typeof upstream.call>>) => answer.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+        const opened = await upstream.call('browser_navigate', { url: 'about:blank' }, AbortSignal.timeout(60_000));
+        if (opened.isError) {
+          result = { ok: false, at: Date.now(), error: plain(textOf(opened)) };
+        } else {
+          // The words are a nicety: a tab that opened is a connection that works.
+          await upstream.call('browser_evaluate', { function: TEST_WORDS }, AbortSignal.timeout(15_000)).catch(() => null);
+          result = { ok: true, at: Date.now(), error: null };
+        }
       } finally {
         await upstream.close();
       }
@@ -224,8 +234,12 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   };
 }
 
-/** A failure in a sentence: Playwright's first line, without its stack or log. */
+/** A failure in a sentence: Playwright's first line, without its markdown heading, stack or call log. */
 function plain(text: string): string {
-  const line = text.split(/\r?\n/).find((item) => item.trim() && !/^\s*at\s/.test(item)) ?? 'The browser did not answer.';
-  return line.replace(/^(Error:\s*)+/, '').trim().slice(0, 300);
+  const line = text.split(/\r?\n/).find((item) => item.trim() && !/^\s*(at\s|#)/.test(item)) ?? 'The browser did not answer.';
+  return line
+    .replace(/^(Error:\s*)+/, '')
+    .replace(/^browserBackend\.callTool:\s*/, '')
+    .trim()
+    .slice(0, 300);
 }

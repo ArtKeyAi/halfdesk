@@ -1185,7 +1185,8 @@ function Row({
   const titleId = useId();
   const fix = fixes.find((each) => each.action !== 'skip') ?? null;
   const open = isOpen(item);
-  const showName = item.name.toLowerCase() !== item.title.toLowerCase();
+  // The browser's row has no name of its own to show (its MCP server name is the app's business).
+  const showName = item.kind !== 'browser' && item.name.toLowerCase() !== item.title.toLowerCase();
   const changeable = item.state === 'met' && (item.kind === 'setup' || item.kind === 'key');
   const waitingTooLong = useElapsed(signing?.since ?? null, SIGN_IN_HINT_MS);
   const tone = item.state === 'missing' ? 'waiting' : 'idle';

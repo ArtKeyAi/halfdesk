@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { cn, Dialog, DialogContent, DialogDescription, DialogTitle } from '@halfdesk/ui';
+import { Button, cn, Dialog, DialogContent, DialogDescription, DialogTitle } from '@halfdesk/ui';
 import { panel } from '@/chat/action-cards';
 import { call } from '@/lib/data';
 import { StatusMark } from '@/suites/status-mark';
@@ -41,7 +41,7 @@ export function BrowserSetupCard({ suiteId, className }: { suiteId: string | nul
         {ready ? 'Connected' : 'Waiting for you'}
       </p>
       <h3 id={titleId} className="mt-2 text-body font-medium text-fg">
-        Set up your browser
+        {ready ? 'Your browser' : 'Set up your browser'}
       </h3>
       <p className="text-body text-fg-secondary [overflow-wrap:anywhere]">
         {suiteName ? `${suiteName} works in ${name}, signed in as you.` : `Suites that use your browser work in ${name}, signed in as you.`} Agents get their own tab
@@ -56,10 +56,17 @@ export function BrowserSetupCard({ suiteId, className }: { suiteId: string | nul
 export function BrowserSetupDialog({ open, onOpenChange, suiteId }: { open: boolean; onOpenChange: (open: boolean) => void; suiteId: string | null }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[560px]">
-        <DialogTitle>Set up your browser</DialogTitle>
-        <DialogDescription>Agents work in your own browser, signed in as you, in their own tab group.</DialogDescription>
-        {open && <DialogSteps suiteId={suiteId} />}
+      <DialogContent className="max-w-[600px]">
+        <div className="px-6 pt-6">
+          <DialogTitle>Set up your browser</DialogTitle>
+          <DialogDescription className="mt-1">Agents work in your own browser, signed in as you, in their own tab group.</DialogDescription>
+        </div>
+        <div className="mt-4 min-h-0 flex-1 overflow-y-auto border-t border-border px-6 py-5">{open && <DialogSteps suiteId={suiteId} />}</div>
+        <div className="flex justify-end gap-2 border-t border-border px-6 py-4">
+          <Button variant="secondary" onClick={() => onOpenChange(false)}>
+            Close
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -68,5 +75,5 @@ export function BrowserSetupDialog({ open, onOpenChange, suiteId }: { open: bool
 function DialogSteps({ suiteId }: { suiteId: string | null }) {
   const browser = useBrowser();
   const suiteName = useSuiteName(suiteId);
-  return <BrowserSteps browser={browser} suiteId={suiteId} suiteName={suiteName} className="mt-5" />;
+  return <BrowserSteps browser={browser} suiteId={suiteId} suiteName={suiteName} />;
 }

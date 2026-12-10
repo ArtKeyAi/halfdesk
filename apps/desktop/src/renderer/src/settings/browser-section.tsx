@@ -76,6 +76,7 @@ export function BrowserSection() {
   };
 
   const shown = status ? statusOf(status) : null;
+  const withExtension = (profiles ?? []).filter((item) => item.extension).map((item) => item.dir);
   // The profile in use stays in the list even before its folder exists (a fresh browser), so the select never empties.
   const profileList = status && profiles ? (profiles.some((item) => item.dir === status.profile) ? profiles : [{ dir: status.profile, extension: false }, ...profiles]) : [];
 
@@ -126,7 +127,6 @@ export function BrowserSection() {
                 {profileList.map((item) => (
                   <SelectItem key={item.dir} value={item.dir}>
                     {item.dir}
-                    {item.extension ? ' · has the extension' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -136,7 +136,10 @@ export function BrowserSection() {
           <Skeleton className="h-8 w-[296px]" />
         )}
       </div>
-      <p className="mt-1.5 text-caption text-fg-tertiary">A profile is the folder named at the end of “Profile Path” on the browser’s chrome://version page.</p>
+      <p className="mt-1.5 text-caption text-fg-tertiary [overflow-wrap:anywhere]">
+        A profile is the folder named at the end of “Profile Path” on the browser’s chrome://version page.
+        {withExtension.length > 0 && ` The extension is in ${withExtension.join(', ')}.`}
+      </p>
 
       <div className="mt-5 border-t border-border pt-4">
         <BrowserSteps browser={browserState} showProfile={false} primary={(status?.usedBy.length ?? 0) > 0} />

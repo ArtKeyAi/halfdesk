@@ -1,5 +1,5 @@
 import type { BrowserStatus } from '@halfdesk/types';
-import { ExternalLink, Plug } from 'lucide-react';
+import { CircleAlert, ExternalLink, Plug } from 'lucide-react';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, cn, Input, LoadingButton, Notice } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
@@ -91,7 +91,8 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
 
   const markOf = (index: number): Mark => {
     if (index < step || (index === 2 && status.state === 'ready')) return { tone: 'idle', done: true, label: 'Done' };
-    if (index === step) return status.state === 'failed' ? { tone: 'failed', label: 'Failed' } : { tone: 'waiting', label: 'Waiting for you' };
+    // Amber only where the browser is needed now (the surface gives it the primary): otherwise nothing waits for you.
+    if (index === step) return status.state === 'failed' ? { tone: 'failed', label: 'Failed' } : primary ? { tone: 'waiting', label: 'Waiting for you' } : { tone: 'idle', label: 'Next' };
     return { tone: 'idle', label: 'Not yet' };
   };
   const stepError = (index: number) => (error?.step === index ? <Notice tone="failed" className="mt-2">{error.text}</Notice> : null);
@@ -215,8 +216,9 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
             )
           }
         >
+          {/* Neutral: the step's dot already carries the red (the One Red Thing Rule). */}
           {status.state === 'failed' && status.lastTest?.error && error?.step !== 2 && (
-            <Notice tone="failed" className="mt-2">
+            <Notice icon={CircleAlert} className="mt-2">
               {status.lastTest.error} Check that the token is from this profile, and that {name} is open, then test again.
             </Notice>
           )}
