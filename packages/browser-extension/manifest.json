@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Halfdesk",
+  "version": "0.1.0",
+  "description": "Lets your Halfdesk AI Suites work in your own browser, signed in as you, each in its own tab group.",
+  "permissions": [
+    "debugger",
+    "activeTab",
+    "tabs",
+    "tabGroups",
+    "storage",
+    "nativeMessaging",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "lib/background.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Halfdesk",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1TteKknho0do4T6OxvE0ndvJA56au0432xRlhYWqlPhUZOCcQ7baIQHyhKfku6jFZkph7KlW1/c/cBGJ07bSzrC/uiip/qJWI+vQmxRaojcdlsJ6GLONBuGRmsEHMQjhU5Lx0NFrVWCtaujKPUELBAXU3V5DWim+mcWtARV0Ev8rmLCKqSPVunmWFPmZ44DfXjgCh7UTdqvpZTezdhntwJ1aEqb53MxXeYWiq1kr1NqI+BoItJFLf2ka0nn13+KjK/OedB1imbsSPAkRF4pKeEl3ae42iG/EOUe44gHLbF5LJ/Z6f6ds9X4RsHE1zL0Sogq8sYXegp+VrXnY/K1XOwIDAQAB"
+}

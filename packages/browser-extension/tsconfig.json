@@ -1,0 +1,23 @@
+// From the Playwright Extension (Copyright (c) Microsoft Corporation, Apache-2.0).
+// Modified by Halfdesk (2026): bundler module resolution and skipLibCheck, for TypeScript 7.
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "strict": true,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "rootDir": "src",
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "types": ["chrome"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "noEmit": true
+  },
+  "include": [
+    "src"
+  ],
+  "exclude": [
+    "src/ui"
+  ]
+}

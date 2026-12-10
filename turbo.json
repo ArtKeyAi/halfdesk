@@ -22,6 +22,12 @@
         "out/**"
       ]
     },
+    "@halfdesk/browser-extension#build": {
+      "outputs": [
+        "dist/**",
+        "release/**"
+      ]
+    },
     "typecheck": {
       "dependsOn": [
         "^typecheck"

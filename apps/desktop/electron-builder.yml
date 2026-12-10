@@ -22,6 +22,9 @@ extraResources:
   # downloads only this platform's Git, which the orchestrator finds at resources/git.
   - from: ../orchestrator/node_modules/dugite/git
     to: git
+  # M12: Halfdesk's browser extension, unpacked, for "Load the Halfdesk extension" (built by packages/browser-extension).
+  - from: ../../packages/browser-extension/dist
+    to: browser-extension
 npmRebuild: false
 # M8: a generic feed, so the build writes the update files: latest*.yml, the blockmaps and resources/app-update.yml.
 # The app sets its real feed (<server>/updates/<channel>/) at run time, so this URL is only a placeholder, and nothing
@@ -53,6 +56,9 @@ win:
       to: icons/icon.ico
     - from: build/icon-light.ico
       to: icons/icon-light.ico
+    # M12: the native messaging host's manifests and wrappers, which the installer registers (build/installer.nsh).
+    - from: build/browser-host
+      to: browser-host
 nsis:
   oneClick: true
   perMachine: false

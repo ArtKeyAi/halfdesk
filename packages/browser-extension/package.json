@@ -1,0 +1,20 @@
+{
+  "name": "@halfdesk/browser-extension",
+  "description": "Halfdesk's browser extension, a fork of the Playwright Extension.",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "vite build && node scripts/pack.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ui.json",
+    "pack": "node scripts/pack.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.10",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.3.8"
+  }
+}

@@ -167,6 +167,18 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      # M12: the browser extension's zip for the Chrome Web Store (packages/browser-extension/PUBLISHING.md). Every
+      # runner builds the same zip, so one uploads it. Its name doesn't start with halfdesk-, so the release job's
+      # download (halfdesk-*) leaves it out of the app's update feed.
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-extension-store-zip
+          path: packages/browser-extension/release/*.zip
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+
       # M8: the packaged app checks a fixture feed on 127.0.0.1 (this build, offered as the next version), downloads it
       # and verifies its sha512. A Mac without a Developer ID checks only and must offer the .dmg link. Linux runs the
       # AppImage under xvfb-run, Windows win-unpacked. The script fails on an id or a cookie in any update request.
