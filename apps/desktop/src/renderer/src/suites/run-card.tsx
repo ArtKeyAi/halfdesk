@@ -24,6 +24,7 @@ import { StatusMark } from './status-mark';
 import { useNow, useRun } from './use-runs';
 import { useWorkflows } from './use-workflows';
 import { modelOn, roleInfo } from '@/agents/models';
+import { alwaysFor } from '@/settings/ask';
 import { SaveTaskAsWorkflow } from './save-task';
 import { RunCost } from './run-cost';
 
@@ -87,7 +88,8 @@ function RunSkeleton({ compact }: { compact: boolean }) {
   );
 }
 
-type RequestUi = { state: PermissionState | QuestionState; error?: string | null; note?: string; answers?: Record<string, string> };
+/** `always`: the allow on its way, or given, was Always allow (M9). */
+type RequestUi = { state: PermissionState | QuestionState; error?: string | null; note?: string; answers?: Record<string, string>; always?: boolean };
 
 function RunView({
   run,
@@ -132,8 +134,8 @@ function RunView({
     }
   };
 
-  const answer = async (request: RunRequest, reply: RequestAnswer, sending: RequestUi['state'], done: RequestUi) => {
-    setRequests((current) => ({ ...current, [request.requestId]: { state: sending } }));
+  const answer = async (request: RunRequest, reply: RequestAnswer, sending: RequestUi, done: RequestUi) => {
+    setRequests((current) => ({ ...current, [request.requestId]: sending }));
     try {
       await call('runs.answer', { runId: run.id, requestId: request.requestId, answer: reply });
       setRequests((current) => ({ ...current, [request.requestId]: done }));
@@ -278,6 +280,8 @@ function RunView({
             const ui = requests[request.requestId] ?? { state: 'pending' };
             const flat = chat ? 'rounded-none border-0 border-t p-0 pt-3' : undefined;
             if (request.type === 'permission') {
+              // M9: Always allow remembers the tool (a command's first words) for this suite's chat and runs.
+              const rule = alwaysFor(request);
               return (
                 <div key={request.requestId} data-step={request.stepId} tabIndex={-1} className="rounded-md">
                   <PermissionCard
@@ -287,13 +291,21 @@ function RunView({
                     state={ui.state as PermissionState}
                     note={ui.note}
                     error={ui.error}
-                    onAllow={() => void answer(request, { type: 'permission', decision: 'allow' }, 'allowing', { state: 'allowed' })}
+                    always={ui.always}
+                    onAllow={() => void answer(request, { type: 'permission', decision: 'allow' }, { state: 'allowing' }, { state: 'allowed' })}
                     onDeny={(note) =>
-                      void answer(request, { type: 'permission', decision: 'deny', ...(note ? { message: note } : {}) }, 'denying', {
+                      void answer(request, { type: 'permission', decision: 'deny', ...(note ? { message: note } : {}) }, { state: 'denying' }, {
                         state: 'denied',
                         note: note || undefined,
                       })
                     }
+                    {...(rule
+                      ? {
+                          alwaysHint: rule,
+                          onAlways: () =>
+                            void answer(request, { type: 'permission', decision: 'allow', always: true }, { state: 'allowing', always: true }, { state: 'allowed', always: true }),
+                        }
+                      : {})}
                   />
                 </div>
               );
@@ -307,7 +319,7 @@ function RunView({
                   state={ui.state as QuestionState}
                   answers={ui.answers}
                   error={ui.error}
-                  onSubmit={(answers) => void answer(request, { type: 'question', answers }, 'sending', { state: 'answered', answers })}
+                  onSubmit={(answers) => void answer(request, { type: 'question', answers }, { state: 'sending' }, { state: 'answered', answers })}
                 />
               </div>
             );

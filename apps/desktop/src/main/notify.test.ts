@@ -73,6 +73,25 @@ describe('notifications', () => {
     expect(toasts.shown[0]!.closed).toBe(true);
   });
 
+  it('M9: a one-off notice shows only while the window is not active, and a click runs its handler', () => {
+    toasts.shown.length = 0;
+    let active = true;
+    const notifier = createNotifier({ isWindowActive: () => active, open: vi.fn() });
+    const opened = vi.fn();
+
+    notifier.notice({ title: 'Run 14 finished', body: 'Blog · Weekly newsletter' }, opened);
+    active = false;
+    notifier.notice({ title: 'Run 15 finished', body: 'Blog · Weekly newsletter' }, opened);
+    notifier.notice({ title: 'Run 16 failed', body: 'Blog · Weekly newsletter' }, vi.fn());
+    expect(toasts.shown.map((toast) => toast.options.title)).toEqual(['Run 15 finished', 'Run 16 failed']);
+
+    toasts.shown[0]!.handlers['click']!();
+    expect(opened).toHaveBeenCalledOnce();
+    // On quit, one still in the notification center goes too.
+    notifier.closeAll();
+    expect(toasts.shown[1]!.closed).toBe(true);
+  });
+
   it("a done-check instance records its toasts and never creates a real one (M6b: Electron would write a Start-menu shortcut)", () => {
     toasts.shown.length = 0;
     const recorded: Array<{ title: string; body: string }> = [];

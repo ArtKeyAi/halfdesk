@@ -29,6 +29,9 @@ const titles: Record<AttentionKind, string> = {
   agentAsk: 'Another agent needs your click',
 };
 
+/** One-off notices kept for their click at most; an older one still shows, it just no longer opens anything. */
+const MAX_NOTICES = 20;
+
 /**
  * OS notifications for what waits for you: one per item, and only while the window is closed, hidden or unfocused.
  * Every id is remembered once seen, so an item that arrived while you were looking never notifies later.
@@ -48,6 +51,8 @@ export function createNotifier(options: {
    * the toast stays in the notification center, so `close` isn't taken as a dismissal.
    */
   const shown = new Map<string, Toast>();
+  /** One-off notices (M9: a background task ended), kept for their click like `shown`; the oldest are let go. */
+  const notices = new Set<Toast>();
 
   function show(item: AttentionItem): void {
     const notification = toastOf({ title: notificationTitle(titles[item.kind]), body: `${item.suiteName} · ${item.title}` });
@@ -76,6 +81,21 @@ export function createNotifier(options: {
       for (const item of fresh) show(item);
     },
     /**
+     * M9: a one-off notice, such as a background task the chat started ending, shown only while the window isn't in
+     * front (the same rule as what waits for you). A click runs `onClick`.
+     */
+    notice(toast: { title: string; body: string }, onClick: () => void): void {
+      if (options.isWindowActive() || !supported()) return;
+      const notification = toastOf({ title: notificationTitle(toast.title), body: toast.body });
+      notification.on('click', () => {
+        notices.delete(notification);
+        onClick();
+      });
+      notices.add(notification);
+      if (notices.size > MAX_NOTICES) notices.delete(notices.values().next().value!);
+      notification.show();
+    },
+    /**
      * The one-time notice on the first close. Clicking it opens the window again. With no tray (plain GNOME) nothing
      * else shows that Halfdesk still runs, so it says where to find it.
      */
@@ -99,6 +119,8 @@ export function createNotifier(options: {
     closeAll(): void {
       for (const notification of shown.values()) notification.close();
       shown.clear();
+      for (const notification of notices) notification.close();
+      notices.clear();
       notice?.close();
       notice = null;
     },

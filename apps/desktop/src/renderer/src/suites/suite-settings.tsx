@@ -1,7 +1,18 @@
-import { AGENT_NAMES, type AgentId, type AgentInfo, type ModelPick, type ModelsState, type SuiteDetail, type SuiteSettings as Settings, type Role } from '@halfdesk/types';
-import { AppWindow, Check, FileArchive, FolderOpen, ListTree, MonitorUp, Trash2, TriangleAlert } from 'lucide-react';
-import { RadioGroup } from 'radix-ui';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import {
+  AGENT_NAMES,
+  askTitle,
+  effectiveAsk,
+  type AgentId,
+  type AgentInfo,
+  type AskLevel,
+  type ModelPick,
+  type ModelsState,
+  type SuiteDetail,
+  type SuiteSettings as Settings,
+  type Role,
+} from '@halfdesk/types';
+import { AppWindow, FileArchive, FolderOpen, ListTree, MonitorUp, Trash2, TriangleAlert } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@halfdesk/ui';
 import { AlertDialogTrigger } from '@halfdesk/ui';
 import { Label } from '@halfdesk/ui';
@@ -13,7 +24,8 @@ import { Term } from '@/components/term';
 import { platform } from '@/lib/api';
 import { call, errorMessage, listen } from '@/lib/data';
 import { useInstant } from '@halfdesk/ui';
-import { cn } from '@halfdesk/ui';
+import { AllowedList, askOptions, FullAutoBadge, useAsk } from '@/settings/ask';
+import { OptionList } from '@/settings/option-list';
 import { modes } from './describe';
 import { RemoveSuiteDialog } from './remove-suite';
 import { SourceSection } from './source-section';
@@ -25,11 +37,14 @@ import { ModelPicker } from '@/agents/model-picker';
 import { modelOf, pickName, roleInfo, roleModelText, roleOrder, withEffort } from '@/agents/models';
 import { useModels } from '@/agents/use-models';
 
-type Change = { mode?: SuiteDetail['settings']['mode']; autoApprove?: boolean; agentId?: AgentId | null; models?: Settings['models'] };
+type Change = { mode?: SuiteDetail['settings']['mode']; autoApprove?: boolean; agentId?: AgentId | null; models?: Settings['models']; ask?: AskLevel | null };
+
+/** The suite's ask level option that follows the app's. */
+const APP_ASK = 'app';
 
 const DEFAULT_AGENT = 'default';
 
-/** How the suite runs: mode, agent, models and approvals. Every change saves at once. */
+/** How the suite runs: mode, how much it asks, agent, models and approvals. Every change saves at once. */
 export function SuiteSettings({
   suite,
   running,
@@ -49,7 +64,10 @@ export function SuiteSettings({
   const desktop = useDesktopActions(suite);
   const [optimizing, setOptimizing] = useState<'sending' | 'sent' | null>(null);
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
+  // M9: the app's level, for "Same as the app (…)" and the badge.
+  const { ask: appAsk } = useAsk();
   const settings = suite.settings;
+  const askLevel = appAsk ? effectiveAsk(appAsk.level, settings.ask) : (settings.ask ?? null);
 
   useEffect(() => {
     const stop = listen((event) => {
@@ -84,6 +102,12 @@ export function SuiteSettings({
     }
   };
 
+  // M9: removing a rule changes the suite's settings; the detail is read again so the list follows.
+  const forget = async (ruleId: string) => {
+    await call('ask.forget', { suiteId: suite.id, ruleId });
+    onSuite(await call('suites.get', { suiteId: suite.id }));
+  };
+
   const defaultAgent = agents?.find((agent) => agent.isDefault);
   const installed = (agents ?? []).filter((agent) => agent.installed);
 
@@ -99,6 +123,39 @@ export function SuiteSettings({
           options={modes}
           disabled={saving !== null}
           onChange={(mode) => void save({ mode })}
+        />
+      </Setting>
+
+      <Setting title="How much to ask" busy={saving === 'ask'} aside={askLevel === 'nothing' && <FullAutoBadge className="appear" />}>
+        <OptionList
+          label="How much to ask"
+          value={settings.ask ?? APP_ASK}
+          options={[
+            {
+              value: APP_ASK,
+              label: appAsk ? `Same as the app (${askTitle(appAsk.level)})` : 'Same as the app',
+              hint: 'Follows Settings → How much should Halfdesk ask?',
+            },
+            ...askOptions,
+          ]}
+          disabled={saving !== null}
+          onChange={(level) => void save({ ask: level === APP_ASK ? null : level })}
+        />
+        {askLevel === 'nothing' && (
+          <Notice icon={TriangleAlert} className="appear mt-2">
+            {suite.name} doesn’t ask before anything: its chat’s cards and its gates approve themselves, paying, publishing, sending and deleting included, and its
+            runs go in Auto, whatever Mode and Approve all future runs say.
+          </Notice>
+        )}
+      </Setting>
+
+      <Setting title="Allowed without asking">
+        <p className="mb-2.5 text-caption text-fg-tertiary">What you chose Always allow for, in this suite’s chat and runs. Remove one and it asks again.</p>
+        <AllowedList
+          label={`Allowed without asking in ${suite.name}`}
+          rules={settings.allowed ?? []}
+          empty="Nothing yet. When you choose Always allow on a card or an agent’s prompt in this suite, it shows here."
+          onForget={forget}
         />
       </Setting>
 
@@ -213,65 +270,27 @@ export function SuiteSettings({
   );
 }
 
-function Setting({ title, busy, htmlFor, children }: { title: string; busy?: boolean; htmlFor?: string; children: ReactNode }) {
+function Setting({ title, busy, htmlFor, aside, children }: { title: string; busy?: boolean; htmlFor?: string; aside?: ReactNode; children: ReactNode }) {
+  const heading = htmlFor ? (
+    <Label htmlFor={htmlFor} className="mb-2 block">
+      {title}
+    </Label>
+  ) : (
+    <h3 className="mb-2 text-label text-fg">{title}</h3>
+  );
   return (
     <section className="min-w-0" aria-busy={busy || undefined}>
-      {htmlFor ? (
-        <Label htmlFor={htmlFor} className="mb-2 block">
-          {title}
-        </Label>
+      {aside !== undefined ? (
+        // The aside (a badge) sits on the heading's line, so it comes and goes without moving the setting below it.
+        <div className="mb-2 flex h-5 items-center gap-2 [&>*:first-child]:mb-0">
+          {heading}
+          {aside}
+        </div>
       ) : (
-        <h3 className="mb-2 text-label text-fg">{title}</h3>
+        heading
       )}
       {children}
     </section>
-  );
-}
-
-/** One of a few options, each with a line on what it means. The chosen one shows a check at its end. */
-function OptionList<T extends string>({
-  label,
-  value,
-  options,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: Array<{ value: T; label: string; hint: string }>;
-  disabled?: boolean;
-  onChange: (value: T) => void;
-}) {
-  const id = useId();
-  return (
-    <RadioGroup.Root
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onValueChange={(next) => next !== value && onChange(next as T)}
-      className="flex flex-col gap-1.5"
-    >
-      {options.map((option) => (
-        <RadioGroup.Item
-          key={option.value}
-          value={option.value}
-          aria-describedby={`${id}-${option.value}`}
-          className="flex w-full min-w-0 items-start gap-3 rounded-sm border border-border px-3 py-2 text-left transition-colors duration-120 ease-out enabled:hover:bg-bg-muted data-[state=checked]:border-border-strong data-[state=checked]:bg-bg-emphasis"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block text-body text-fg">{option.label}</span>
-            <span id={`${id}-${option.value}`} className="block text-caption text-fg-secondary">
-              {option.hint}
-            </span>
-          </span>
-          <Check
-            className={cn('mt-0.5 size-4 shrink-0 text-fg transition-opacity duration-120 ease-out', option.value !== value && 'opacity-0')}
-            strokeWidth={1.75}
-            aria-hidden
-          />
-        </RadioGroup.Item>
-      ))}
-    </RadioGroup.Root>
   );
 }
 

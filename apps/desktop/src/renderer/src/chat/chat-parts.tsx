@@ -1,4 +1,4 @@
-import type { AgentInfo, RunId, RunInfo, ToolKind } from '@halfdesk/types';
+import type { AgentInfo, ToolKind } from '@halfdesk/types';
 import {
   Activity,
   Ban,
@@ -30,14 +30,12 @@ import { Notice } from '@halfdesk/ui';
 import { Spinner } from '@halfdesk/ui';
 import { formatCount, formatUsd, plural } from '@halfdesk/ui';
 import { cn } from '@halfdesk/ui';
-import { showAgents } from '@/lib/agents-panel';
 import { call, listen } from '@/lib/data';
-import { runMarkOf, runTitle, startedByLabel } from '@/suites/describe';
+import { alwaysFor } from '@/settings/ask';
 import { LiveReviewCard } from '@/suites/review-card';
-import { StatusMark } from '@/suites/status-mark';
-import { useRun } from '@/suites/use-runs';
-import { useWorkflows } from '@/suites/use-workflows';
-import { ConfirmCard, KeyCard } from './action-cards';
+import { ButtonsRow, ConfirmCard, DoneLine, KeyCard } from './action-cards';
+import { PlanCard } from './plan-card';
+import { RunProgressCard } from './run-progress-card';
 import { LiveSuggestionCard } from './suggestion-card';
 import { useChatActions } from './chat-context';
 import type { ChatPart, ToolEntry, ToolStatus, TurnEnd, TurnUsage } from './chat-log';
@@ -99,7 +97,7 @@ export function DataPart({ data }: { data: PartData }) {
     case 'question':
       return <QuestionPart part={part} />;
     case 'run':
-      return <RunLine runId={part.runId} className={enter} />;
+      return <RunProgressCard runId={part.runId} className={enter} />;
     case 'review':
       return <LiveReviewCard reviewId={part.reviewId} suiteId={chatId === 'app' ? null : chatId} className={enter} />;
     case 'suggestion':
@@ -108,6 +106,12 @@ export function DataPart({ data }: { data: PartData }) {
       return <ConfirmCard part={part} />;
     case 'keyInput':
       return <KeyCard part={part} />;
+    case 'plan':
+      return <PlanCard part={part} />;
+    case 'done':
+      return <DoneLine part={part} className={enter} />;
+    case 'buttons':
+      return <ButtonsRow part={part} className={enter} />;
     case 'notice':
       return part.level === 'error' ? (
         <Notice tone="failed" className={enter}>
@@ -211,50 +215,6 @@ export function ToolLine({ tool, className }: { tool: ToolEntry; className?: str
         </span>
       </button>
     </div>
-  );
-}
-
-// ---- Runs -------------------------------------------------------------------------------------------
-
-/**
- * A run the chat started, as one quiet line: what it is and its status. Its steps, approvals and messages live in the
- * Agents panel, which the line opens at this run.
- */
-function RunLine({ runId, className }: { runId: RunId; className?: string }) {
-  const { run, error } = useRun(runId);
-  return (
-    <div className={cn('min-w-0', className)}>
-      <button
-        type="button"
-        onClick={(event) => showAgents({ runId }, { instant: event.detail === 0 })}
-        title={error ? `Couldn't load this run: ${error}` : undefined}
-        className="flex min-h-6 w-full min-w-0 items-center gap-2 rounded-xs text-left text-caption text-fg-secondary hover:text-fg"
-      >
-        <Workflow className="size-3.5 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
-        {run ? <RunLineText run={run} /> : <span className="min-w-0 flex-1 truncate">Started a run</span>}
-        <span className="shrink-0 text-fg underline underline-offset-2">View</span>
-      </button>
-    </div>
-  );
-}
-
-function RunLineText({ run }: { run: RunInfo }) {
-  const title = runTitle(run, useWorkflows(run.suiteId, undefined));
-  const mark = runMarkOf(run);
-  // Older transcripts also hold runs started elsewhere (the dashboard, a schedule); those say who started them.
-  const by = run.startedBy && run.startedBy !== 'chat' ? startedByLabel(run.startedBy) : null;
-  const what = by ? `Run ${run.number} started ${by}` : `Started run ${run.number}`;
-  return (
-    <>
-      <span className="min-w-0 flex-1 truncate tabular-nums" title={title && title.text.length > 40 ? title.text : undefined}>
-        {what}
-        {title && <span className="text-fg"> · {title.text}</span>}
-      </span>
-      <span className="flex shrink-0 items-center gap-1.5">
-        <StatusMark mark={mark} />
-        {mark.label}
-      </span>
-    </>
   );
 }
 
@@ -372,20 +332,35 @@ export function Thinking({ text, running }: { text: string; running: boolean }) 
 
 function PermissionPart({ part, outcome }: { part: Extract<ChatPart, { type: 'permission' }>; outcome: 'allowed' | 'denied' | null }) {
   const { answers, agentName, answerPermission, recordsAnswers } = useChatActions();
+  // M9: which allow is on its way (the answer's state only says "allowing").
+  const [always, setAlways] = useState(false);
   const answer = answers.get(part.requestId);
   const local = answer?.type === 'permission' ? answer : undefined;
   const recorded = part.answer?.type === 'permission' ? part.answer : null;
   const asker = part.fromSubagent ? `${agentName}’s subagent` : agentName;
+  const rule = alwaysFor(part.request);
   const props = {
     request: part.request,
     agentName: asker,
-    onAllow: () => answerPermission(part.requestId, 'allow'),
+    onAllow: () => {
+      setAlways(false);
+      answerPermission(part.requestId, 'allow');
+    },
     onDeny: (note: string) => answerPermission(part.requestId, 'deny', note || undefined),
+    ...(rule
+      ? {
+          onAlways: () => {
+            setAlways(true);
+            answerPermission(part.requestId, 'allow', undefined, true);
+          },
+          alwaysHint: rule,
+        }
+      : {}),
   };
 
   // The transcript records the answer: that's exact.
   if (recorded) {
-    return <PermissionCard {...props} state={recorded.decision === 'allow' ? 'allowed' : 'denied'} note={recorded.message} />;
+    return <PermissionCard {...props} state={recorded.decision === 'allow' ? 'allowed' : 'denied'} note={recorded.message} always={recorded.always === true} />;
   }
   // Only transcripts from before answers were recorded need the answer guessed from what the agent did next.
   const guess = recordsAnswers ? null : outcome;
@@ -403,7 +378,7 @@ function PermissionPart({ part, outcome }: { part: Extract<ChatPart, { type: 'pe
           ? (guess ?? 'allowed')
           : 'pending';
 
-  return <PermissionCard {...props} state={state} note={local?.note} error={local?.error} />;
+  return <PermissionCard {...props} state={state} note={local?.note} error={local?.error} always={always} />;
 }
 
 function QuestionPart({ part }: { part: Extract<ChatPart, { type: 'question' }> }) {

@@ -24,6 +24,7 @@ import { platform } from '@/lib/api';
 import { call, errorMessage } from '@/lib/data';
 import { DataScope } from '@/lib/data-scope';
 import { AboutSection } from './about-section';
+import { AskSection } from './ask-section';
 import { HelpSection } from './help-section';
 import { UpdatesSection } from './updates-section';
 import { OtherAgentsSection } from './agents-section';
@@ -39,10 +40,10 @@ const themes: Array<{ value: AppTheme; label: string }> = [
 ];
 
 /**
- * The app's settings: which models do which work (M6b, from the orchestrator), then the app's own settings (M6), kept
- * by main rather than the orchestrator, so they answer while it's down: the theme, Start at login (on until the user
- * turns it off, 2026-12-04), how Halfdesk keeps running in the tray (in the background on a desktop with no tray, plain
- * GNOME), Help (the Welcome page and the shortcuts) and About. The chat changes the theme and Start at login with
+ * The app's settings: how much Halfdesk asks (M9) and which models do which work (M6b), from the orchestrator, then the
+ * app's own settings (M6), kept by main rather than the orchestrator, so they answer while it's down: the theme, Start
+ * at login (on until the user turns it off, 2026-12-04), how Halfdesk keeps running in the tray (in the background on a
+ * desktop with no tray, plain GNOME), Help (the Welcome page and the shortcuts) and About. The chat changes the theme and Start at login with
  * `settings_set`, which the orchestrator asks main for (`app.settingsRequest`).
  */
 export function SettingsPage() {
@@ -96,6 +97,7 @@ function Settings() {
   return (
     <div className="px-6 pt-5 pb-16">
       <div className="flex max-w-[640px] flex-col gap-10">
+        <AskSection />
         <ModelsSettings />
         <section aria-labelledby={`${themeId}-appearance`}>
           <h2 id={`${themeId}-appearance`} className="text-title-sm text-fg">

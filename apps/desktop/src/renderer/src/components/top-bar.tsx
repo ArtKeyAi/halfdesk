@@ -4,8 +4,10 @@ import { AttentionButton } from '@/attention/attention-button';
 import { AgentActivity } from '@/components/agent-activity';
 import { OrchestratorStatus } from '@/components/orchestrator-status';
 import { platform } from '@/lib/api';
+import { openAppPage } from '@/lib/navigate';
 import { useOpenDashboard } from '@/lib/rail';
-import { cn } from '@halfdesk/ui';
+import { useAsk } from '@/settings/ask';
+import { cn, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 
 // On Windows and Linux the OS draws the window controls over the right end of the bar. The Window Controls Overlay
 // env() values give the free area; without an overlay (macOS) they fall back to the full width, so nothing is reserved.
@@ -39,7 +41,8 @@ export function TopBarPortal({ slot, children }: { slot: Slot; children: ReactNo
 }
 
 /**
- * The integrated top bar over the work area: page title on the left; on the right, the orchestrator when it's in trouble, what waits for you, and the Agents button.
+ * The integrated top bar over the work area: page title on the left; on the right, "Full auto" while Halfdesk asks
+ * before nothing (M9), the orchestrator when it's in trouble, what waits for you, and the Agents button.
  * While a dashboard is open it's that dashboard's bar too: its request box in the middle, its buttons before the app's.
  */
 export function TopBar({
@@ -76,6 +79,8 @@ export function TopBar({
       {/* At its natural width, so a count or label that grows is measured rather than squeezed. */}
       <div ref={bar.right} className="flex w-max shrink-0 items-center gap-4 justify-self-end">
         <div ref={actionsRef} className="no-drag flex items-center gap-0.5 empty:hidden" />
+        {/* First of the app's own: it comes and goes without moving what waits or Agents. */}
+        <FullAuto />
         {/* Shown only when it isn't simply running, and before what waits and Agents, so they never move when it comes and goes. */}
         <OrchestratorStatus />
         <AttentionButton />
@@ -83,6 +88,30 @@ export function TopBar({
         <AgentActivity />
       </div>
     </header>
+  );
+}
+
+/**
+ * M9: the app asks before nothing ("How much should Halfdesk ask?" is Nothing). A quiet badge with the waiting dot,
+ * since nothing will wait for you; it opens Settings, where the level is changed.
+ */
+function FullAuto() {
+  const { ask } = useAsk();
+  if (ask?.level !== 'nothing') return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={() => openAppPage('settings')}
+          className="pressable no-drag inline-flex h-6 items-center gap-1.5 rounded-xs bg-bg-muted px-2 text-caption text-fg-secondary transition-[opacity,background-color] duration-180 ease-out hover:bg-bg-emphasis hover:text-fg starting:opacity-0 motion-reduce:duration-120"
+        >
+          <StatusDot tone="waiting" />
+          Full auto
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-[280px]">Halfdesk doesn’t ask before anything, paying and deleting included. Change it in Settings.</TooltipContent>
+    </Tooltip>
   );
 }
 

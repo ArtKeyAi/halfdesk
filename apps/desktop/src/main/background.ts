@@ -1,4 +1,4 @@
-import type { EventOf, OrchestratorEvents, OrchestratorStatus, SuiteId } from '@halfdesk/types';
+import type { ChatId, EventOf, OrchestratorEvents, OrchestratorStatus, RunId, SuiteId } from '@halfdesk/types';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, powerMonitor, powerSaveBlocker } from 'electron';
@@ -26,9 +26,10 @@ const warn =
   };
 
 /**
- * What main does for the app while it runs, window or not: the tray, notifications, keeping the computer awake while
- * agents work, and telling the orchestrator when the computer wakes. It hears every orchestrator event and status,
- * including while there's no window to forward them to.
+ * What main does for the app while it runs, window or not: the tray, notifications (what waits for you, and M9's
+ * `notify` when a background task the chat started ends), keeping the computer awake while agents work, and telling
+ * the orchestrator when the computer wakes. It hears every orchestrator event and status, including while there's no
+ * window to forward them to.
  */
 export function createBackground(deps: {
   request: Orchestrator['request'];
@@ -54,6 +55,15 @@ export function createBackground(deps: {
   let attentionVersion = 0;
   let blockerId: number | null = null;
   let disposed = false;
+
+  /**
+   * M9: a notice's click shows the window on its chat (a suite's chat opens with its suite) and, for a run, the Agents
+   * panel at it, as the waiting list's rows do. The app chat isn't a page main can name, so the window opens as it was.
+   */
+  const openChat = (chatId: ChatId | null, runId: RunId | null) => {
+    showWindow(chatId && chatId !== 'app' ? chatId : undefined);
+    if (runId) void request('activity.show', { runId }).catch(warn('Opening the run failed'));
+  };
 
   const setTray = (patch: Partial<TrayState>) => {
     trayState = { ...trayState, ...patch };
@@ -124,6 +134,9 @@ export function createBackground(deps: {
         void readPaused();
       } else if (event.name === 'activity.changed') {
         keepAwake(event.payload.length > 0);
+      } else if (event.name === 'notify') {
+        const { title, body, chatId, runId } = event.payload;
+        notifier.notice({ title, body }, () => openChat(chatId, runId));
       }
     },
     showTrayNotice: (tray: boolean) => notifier.showTrayNotice(tray),

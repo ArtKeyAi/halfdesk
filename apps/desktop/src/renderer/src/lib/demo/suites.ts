@@ -2,7 +2,9 @@ import type {
   ActivityItem,
   AgentEvent,
   AgentId,
+  AllowRule,
   AppApi,
+  AskState,
   CostEstimate,
   Feedback,
   GatedAction,
@@ -27,7 +29,7 @@ import type {
   Usage,
   WorkflowInfo,
 } from '@halfdesk/types';
-import { undoState } from '@halfdesk/types';
+import { toolRule, undoState } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 import { seoCollections, worstSeoCollections } from './records';
 
@@ -39,6 +41,7 @@ import { seoCollections, worstSeoCollections } from './records';
  */
 
 type Method =
+  | 'ask.forget'
   | 'suites.list'
   | 'suites.get'
   | 'suites.add'
@@ -142,6 +145,16 @@ export function suitesDemo(context: DemoContext): Record<string, Handler> {
       if (run) return { entry, run };
     }
     throw new Error(`There's no run with the id ${runId}. It may belong to a suite that was removed.`);
+  };
+
+  /** Saves an "Always allow this" for the suite, once (M9). */
+  const remember = (entry: Entry, rule: Omit<AllowRule, 'id' | 'at'> | null) => {
+    if (!rule) return;
+    const settings = entry.detail.settings;
+    const kept = settings.allowed ?? [];
+    if (kept.some((item) => item.kind === rule.kind && item.name === rule.name && item.prefix === rule.prefix)) return;
+    settings.allowed = [...kept, { ...rule, id: `r${Date.now().toString(36)}`, at: Date.now() }];
+    emitSuites(true);
   };
 
   const summaries = () => entries.map(summaryOf);
@@ -509,8 +522,20 @@ export function suitesDemo(context: DemoContext): Record<string, Handler> {
       if (change.mode !== undefined) settings.mode = change.mode;
       if (change.autoApprove !== undefined) settings.autoApprove = change.autoApprove;
       if (change.agentId !== undefined) settings.agentId = change.agentId;
+      // M9: null follows the app's level again.
+      if (change.ask === null) delete settings.ask;
+      else if (change.ask !== undefined) settings.ask = change.ask;
       emitSuites(true);
       return detailOf(entry);
+    },
+    // M9: a suite's "Allowed without asking" lives in its settings; the ask demo keeps the app chat's and wraps this.
+    'ask.forget': async ({ suiteId, ruleId }) => {
+      await sleep(200);
+      if (suiteId === null) throw new Error('The app chat’s rules are kept by the ask demo.');
+      const settings = entryOf(suiteId).detail.settings;
+      settings.allowed = (settings.allowed ?? []).filter((rule) => rule.id !== ruleId);
+      emitSuites(true);
+      return (await context.request('ask.get', {})) as AskState;
     },
     'suites.optimize': async ({ suiteId }) => {
       await sleep(400);
@@ -620,6 +645,10 @@ export function suitesDemo(context: DemoContext): Record<string, Handler> {
       const { entry, run } = runOf(runId);
       const request = run.requests.find((r) => r.requestId === requestId);
       if (!request) throw new Error('That request was already answered or withdrawn.');
+      // M9: Always allow is remembered for the suite, as the orchestrator does, so its settings list it.
+      if (answer.type === 'permission' && answer.decision === 'allow' && answer.always && request.type === 'permission') {
+        remember(entry, toolRule(request.toolName, request.kind === 'execute' ? request.detail : null));
+      }
       const waiter = lives.get(run.id)?.waiters.get(`request:${requestId}`);
       if (waiter) {
         lives.get(run.id)!.waiters.delete(`request:${requestId}`);
@@ -1432,7 +1461,14 @@ function demoEntries(now: number): Entry[] {
   const support = entry(
     suite('support1', 'Support inbox triage', 'support-triage', {
       description: 'Sorts new support mail, drafts replies and sends them once you approve.',
-      settings: { mode: 'manual' },
+      settings: {
+        mode: 'manual',
+        // M9: what Always allow remembered for this suite.
+        allowed: [
+          { id: 'rsup01', kind: 'tool', name: 'Bash', prefix: 'npm test', label: 'Commands that start with npm test', at: now - 3 * day },
+          { id: 'rsup02', kind: 'action', name: 'records.delete', prefix: null, label: 'Delete rows from your collections', at: now - 50 * minute },
+        ],
+      },
       inputs: [
         field('inbox', 'choice', 'Inbox', { required: true, default: 'support@', options: ['support@', 'billing@'] }),
         field('since', 'text', 'Since', { default: 'yesterday', description: 'How far back to read, in plain words.' }),
@@ -1456,7 +1492,8 @@ function demoEntries(now: number): Entry[] {
   const photos = entry(
     suite('photos01', 'Product photos', 'product-photos', {
       description: 'Plans the shoot list, retouches the photos and uploads them to the shop.',
-      settings: { mode: 'auto', agentId: 'opencode' },
+      // M9: this suite asks before nothing (Full auto), whatever the app's level.
+      settings: { mode: 'auto', agentId: 'opencode', ask: 'nothing' },
       hasManifest: false,
       agents: [
         { name: 'shoot-list', description: 'Plans which photos each product needs.' },
@@ -2022,7 +2059,7 @@ function worstEntries(now: number): Entry[] {
   const japanese = entry(
     suite('wrst0004', '四半期レポートの自動作成と配信', 'shihanki', {
       description: '数値を集計し、グラフを作成して、取締役会に送信します。',
-      settings: { mode: 'auto', agentId: 'antigravity' },
+      settings: { mode: 'auto', agentId: 'antigravity', ask: 'everything', allowed: worstRules(now) },
     }),
     {
       plan: [
@@ -2238,4 +2275,24 @@ function worstActivity(now: number): ActivityItem[] {
     label: `${longName} · step-${String(i + 1).padStart(2, '0')}`,
     since: now - (i + 1) * 3 * day,
   }));
+}
+
+/** M9 worst case: many rules, long labels, a command with non-Latin words, and one with no label. */
+function worstRules(now: number): AllowRule[] {
+  const long =
+    'Commands that start with pwsh -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\Documents\\Halfdesk\\scripts\\render-every-chart-for-the-board-pack.ps1';
+  return [
+    { id: 'rw01', kind: 'tool', name: 'Bash', prefix: 'pwsh', label: long, at: now - 10_000 },
+    { id: 'rw02', kind: 'tool', name: 'mcp__northwind_warehouse__query_reporting_warehouse_with_row_level_security_and_audit', prefix: null, label: '', at: now - 3_600_000 },
+    { id: 'rw03', kind: 'action', name: 'market.submit', prefix: null, label: 'Send a suite to the Marketplace for review', at: now - 86_400_000 },
+    { id: 'rw04', kind: 'tool', name: 'Bash', prefix: 'グラフ 作成', label: 'Commands that start with グラフ 作成', at: now - 9 * 86_400_000 },
+    ...Array.from({ length: 12 }, (_, i): AllowRule => ({
+      id: `rw1${i}`,
+      kind: i % 2 ? 'action' : 'tool',
+      name: i % 2 ? 'records.delete' : 'Edit',
+      prefix: null,
+      label: i % 2 ? `Delete rows from the collection number ${i + 1}` : 'Edit, any use',
+      at: now - (10 + i) * 86_400_000,
+    })),
+  ];
 }

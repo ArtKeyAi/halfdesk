@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { StatusDot } from '../components/status-dot';
 import { Input } from '../components/input';
 import { LoadingButton } from '../components/spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '../components/tooltip';
 import { cn } from '../lib/utils';
 
 /** What the tool does; the app's own tool kinds are assignable to it. */
@@ -43,6 +44,15 @@ type PermissionCardProps = {
   error?: string | null;
   onAllow: () => void;
   onDeny: (note: string) => void;
+  /**
+   * M9: "Always allow" beside Allow, so the same is allowed without asking from now on. Absent: not offered (a script
+   * card, a chained command, or a host without rules).
+   */
+  onAlways?: () => void;
+  /** What Always allow remembers, in its tooltip ("Commands that start with npm test"). Needs a TooltipProvider. */
+  alwaysHint?: string;
+  /** The allow on its way, or given, was Always allow: its button spins, and the answered line says so. */
+  always?: boolean;
   className?: string;
 };
 
@@ -51,7 +61,7 @@ type PermissionCardProps = {
  * Deny (not on a script card: no agent reads it). Standalone, so the chat (M3) shows the same card. Once answered it
  * folds to one line.
  */
-export function PermissionCard({ request, agentName, state, note, error, onAllow, onDeny, className }: PermissionCardProps) {
+export function PermissionCard({ request, agentName, state, note, error, onAllow, onDeny, onAlways, alwaysHint, always = false, className }: PermissionCardProps) {
   const titleId = useId();
   const noteId = useId();
   const [draft, setDraft] = useState('');
@@ -59,7 +69,7 @@ export function PermissionCard({ request, agentName, state, note, error, onAllow
 
   if (state === 'allowed' || state === 'denied' || state === 'cancelled') {
     const Icon = state === 'allowed' ? Check : state === 'denied' ? Ban : Minus;
-    const verb = state === 'allowed' ? 'Allowed' : state === 'denied' ? 'Denied' : 'Withdrawn';
+    const verb = state === 'allowed' ? (always ? 'Always allowed' : 'Allowed') : state === 'denied' ? 'Denied' : 'Withdrawn';
     return (
       <div className={cn('flex min-w-0 items-start gap-2 py-0.5 text-caption text-fg-secondary', className)}>
         <Icon className="mt-px size-3.5 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
@@ -153,10 +163,27 @@ export function PermissionCard({ request, agentName, state, note, error, onAllow
         <LoadingButton loading={state === 'denying'} disabled={state === 'allowing'} onClick={() => onDeny(script ? '' : draft.trim())}>
           Deny
         </LoadingButton>
-        <LoadingButton variant="primary" loading={state === 'allowing'} disabled={state === 'denying'} onClick={onAllow}>
+        {onAlways && <AlwaysButton hint={alwaysHint} loading={state === 'allowing' && always} disabled={state === 'denying' || (state === 'allowing' && !always)} onClick={onAlways} />}
+        <LoadingButton variant="primary" loading={state === 'allowing' && !always} disabled={state === 'denying' || (state === 'allowing' && always)} onClick={onAllow}>
           Allow
         </LoadingButton>
       </div>
     </section>
+  );
+}
+
+/** Always allow, with what it remembers in a tooltip when the caller knows it. */
+function AlwaysButton({ hint, loading, disabled, onClick }: { hint?: string; loading: boolean; disabled: boolean; onClick: () => void }) {
+  const button = (
+    <LoadingButton loading={loading} disabled={disabled} onClick={onClick}>
+      Always allow
+    </LoadingButton>
+  );
+  if (!hint) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent className="max-w-[280px]">Won’t ask again for: {hint}</TooltipContent>
+    </Tooltip>
   );
 }

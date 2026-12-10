@@ -1,13 +1,15 @@
-import type { AgentEvent, AgentId, ChatAnswer, ChatId, ChatInfo, ChatItem, ChatSession, PermissionMode, RunInfo } from '@halfdesk/types';
-import { RpcError } from '@halfdesk/types';
+import type { AgentEvent, AgentId, AllowRule, AskLevel, ChatAnswer, ChatId, ChatInfo, ChatItem, ChatSession, PermissionMode, RunInfo } from '@halfdesk/types';
+import { RpcError, toolRule } from '@halfdesk/types';
+import { REMEMBER } from './ask';
 import { reviewChat } from './learning';
 import { adjustReply, suggestionChat } from './suggestions';
 import type { DemoContext, Handler } from './backend';
 
 /**
  * Development only: demo data for the chats (M3 task 7). A scripted agent answers by keyword:
- * "key" opens the secure key card, "undo" a confirm card, "Run…" starts a run through the app, and anything else
- * streams a reply with tools, a subagent and a permission card. "Demo" opens a fresh chat; "Worst case" opens a
+ * "key" opens the secure key card, "undo" a confirm card (with Always allow), "plan" a plan card that ends in Done lines
+ * with Undo and buttons (M9), "Run…" starts a run through the app (its live progress card), and anything else streams
+ * a reply with tools, a subagent and a permission card (with Always allow). "Demo" opens a fresh chat; "Worst case" opens a
  * long saved history (which also shows resume) and answers with the worst of everything; "Empty" has no agent.
  * Each chat keeps the conversations New chat left (`chat.sessions`, `chat.switch`), seeded with a few to switch to.
  */
@@ -22,7 +24,7 @@ interface Chat {
   busy: boolean;
   stopped: boolean;
   waiters: Map<string, Waiter>;
-  /** Open confirm and key cards, re-sent with their outcome once answered. */
+  /** Open confirm, key and plan cards, re-sent with their outcome once answered. */
   cards: Map<string, ChatItem>;
   /** Conversations kept from before, newest first. */
   kept: Array<{ id: string; items: ChatItem[] }>;
@@ -38,7 +40,15 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
   let ids = 0;
   // Worst case: the first message doesn't go through, so the send error and the restored draft can be checked.
   let failNextSend = mode === 'worst';
+  // Worst case: the first Undo and the first button fail, so their inline errors can be checked.
+  let failNextUndo = mode === 'worst';
+  let failNextButton = mode === 'worst';
   const nextId = (prefix: string) => `${prefix}${Date.now().toString(36)}${(++ids).toString(36)}`;
+  // M9: chats show the app's ask level (the ask demo), kept current from its events.
+  let askLevel: AskLevel = mode === 'worst' ? 'nothing' : 'risky';
+  context.tap((event) => {
+    if (event.name === 'ask.changed') askLevel = event.payload.level;
+  });
 
   const create = (id: ChatId, items: ChatItem[] = []): Chat => {
     const chat: Chat = {
@@ -107,7 +117,7 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
     suiteId: chat.id === 'app' ? null : chat.id,
     agentId: chat.agentId,
     mode: chat.mode,
-    ask: 'risky',
+    ask: askLevel,
     model: null,
     route: null,
     busy: chat.busy,
@@ -138,7 +148,7 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
     };
     const wait = (requestId: string) =>
       new Promise<ChatAnswer>((resolve, reject) => chat.waiters.set(requestId, { resolve, reject }));
-    const card = (item: Extract<ChatItem, { type: 'confirm' | 'keyInput' }>) => {
+    const card = (item: Extract<ChatItem, { type: 'confirm' | 'keyInput' | 'plan' }>) => {
       chat.cards.set(item.requestId, item);
       add(chat, item);
     };
@@ -154,9 +164,11 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
           ? keyReply
           : /\bundo\b/i.test(text)
             ? undoReply
-            : /^\s*(run|start)\b/i.test(text)
-              ? runReply
-              : showcaseReply;
+            : /\bplan\b/i.test(text)
+              ? planReply
+              : /^\s*(run|start)\b/i.test(text)
+                ? runReply
+                : showcaseReply;
     setBusy(chat, true);
     void script(s, text)
       .catch((error: unknown) => {
@@ -177,6 +189,33 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
         if (queued) switchSession(chat, queued);
       });
   }
+
+  /** Undo on a Done line, or a button the agent offered: settled at once, the way the service does. */
+  const answerLater = async (chat: Chat, requestId: string, answer: Extract<ChatAnswer, { type: 'undo' | 'button' }>) => {
+    const item = chat.items.findLast((entry) => (entry.type === 'done' ? entry.id : entry.type === 'buttons' ? entry.requestId : null) === requestId);
+    if (answer.type === 'undo') {
+      if (item?.type !== 'done' || item.state === 'undone') throw new Error('That was already undone.');
+      if (failNextUndo) {
+        failNextUndo = false;
+        throw new Error('The schedule changed since: it was edited in Schedules a moment ago. Undo it there, or try again.');
+      }
+      await sleep(350);
+      add(chat, { ...item, state: 'undone', at: Date.now() });
+      return {};
+    }
+    if (item?.type !== 'buttons' || item.chosen !== null) throw new Error('One of these was already chosen.');
+    const button = item.buttons.find((entry) => entry.id === answer.buttonId);
+    if (!button) throw new Error('That button isn’t there any more.');
+    if (failNextButton) {
+      failNextButton = false;
+      throw new Error('Weekly newsletter has a run going. Wait for it to finish, or stop it first.');
+    }
+    await sleep(300);
+    add(chat, { ...item, chosen: button.id, at: Date.now() });
+    // A click is the user's own: it does what it says, here at once, with Undo.
+    add(chat, { type: 'done', id: nextId('d'), title: `${button.label}: done`, undo: true, state: 'done', at: Date.now() });
+    return {};
+  };
 
   return {
     'chat.open': async ({ chatId }: { chatId: ChatId }) => {
@@ -206,6 +245,8 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
     'chat.answer': async ({ chatId, requestId, answer }: { chatId: ChatId; requestId: string; answer: ChatAnswer }) => {
       await sleep(150);
       const chat = get(chatId);
+      // M9: Done lines and buttons are answered after their turn, with no one waiting.
+      if (answer.type === 'undo' || answer.type === 'button') return answerLater(chat, requestId, answer);
       const waiter = chat.waiters.get(requestId);
       if (!waiter) throw new Error('That request was already answered or withdrawn.');
       chat.waiters.delete(requestId);
@@ -296,8 +337,13 @@ interface Turn {
   stream: (text: string, size?: number, every?: number) => Promise<void>;
   pause: (ms: number) => Promise<void>;
   wait: (requestId: string) => Promise<ChatAnswer>;
-  card: (item: Extract<ChatItem, { type: 'confirm' | 'keyInput' }>) => void;
+  card: (item: Extract<ChatItem, { type: 'confirm' | 'keyInput' | 'plan' }>) => void;
   context: DemoContext;
+}
+
+/** M9: what "Always allow this" remembers in the app chat (a suite chat's rules are the suites demo's). */
+function remember(s: Turn, rule: Omit<AllowRule, 'id' | 'at'> | null) {
+  if (rule && s.chat.id === 'app') void s.context.request(REMEMBER, rule).catch(() => {});
 }
 
 type Script = (s: Turn, text: string) => Promise<void>;
@@ -354,6 +400,7 @@ const showcaseReply: Script = async (s) => {
   });
   const answer = await wait('p1');
   const allowed = answer.type === 'permission' && answer.decision === 'allow';
+  if (allowed && answer.always) remember(s, toolRule('Bash', 'opencode auth list'));
   await pause(400);
   agent(tool('s3', 'Bash', 'opencode auth list', allowed ? 'done' : 'declined', 'execute', 'sub-7f3a'));
   agent(tool('s4', 'Read', 'C:\\Users\\you\\AppData\\Roaming\\Halfdesk\\agents.json', 'running', 'read', 'sub-7f3a'));
@@ -449,17 +496,81 @@ const undoReply: Script = async (s) => {
     title: 'Undo run 2 of Sample suite?',
     detail: 'Reverts the 3 files run 2 changed. Later edits stay, and you can undo the undo from history.',
     state: 'pending',
+    // M9: this kind of action can be allowed from now on.
+    always: true,
     at: Date.now(),
   });
   const answer = await wait(requestId);
   const ok = answer.type === 'confirm' && answer.ok;
-  addItem(s, { type: 'confirm', requestId, title: 'Undo run 2 of Sample suite?', detail: null, state: ok ? 'confirmed' : 'cancelled', at: Date.now() });
+  const always = ok && answer.type === 'confirm' && answer.always === true;
+  if (always) remember(s, { kind: 'action', name: 'runs.undo', prefix: null, label: 'Undo a run' });
+  addItem(s, { type: 'confirm', requestId, title: 'Undo run 2 of Sample suite?', detail: null, state: ok ? 'confirmed' : 'cancelled', always, at: Date.now() });
   s.chat.cards.delete(requestId);
   if (ok && chat.id !== 'app') await context.request('runs.undo', { suiteId: chat.id }).catch(() => {});
   await pause(400);
   agent(tool('u1', bridge('runs.undo'), 'runs_undo', ok ? 'done' : 'declined'));
   await stream(ok ? '\n\nDone. Run 2 is undone: `out/ideas.md` and `out/draft.md` are back to how they were.' : '\n\nOkay, I left run 2 as it is.');
   finish(s, 0.0028);
+};
+
+/**
+ * M9: several things that would each ask, on one plan card. Approve all does them in order, each a Done line (with Undo
+ * where it can be undone), and the answer ends with buttons for what's next.
+ */
+const planReply: Script = async (s) => {
+  const { agent, stream, pause, wait, card } = s;
+  await pause(350);
+  agent({ type: 'started', sessionId: 'c0ffee12', model: 'claude-haiku-4-5' });
+  await stream('Each of these would ask you on its own, so here they are on one card.');
+  agent(tool('pl1', bridge('plan.propose'), 'plan_propose', 'running'));
+  await pause(300);
+  const requestId = 'plan-newsletter';
+  const plan = {
+    type: 'plan' as const,
+    requestId,
+    title: 'Send this week’s newsletter',
+    steps: [
+      { title: 'Add the Mailchimp MCP server', detail: 'Runs npx -y @mailchimp/mcp-server on this computer.' },
+      { title: 'Delete the 3 old drafts in Newsletters', detail: 'The drafts from 12, 19 and 26 November.' },
+      { title: 'Send issue 48 to 1,240 subscribers', detail: 'Through Mailchimp, from hello@yourshop.com.' },
+    ],
+    state: 'pending' as const,
+    at: Date.now(),
+  };
+  card(plan);
+  const answer = await wait(requestId);
+  const ok = answer.type === 'plan' && answer.ok;
+  addItem(s, { ...plan, state: ok ? 'approved' : 'cancelled', at: Date.now() });
+  s.chat.cards.delete(requestId);
+  agent(tool('pl1', bridge('plan.propose'), 'plan_propose', ok ? 'done' : 'declined'));
+  if (!ok) {
+    await stream('\n\nOkay, I left everything as it was.');
+    finish(s, 0.0021);
+    return;
+  }
+  const done: Array<{ title: string; undo: boolean }> = [
+    { title: 'Added the Mailchimp MCP server', undo: true },
+    { title: 'Deleted 3 old drafts in Newsletters', undo: true },
+    { title: 'Sent issue 48 to 1,240 subscribers', undo: false },
+  ];
+  for (const [index, line] of done.entries()) {
+    await pause(450);
+    addItem(s, { type: 'done', id: `${requestId}-${index}`, title: line.title, undo: line.undo, state: 'done', at: Date.now() });
+  }
+  await pause(200);
+  await stream('\n\nAll three are done. Issue 48 is out; a sent email can’t be taken back, the rest can be undone.');
+  addItem(s, {
+    type: 'buttons',
+    requestId: `${requestId}-next`,
+    buttons: [
+      { id: 'schedule', label: 'Schedule it every Monday' },
+      { id: 'report', label: 'Show the open rates tomorrow' },
+      { id: 'dashboard', label: 'Add it to the dashboard' },
+    ],
+    chosen: null,
+    at: Date.now(),
+  });
+  finish(s, 0.0064);
 };
 
 /** The secure key card: the user types the value into the card, which stores it itself. */
@@ -538,6 +649,15 @@ const worstMarkdown = [
   'Ελληνικά, 日本語のテキスト, العربية, and עברית all appear in the outputs; the right-to-left lines should still read correctly.',
 ].join('\n');
 
+/** Long, short and non-Latin plan steps (M9). */
+const planTitles = [
+  'Collect every figure from the 14 finance exports and reconcile them against the board pack, cell by cell',
+  'Translate',
+  'Übersetzung ins Deutsche mit Fachbegriffen aus dem Glossar',
+  '日本語への翻訳とレビュー',
+  'Send to 18,000 investors',
+];
+
 function worstHistory(runId: string): ChatItem[] {
   const start = Date.now() - 3 * 3600_000;
   let t = start;
@@ -598,6 +718,40 @@ function worstHistory(runId: string): ChatItem[] {
     { type: 'confirm', requestId: 'w-c1', title: `Undo run 12 of ${'Quarterly board reporting — FINAL (revised) v12 '.repeat(2)}?`, detail: null, state: 'cancelled', at: at() },
     { type: 'keyInput', requestId: 'w-k1', name: 'OPENAI_API_KEY_FOR_THE_QUARTERLY_BOARD_REPORTING_SUITE', label: null, state: 'saved', at: at() },
     { type: 'run', runId, at: at() },
+    // M9: a plan approved, Done lines (one undone, one still undoable), buttons with one chosen, an Always allowed card.
+    {
+      type: 'plan',
+      requestId: 'w-plan1',
+      title: `Reconcile, translate and send the ${'Quarterly board reporting — FINAL (revised) v12 '.repeat(2)}`,
+      steps: Array.from({ length: 11 }, (_, i) => ({ title: planTitles[i % planTitles.length]!, detail: i % 3 === 0 ? null : `${longPath} (${i + 1})` })),
+      state: 'approved',
+      at: at(),
+    },
+    { type: 'done', id: 'w-d1', title: `Deleted 14 working copies from ${longPath}`, undo: true, state: 'undone', at: at() },
+    { type: 'done', id: 'w-d2', title: 'Switched on the Monday 07:30 schedule', undo: true, state: 'done', at: at() },
+    { type: 'done', id: 'w-d3', title: 'Sent', undo: false, state: 'done', at: at() },
+    {
+      type: 'buttons',
+      requestId: 'w-b1',
+      buttons: [
+        { id: 'b1', label: 'Run it again on a model that isn’t overloaded' },
+        { id: 'b2', label: 'Schedule it' },
+        { id: 'b3', label: '日本語のレポートも作成する' },
+        { id: 'b4', label: 'Add the reconciliation to the dashboard' },
+      ],
+      chosen: 'b2',
+      at: at(),
+    },
+    { type: 'buttons', requestId: 'w-b2', buttons: [{ id: 'c1', label: 'Try again' }, { id: 'c2', label: 'Open Environment' }], chosen: null, at: at() },
+    {
+      type: 'confirm',
+      requestId: 'w-c2',
+      title: 'Remove the OPENAI_API_KEY_FOR_THE_QUARTERLY_BOARD_REPORTING_SUITE key from your keychain?',
+      detail: null,
+      state: 'confirmed',
+      always: true,
+      at: at(),
+    },
     { type: 'notice', level: 'info', text: 'The chat’s agent was closed after 10 idle minutes. Your next message resumes it.' },
     agent({ type: 'turnEnd', status: 'completed', error: null }),
     agent({ type: 'exit', code: 0 }),
@@ -605,6 +759,9 @@ function worstHistory(runId: string): ChatItem[] {
     { type: 'notice', level: 'error', text: `The agent couldn't start: spawn C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\.local\\bin\\claude.exe ENOENT. Check Claude subscription on the Agents page.`, at: at() },
   ].map((item) => ({ at: at(), ...item }) as ChatItem);
 }
+
+let worstIds = 0;
+const nextWorst = () => `xw${Date.now().toString(36)}${(++worstIds).toString(36)}`;
 
 /** In the worst case, every reply is the worst of everything: fast huge streams, many subagents, a failed turn. */
 const worstReply: Script = async (s) => {
@@ -633,6 +790,33 @@ const worstReply: Script = async (s) => {
     subagent: 'x-sub1',
   });
   await wait('x-p1');
+  // M9: a long plan; after Approve all, a Done line and buttons whose first Undo and click fail (worst case).
+  const plan = {
+    type: 'plan' as const,
+    requestId: 'x-plan',
+    title: `Fix everything in ${longPath}`,
+    steps: Array.from({ length: 14 }, (_, i) => ({ title: planTitles[i % planTitles.length]!, detail: i % 2 ? `${longPath}\\step-${i + 1}` : null })),
+    state: 'pending' as const,
+    at: Date.now(),
+  };
+  s.card(plan);
+  const planAnswer = await wait('x-plan');
+  const approved = planAnswer.type === 'plan' && planAnswer.ok;
+  addItem(s, { ...plan, state: approved ? 'approved' : 'cancelled', at: Date.now() });
+  s.chat.cards.delete('x-plan');
+  if (approved) {
+    addItem(s, { type: 'done', id: nextWorst(), title: `Reconciled 14 exports into ${longPath}`, undo: true, state: 'done', at: Date.now() });
+    addItem(s, {
+      type: 'buttons',
+      requestId: nextWorst(),
+      buttons: [
+        { id: 'w1', label: 'Send the investor letter to all 18,000 recipients in 41 countries now' },
+        { id: 'w2', label: 'OK' },
+      ],
+      chosen: null,
+      at: Date.now(),
+    });
+  }
   for (let i = 0; i < 4; i++) agent(tool(`x-task${i}`, 'Task', `Parallel check ${i + 1} of the very long folder ${longPath}`, i === 2 ? 'failed' : 'done'));
   await stream(`\n\n${worstMarkdown}`, 400, 16);
   agent({ type: 'error', message: 'The tool process exited with code 1: Set-Content : Access to the path is denied.' });

@@ -1,8 +1,8 @@
-import { Check, KeyRound, Minus } from 'lucide-react';
+import { Check, KeyRound, Minus, Undo2 } from 'lucide-react';
 import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { StatusDot } from '@halfdesk/ui';
 import { Input } from '@halfdesk/ui';
-import { LoadingButton } from '@halfdesk/ui';
+import { LoadingButton, Spinner } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { cn } from '@halfdesk/ui';
 import { useChatActions } from './chat-context';
@@ -10,9 +10,9 @@ import type { ChatPart } from './chat-log';
 import { freeKeyName, keyNameFor } from '@/suites/setup-schema';
 
 /** A one-line record of a card once it's answered. */
-function Answered({ icon: Icon, verb, children }: { icon: typeof Check; verb: string; children: ReactNode }) {
+export function Answered({ icon: Icon, verb, children, className }: { icon: typeof Check; verb: string; children: ReactNode; className?: string }) {
   return (
-    <div className="flex min-w-0 items-start gap-2 py-0.5 text-caption text-fg-secondary">
+    <div className={cn('flex min-w-0 items-start gap-2 py-0.5 text-caption text-fg-secondary', className)}>
       <Icon className="mt-px size-3.5 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
       <p className="min-w-0 [overflow-wrap:anywhere]">
         <span className="text-fg">{verb}</span> · {children}
@@ -21,7 +21,7 @@ function Answered({ icon: Icon, verb, children }: { icon: typeof Check; verb: st
   );
 }
 
-function FailedLine({ children }: { children: string }) {
+export function FailedLine({ children }: { children: string }) {
   return (
     <p role="alert" className="mr-auto min-w-0 flex-1 text-caption text-fg-secondary [overflow-wrap:anywhere]">
       <StatusDot tone="failed" className="mr-2 inline-block align-middle" />
@@ -30,22 +30,29 @@ function FailedLine({ children }: { children: string }) {
   );
 }
 
-const panel = 'appear min-w-0 rounded-md border border-border bg-bg p-4 select-text';
+export const panel = 'appear min-w-0 rounded-md border border-border bg-bg p-4 select-text';
 
 /**
- * A deleting action the chat agent asked for (removing a key, a server or a suite, undoing a run). The agent's
- * call waits until the user confirms or cancels here.
+ * A risky action the chat agent asked for (spending, sending, deleting, installing, keys). The agent's call waits
+ * until the user confirms or cancels here. M9: where the card offers it, Always allow confirms and remembers this kind
+ * of action for the suite (or the app chat), so it runs at once from now on; Settings lists it to take back.
  */
 export function ConfirmCard({ part }: { part: Extract<ChatPart, { type: 'confirm' }> }) {
   const { answers, answerConfirm } = useChatActions();
   const titleId = useId();
+  // Which confirm is on its way: the answer's state only says "confirm".
+  const [always, setAlways] = useState(false);
   const answer = answers.get(part.requestId);
   const local = answer?.type === 'confirm' ? answer : null;
 
-  if (part.state === 'confirmed') return <Answered icon={Check} verb="Confirmed">{part.title}</Answered>;
+  if (part.state === 'confirmed') return <Answered icon={Check} verb={part.always ? 'Always allowed' : 'Confirmed'}>{part.title}</Answered>;
   if (part.state === 'cancelled') return <Answered icon={Minus} verb="Cancelled">{part.title}</Answered>;
 
   const sending = local?.sending ?? null;
+  const confirm = (remember: boolean) => {
+    setAlways(remember);
+    answerConfirm(part.requestId, true, remember);
+  };
   return (
     <section role="group" aria-labelledby={titleId} className={panel}>
       <p className="flex items-center gap-2 text-caption text-fg-secondary">
@@ -61,16 +68,110 @@ export function ConfirmCard({ part }: { part: Extract<ChatPart, { type: 'confirm
         <LoadingButton loading={sending === 'cancel'} disabled={sending === 'confirm'} onClick={() => answerConfirm(part.requestId, false)}>
           Cancel
         </LoadingButton>
+        {part.always && (
+          <LoadingButton loading={sending === 'confirm' && always} disabled={sending === 'cancel' || (sending === 'confirm' && !always)} onClick={() => confirm(true)}>
+            Always allow
+          </LoadingButton>
+        )}
         <LoadingButton
           className="text-status-failed"
-          loading={sending === 'confirm'}
-          disabled={sending === 'cancel'}
-          onClick={() => answerConfirm(part.requestId, true)}
+          loading={sending === 'confirm' && !always}
+          disabled={sending === 'cancel' || (sending === 'confirm' && always)}
+          onClick={() => confirm(false)}
         >
           Confirm
         </LoadingButton>
       </div>
     </section>
+  );
+}
+
+/**
+ * M9: something the chat did at once instead of asking first, as one quiet line: a check, what was done, and Undo
+ * when it can be undone. Once Undo is through, the service sends the line again as undone.
+ */
+export function DoneLine({ part, className }: { part: Extract<ChatPart, { type: 'done' }>; className?: string }) {
+  const { answers, undo } = useChatActions();
+  const answer = answers.get(part.requestId);
+  const local = answer?.type === 'undo' ? answer : null;
+
+  if (part.state === 'undone') return <Answered icon={Undo2} verb="Undone" className={className}>{part.title}</Answered>;
+
+  const sending = local?.sending === true;
+  return (
+    <div className={cn('flex min-w-0 items-start gap-2 py-0.5 text-caption text-fg-secondary', className)}>
+      <Check className="mt-px size-3.5 shrink-0 text-status-running" strokeWidth={2} aria-label="Done" />
+      <p className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="text-fg">{part.title}</span>
+        {part.undo && (
+          <>
+            <span aria-hidden>{' · '}</span>
+            {sending ? (
+              <span className="inline-flex items-center gap-1.5 align-bottom" role="status">
+                <Spinner className="text-fg-tertiary" />
+                Undoing
+              </span>
+            ) : (
+              <button type="button" onClick={() => undo(part.requestId)} className="rounded-xs text-fg underline underline-offset-2 hover:text-fg-secondary">
+                Undo
+              </button>
+            )}
+          </>
+        )}
+        {local?.error && (
+          <span role="alert" className="block pt-0.5">
+            <StatusDot tone="failed" className="mr-2 inline-block align-middle" />
+            Couldn’t undo it: {local.error}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * M9: what the agent offers to do next, after its answer ("Run it", "Schedule it"): small secondary buttons. A click is
+ * the user's own, and still goes through the card policy. Once one is chosen it's marked and the rest are spent.
+ */
+export function ButtonsRow({ part, className }: { part: Extract<ChatPart, { type: 'buttons' }>; className?: string }) {
+  const { answers, pressButton } = useChatActions();
+  const answer = answers.get(part.requestId);
+  const local = answer?.type === 'button' ? answer : null;
+  const sending = local?.sending ?? null;
+
+  return (
+    <div role="group" aria-label="Next steps" className={cn('flex min-w-0 flex-col gap-1.5', className)}>
+      <div className="flex min-w-0 flex-wrap gap-2">
+        {part.buttons.map((button) => {
+          const chosen = part.chosen === button.id;
+          return (
+            <LoadingButton
+              key={button.id}
+              size="sm"
+              loading={sending === button.id}
+              // The chosen one stays readable and marked; the others are spent.
+              disabled={(part.chosen !== null && !chosen) || (sending !== null && sending !== button.id)}
+              aria-pressed={part.chosen !== null ? chosen : undefined}
+              {...(chosen ? { 'aria-disabled': true } : {})}
+              onClick={() => part.chosen === null && pressButton(part.requestId, button.id)}
+              // A long label wraps rather than pushing the row out of a narrow chat.
+              className={cn('h-auto min-h-7 max-w-full py-1 whitespace-normal', chosen && 'pointer-events-none border-border-strong bg-bg-emphasis')}
+            >
+              {chosen && <Check strokeWidth={2} aria-hidden />}
+              <span className="text-left [overflow-wrap:anywhere]" dir="auto">
+                {button.label}
+              </span>
+            </LoadingButton>
+          );
+        })}
+      </div>
+      {local?.error && (
+        <p role="alert" className="min-w-0 text-caption text-fg-secondary [overflow-wrap:anywhere]">
+          <StatusDot tone="failed" className="mr-2 inline-block align-middle" />
+          {local.error}
+        </p>
+      )}
+    </div>
   );
 }
 
