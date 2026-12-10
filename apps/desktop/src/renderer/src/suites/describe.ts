@@ -18,7 +18,7 @@ import type {
   Usage,
   WorkflowInfo,
 } from '@halfdesk/types';
-import { DEFAULT_WORKFLOW, isDeclined } from '@halfdesk/types';
+import { connectNames, DEFAULT_WORKFLOW, isDeclined } from '@halfdesk/types';
 import { formatCount, formatUsd, type StatusTone } from '@halfdesk/ui';
 import { formatDuration } from '@/lib/format';
 import { formatUntil } from '@/schedules/describe';
@@ -56,8 +56,10 @@ export const runMark = (status: RunStatus): Mark => runMarks[status];
  * A run's mark. A scheduled run held for the agent's plan limit (M6) is idle grey: nothing works and nothing waits
  * for the user, it continues by itself at the reset. A run you declined at a gate is "Declined", idle grey too.
  */
-export function runMarkOf(run: Pick<RunInfo, 'status' | 'held' | 'gates' | 'steps'>): Mark {
+export function runMarkOf(run: Pick<RunInfo, 'status' | 'held' | 'gates' | 'steps' | 'connect'>): Mark {
   if (isHeld(run)) return { tone: 'idle', label: 'Held' };
+  // M11: waiting for the person to connect a service: amber, since it waits on them.
+  if (run.connect && (run.status === 'waiting' || run.status === 'running')) return { tone: 'waiting', label: `Waiting for ${connectNames(run.connect.needs)}` };
   if (isDeclined(run)) return { tone: 'idle', label: 'Declined' };
   return runMarks[run.status];
 }

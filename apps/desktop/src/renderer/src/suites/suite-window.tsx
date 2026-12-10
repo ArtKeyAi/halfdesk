@@ -2,6 +2,7 @@ import type { SuiteDetail, SuiteId, SuiteSummary } from '@halfdesk/types';
 import { AppWindow, Unplug } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ProposalPopup } from '@/attention/proposal-popup';
+import { ConnectPopup } from '@/connect/connect-popup';
 import { AgentsPanel } from '@/components/agents-panel';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { TopBar } from '@/components/top-bar';
@@ -96,6 +97,7 @@ export function SuiteWindow({ suiteId }: { suiteId: SuiteId }) {
       </div>
       <AgentsPanel />
       <ProposalPopup />
+      <ConnectPopup />
       {/* ? or Ctrl+/ (⌘/): the keys that work in this window. */}
       <ShortcutsDialog />
     </TooltipProvider>

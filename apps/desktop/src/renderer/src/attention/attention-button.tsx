@@ -8,6 +8,7 @@ import { showAgents } from '@/lib/agents-panel';
 import { call, errorMessage } from '@/lib/data';
 import { openSuite, showReview } from '@/lib/navigate';
 import { formatUntil } from '@/schedules/describe';
+import { showConnect } from '@/connect/popup-state';
 import { showProposal } from './proposals';
 import { useAttention } from './use-attention';
 
@@ -71,6 +72,7 @@ export function AttentionButton() {
   const go = (item: AttentionItem, fromKeyboard: boolean) => {
     setOpen(false);
     if (item.kind === 'proposal' && item.scheduleId) showProposal(item.scheduleId);
+    else if (item.kind === 'connect') showConnect(item.id);
     else if ((item.kind === 'gate' || item.kind === 'request') && item.runId) showAgents({ runId: item.runId, stepId: gateStep(item) }, { instant: fromKeyboard });
     // A chat change: its card, in the suite's chat (or History), scrolled to and marked.
     else if (item.kind === 'review' && item.review) showReview(item.suiteId, item.review.id, 'card');

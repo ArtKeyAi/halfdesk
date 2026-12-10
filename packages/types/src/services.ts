@@ -45,6 +45,8 @@ export const SuiteService = z.object({
       link: z.string().nullable(),
       /** Non-secret fields the link is built from (a site address), still empty. */
       linkNeeds: z.array(z.string()),
+      /** The link as a template (`{{WORDPRESS_URL}}/wp-admin/…`), so the card builds it as the address is typed. */
+      template: z.string().nullable(),
       steps: z.array(z.string()),
       /** True when a saved key is checked at once ("Connected as …"). */
       checks: z.boolean(),

@@ -89,6 +89,7 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
               fields: fields.map((field) => ({ ...field, stored: stored[field.env] !== undefined })),
               link: template && linkNeeds.length === 0 ? fillTemplate(template, plain) : null,
               linkNeeds,
+              template,
               steps: service.steps.length > 0 ? service.steps : (listed?.key?.steps ?? []),
               checks: !!listed?.key?.check,
             }

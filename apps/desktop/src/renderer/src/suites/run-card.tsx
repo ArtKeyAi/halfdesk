@@ -1,5 +1,5 @@
-import { AGENT_NAMES, isDeclined, runElapsedMs, type RequestAnswer, type RunId, type RunInfo, type RunRequest, type RunStep, type WorkflowInfo } from '@halfdesk/types';
-import { ArrowRightLeft, CircleAlert, CircleMinus, Hourglass, Play, Square } from 'lucide-react';
+import { AGENT_NAMES, connectNames, isDeclined, runElapsedMs, type RequestAnswer, type RunId, type RunInfo, type RunRequest, type RunStep, type WorkflowInfo } from '@halfdesk/types';
+import { ArrowRightLeft, CircleAlert, CircleMinus, Hourglass, KeyRound, Play, Square } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { PermissionCard, type PermissionState } from '@halfdesk/ui';
 import { QuestionCard, type QuestionState } from '@halfdesk/ui';
@@ -14,6 +14,7 @@ import { formatAgo, formatCount } from '@halfdesk/ui';
 import { cn } from '@halfdesk/ui';
 import { KeyNeedFix, keyNeedTitle } from './key-need';
 import { BrowserSetupDialog } from '@/browser/browser-card';
+import { showConnect } from '@/connect/popup-state';
 import { mentionsBrowser } from '@/browser/use-browser';
 import { actionTarget, groupLabels, heldUntil, isActive, isHeld, modeLabel, needsSetup, runMarkOf, runTitle, startedByLabel, stepMark, stepNeedsYou, usageParts, type Mark } from './describe';
 
@@ -273,6 +274,21 @@ function RunView({
             {heldUntil(run.held)}: {run.held.reason.replace(/\.$/, '')}.
           </span>{' '}
           It continues by itself then. Stop ends it as usual.
+        </Notice>
+      )}
+      {run.connect && isActive(run) && (
+        // M11: the run waits for the person to connect what it needs; the popup has the connect card.
+        <Notice
+          icon={KeyRound}
+          className="mt-3"
+          action={
+            <Button size="sm" variant="ghost" onClick={() => showConnect(`connect:${run.id}`)}>
+              Connect
+            </Button>
+          }
+        >
+          <span className="text-fg">Waiting for {connectNames(run.connect.needs)}</span>
+          {run.connect.before ? ` before “${run.connect.before}”` : ''}. It goes on by itself once it’s connected.
         </Notice>
       )}
       <OverlapNotice run={run} className="mt-3" />

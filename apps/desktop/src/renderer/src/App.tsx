@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AgentsPage } from '@/agents/agents-page';
 import { AgentsPanel } from '@/components/agents-panel';
 import { ProposalPopup } from '@/attention/proposal-popup';
+import { ConnectPopup } from '@/connect/connect-popup';
 import { ChatPage } from '@/chat/chat-page';
 import { ContextPage } from '@/context/context-page';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
@@ -233,6 +234,7 @@ export function App() {
       <AgentsPanel />
       {/* Above every page: a dashboard's or an agent's schedule proposal, waiting for Turn on or Decline. */}
       <ProposalPopup />
+      <ConnectPopup />
       {/* ? or Ctrl+/ (⌘/), Settings and the Welcome page. */}
       <ShortcutsDialog />
       {/* M8b: a halfdesk://dev link asks first; nothing is imported or watched until Confirm. */}

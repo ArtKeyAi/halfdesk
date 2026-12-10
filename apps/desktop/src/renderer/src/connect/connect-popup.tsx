@@ -1,0 +1,168 @@
+import { connectNames, type AttentionItem, type ConnectNeed } from '@halfdesk/types';
+import { Check, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, cn, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
+import { useAttention } from '@/attention/use-attention';
+import { call } from '@/lib/data';
+import { Connect } from '@/onboarding/connect';
+import { useRequirements } from '@/onboarding/use-requirements';
+import { ConnectCard } from './connect-card';
+import { setConnectAside, useConnectPopupState } from './popup-state';
+import { useServices } from './use-services';
+
+/** How long "Connected · it goes on" stays before the popup leaves. */
+const DONE_MS = 1600;
+/** Items whose run was told to go on without the service, so the last word says so rather than "Connected". */
+const wentOn = new Set<string>();
+
+/**
+ * M11 just in time: a run waiting for the person to connect what it needs, as a popup at the bottom right, like the
+ * schedule proposal's: the connect card for each need, at once. It doesn't block the window: Later sets it aside, and it
+ * stays in the top bar's waiting list ("Needs ElevenLabs to continue"), from where it opens again. Once everything is
+ * connected the run goes on by itself, and the popup says so for a moment before it leaves. The OS notification for
+ * the same item comes from main, while the window isn't in front.
+ */
+export function ConnectPopup() {
+  const items = useAttention();
+  const { later, asked } = useConnectPopupState();
+  const waiting = (items ?? []).filter((item) => item.kind === 'connect' && (item.connect?.length ?? 0) > 0);
+  const queue = waiting.filter((item) => !later.has(item.id));
+  const current = queue.find((item) => item.id === asked) ?? queue[0] ?? null;
+  const [shown, setShown] = useState<AttentionItem | null>(current);
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (current) {
+      setShown(current);
+      setDone(false);
+      return;
+    }
+    // The shown one left the list without Later: it was connected, so say so for a moment.
+    if (shown && items && !later.has(shown.id) && !items.some((item) => item.id === shown.id)) {
+      setDone(true);
+      const timer = setTimeout(() => {
+        setDone(false);
+        setShown(null);
+      }, DONE_MS);
+      return () => clearTimeout(timer);
+    }
+  }, [current?.id, items]);
+
+  const open = current !== null || done;
+  return (
+    <section
+      aria-label="Connect to continue"
+      inert={!open || undefined}
+      className={cn(
+        'no-drag fixed right-4 bottom-4 z-40 flex max-h-[calc(100vh-72px)] w-[400px] max-w-[calc(100vw-32px)] flex-col rounded-md border border-border bg-bg text-fg shadow-layer select-text',
+        'transition-[opacity,transform] duration-240 ease-out motion-reduce:transition-opacity motion-reduce:duration-120',
+        'starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0',
+        !open && 'pointer-events-none translate-y-2 opacity-0 duration-180 motion-reduce:translate-y-0',
+        !shown && 'hidden',
+      )}
+    >
+      {shown && (done ? <Connected item={shown} /> : <Waiting key={shown.id} item={shown} position={queue.findIndex((item) => item.id === shown.id)} total={queue.length} />)}
+    </section>
+  );
+}
+
+function Connected({ item }: { item: AttentionItem }) {
+  return (
+    <p role="status" className="appear flex min-w-0 items-center gap-2 p-4 text-body text-fg">
+      <Check className="size-4 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
+      <span className="min-w-0 truncate">{wentOn.has(item.id) ? `${runOf(item)} goes on without it.` : `Connected. ${runOf(item)} goes on.`}</span>
+    </p>
+  );
+}
+
+const runOf = (item: AttentionItem) => /· (Run \d+)$/.exec(item.title)?.[1] ?? 'The run';
+
+function Waiting({ item, position, total }: { item: AttentionItem; position: number; total: number }) {
+  const needs = item.connect ?? [];
+  const services = needs.filter((need) => need.kind === 'service');
+  const own = needs.filter((need) => need.kind !== 'service');
+  const { services: listed, put } = useServices(services.length > 0 ? item.suiteId : null);
+  // Shown in the order the run named them; one already connected leaves with its own ✓.
+  const cards = useMemo(() => services.map((need) => listed?.find((service) => service.id === need.name)).filter((service) => service !== undefined), [services, listed]);
+  const optional = own.length === 0;
+  const [skipping, setSkipping] = useState(false);
+
+  // Optional needs (a service an action or a script asked for) can be skipped: the run goes on without them.
+  const goOn = async () => {
+    setSkipping(true);
+    wentOn.add(item.id);
+    await Promise.all(services.map((need) => call('services.later', { suiteId: item.suiteId, service: need.name, later: true }).catch(() => null)));
+  };
+
+  return (
+    <div className="flex min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0">
+      <div className="flex shrink-0 items-start justify-between gap-3 px-4 pt-4">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-caption text-fg-secondary tabular-nums">
+            <StatusDot tone="waiting" />
+            <span className="truncate">
+              {item.suiteName} · {runOf(item)}
+              {total > 1 && position >= 0 ? ` · ${position + 1} of ${total}` : ''}
+            </span>
+          </p>
+          <h2 className="mt-1.5 text-body font-medium text-fg [overflow-wrap:anywhere]">
+            {item.suiteName} needs {connectNames(needs)} to continue
+          </h2>
+        </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="sm" className="-mt-1 -mr-1.5 h-6 w-6 shrink-0 px-0" aria-label="Later" onClick={() => setConnectAside(item.id)}>
+              <X strokeWidth={1.75} aria-hidden />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="end" className="max-w-56">
+            Later. The run keeps waiting, and this stays in the waiting list at the top.
+          </TooltipContent>
+        </Tooltip>
+      </div>
+
+      <div className="mt-3 min-h-0 overflow-y-auto px-4">
+        {services.length > 0 &&
+          (listed === null ? (
+            <div aria-hidden className="flex flex-col gap-2 pb-1">
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-8 w-44" />
+            </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-border">
+              {cards.map((service, index) => (
+                <div key={service.id} className="py-3 first:pt-0">
+                  <ConnectCard suiteId={item.suiteId} service={service} bare primary={index === 0} autoFocus={index === 0} onSaved={put} />
+                </div>
+              ))}
+            </div>
+          ))}
+        {own.length > 0 && <OwnNeeds suiteId={item.suiteId} suiteName={item.suiteName} needs={own} />}
+      </div>
+
+      <div className="mt-1 flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <p className="min-w-0 text-caption text-fg-tertiary">It goes on by itself once it’s connected.</p>
+        {optional && (
+          <Button size="sm" variant="ghost" className="shrink-0" disabled={skipping} onClick={() => void goOn()}>
+            Go on without it
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A key or an MCP server of the suite's own (no catalog service): the Connect rows, just for these. */
+function OwnNeeds({ suiteId, suiteName, needs }: { suiteId: string; suiteName: string; needs: ConnectNeed[] }) {
+  const data = useRequirements(suiteId);
+  const ids = new Set(needs.map((need) => need.id));
+  const items = data.items?.filter((item) => ids.has(item.id)) ?? null;
+  return (
+    <div className="pb-3">
+      <Connect suiteId={suiteId} suiteName={suiteName} data={{ ...data, items }} focus={{ id: needs[0]?.id ?? null, seq: 1, open: true }} instant />
+    </div>
+  );
+}
+
+
+

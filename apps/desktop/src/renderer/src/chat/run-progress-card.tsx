@@ -125,6 +125,7 @@ function RunProgress({ run, onRun, className }: { run: RunInfo; onRun: (run: Run
 function StepText({ run }: { run: RunInfo }) {
   const text = (() => {
     if (isHeld(run)) return heldUntil(run.held);
+    if (run.connect && isActive(run)) return run.connect.before ? `before ${run.connect.before}` : null;
     if (run.status === 'failed') return run.steps.find((step) => step.status === 'failed')?.title ?? null;
     if (!isActive(run)) return null;
     const step = run.steps.find((item) => item.status === 'running' || item.status === 'waiting');
