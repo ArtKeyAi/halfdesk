@@ -37,6 +37,35 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     an answer; a live progress card for runs the chat starts, and a notification when one ends.
   - **Checked** on a test instance built from `main` (screenshots in `suites\_fixes\m9-shots\`).
 
+- **M11 (the app), setup that isn't a wall of text: on `main`, not in an installer release yet** (2026-12-10,
+  `suites\_fixes\setup-onboarding-plan.md`; your words: "maybe the user just want to drop a website link to get the
+  context wouldn't it be easier if its like a chat", "if there is an mcp with oAuth we should always do the mcp over the
+  apikey", "make it a popup to like the current one for faild auth and make it give a notification", "the auto or
+  manual options when install its not very understandable"). Session B owns the `suite.yaml` format and the kit,
+  Session C moves the five suites.
+  - **Install** from the Marketplace goes straight to AI Suites: the row's ring shows Downloading with its percent,
+    Checking, Setting up and Ready (Cancel on hover, Try again on failure), with no review and no mode question. What it
+    can do shows on its Marketplace page first. Every suite starts on **Only for important things**.
+  - **"How much should it check with you?"** replaces "How much should Halfdesk ask?": Before anything it does, Only
+    for important things (the default), Never ("Never asks" badge). First in a suite's settings; `/ask important`.
+  - **The setup chat** shows on a suite's first open: drop a website link for a profile card (Looks good / Edit), pick
+    features (recommended ones on), connect what they need (several cards at once), answer a few quick replies, and an
+    optional first result. Later on every step, Skip setup, "3 of 5 · about 1 minute left", answered steps never asked
+    again. **Continue setup** sits on the suite's row, in its header and above its chat; dashboards get
+    `<SetupChecklist/>` ("Setup · N things left") and `useSetup()`. The profile is kept once in Environment →
+    **About you** and reused by every suite.
+  - **The connect card:** Sign in with <service> first (MCP OAuth), the API key as the fallback with the exact key page
+    (built from your own site address when it needs one), short steps, a secure field focused again when you come back,
+    an instant check ("Connected as …"; a refused key isn't kept), and Later.
+  - **Just in time:** a run that needs a service it isn't connected to waits ("Waiting for ElevenLabs") instead of
+    failing, a popup and an OS notification ask for it, and it goes on by itself once connected. The MCP proxy answers a
+    refused sign-in with a typed needs-sign-in, scripts reach services through Halfdesk (`HALFDESK_SERVICES_URL`), and
+    the service catalog ships in the app and refreshes from `api.halfdesk.io`.
+  - **Checked** on a test instance of this build against a local marketplace (screenshots in
+    `suites\_fixes\m11-a-shots\`): install ring, the whole setup chat, the connect card, the popup with its
+    notification and the run going on, Settings, About you and every Continue setup. Not checked live: MCP sign-in and
+    key checks (the catalog's entries are still Session B's), a scheduled run waiting, the proxy's 401 path.
+
 - **M10, suites drive your own logged-in browser: on `main`, not in an installer release yet** (2026-12-10,
   `suites\_fixes\m10-browser-brief.md`; your words: "we need it to use the user profile to use the user's login / and
   we need no approval clicks / and we need it to be mentioned for the builders that they can build it in the suite
