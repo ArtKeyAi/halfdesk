@@ -850,14 +850,14 @@ The Marketplace page (Ctrl+7) is a store inside a tool: calm, dense and greyscal
 ### The chat that asks less (added in M9)
 - **The composer bar** under the message box holds, left to right: the paperclip, the mode (Manual, Accept edits, Auto) and the model ("Sonnet 5.5 · High"), each a 28px ghost button with its menu; then Send. Under about 416px wide, Send and Stop become icon-only. When the chat can't send, the reason takes the bar's place, as before.
 - **The model menu** follows Claude desktop's: the agent's main models with a check on the one in use, a neutral "Default" badge on the smart route's pick and number hints 1–4 (the keys pick them); a separator; Effort › with its value on the right; a separator; More models ›, with Automatic first and a filter when the list is long. Submenus follow the menu motion; Escape closes the innermost.
-- **"Full auto"** (the ask level Nothing) is a neutral badge with the amber waiting dot, in the composer bar, the top bar, Settings and the suite's settings: the one place this level shows that nothing waits for the user.
+- **"Never asks"** (the ask level Never; "Full auto" before M11) is a neutral badge with the amber waiting dot, in the composer bar, the top bar, Settings and the suite's settings: the one place this level shows that nothing waits for the user.
 - **The `/` menu and the `@` picker** open above the box as layers, keyboard first (arrows, Enter, Tab completes, Escape closes). A command's arguments show as a quiet hint after its name. Mentions and files are chips above the text (removable) and under a sent message; an image chip has a 32px thumbnail.
 - **Cards that ask less:**
   - a plan card lists the steps, numbered, with Approve all (primary) and Cancel, folded to one line once decided;
   - "Done · Undo" is one quiet line with the check, the title and Undo as a text button;
   - buttons after an answer are small secondary buttons, the chosen one marked;
   - "Always allow" is a secondary button beside Confirm or Allow, with a tooltip saying what's remembered.
-- **"How much should Halfdesk ask?"** is first in Settings: the three levels as a single choice with the check at the end, then "Allowed without asking" with Remove on each rule. A suite's settings have the same, with "Same as the app" first.
+- **"How much should it check with you?"** (M11's plain words for the ask level) is first in Settings: "Before anything it does", "Only for important things" (the default for the app and every suite) and "Never", as a single choice with the check at the end, then "Allowed without asking" with Remove on each rule. A suite's settings ask the same question first, above Mode, with "Same as the app" as the first answer. `/ask important | anything | never` sets the app's answer.
 
 ### Browser setup (added in M10)
 Suites with `browser:` drive the person's own Chrome or Edge. One stepper sets it up wherever it's needed: inline under

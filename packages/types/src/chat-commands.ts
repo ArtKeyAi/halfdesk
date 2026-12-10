@@ -12,7 +12,7 @@ export const CHAT_COMMANDS = [
   { name: 'mode', args: '<manual | edits | auto>', description: "Change this chat's mode" },
   { name: 'model', args: '[model | auto]', description: "Change this chat's model" },
   { name: 'effort', args: '[level | auto]', description: "Change this chat's thinking level" },
-  { name: 'ask', args: '<risky | everything | nothing>', description: 'How much Halfdesk asks before it acts' },
+  { name: 'ask', args: '<important | anything | never>', description: 'How much it should check with you' },
   { name: 'undo', args: '', description: 'Undo the last thing done here' },
   { name: 'status', args: '', description: "What's running now" },
   { name: 'approve', args: '', description: 'What waits for you' },

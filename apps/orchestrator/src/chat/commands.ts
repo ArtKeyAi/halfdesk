@@ -1,5 +1,5 @@
 import {
-  AskLevel,
+  askFromWord,
   askTitle,
   CHAT_COMMANDS,
   type ActivityItem,
@@ -222,10 +222,10 @@ const effort: Handler = async (args, chat) => {
 
 const ask: Handler = async (args, chat) => {
   chat.echo();
-  const level = AskLevel.safeParse(args.toLowerCase());
-  if (!level.success) throw new Error('Use /ask risky, /ask everything or /ask nothing.');
-  await chat.call('ask.set', { level: level.data });
-  let text = `Halfdesk now asks: ${askTitle(level.data)}. That's the app's level, for every chat and suite without one of its own.`;
+  const level = askFromWord(args);
+  if (!level) throw new Error('Use /ask important, /ask anything or /ask never.');
+  await chat.call('ask.set', { level });
+  let text = `Halfdesk now checks with you: ${askTitle(level)}. That's the app's level, for every chat and suite without one of its own.`;
   if (chat.suiteId) {
     const own = ((await chat.call('suites.get', { suiteId: chat.suiteId })) as SuiteDetail).settings.ask;
     if (own) text += ` This suite has its own level in its settings: ${askTitle(own)}.`;

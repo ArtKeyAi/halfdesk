@@ -4,7 +4,7 @@ import type { DemoContext, Handler } from './backend';
 /**
  * Development only (M9): how much Halfdesk asks, app-wide, and the app chat's "Allowed without asking". A suite's own
  * rules live in its settings (the suites demo), so `ask.forget` for a suite goes to it. "Demo" starts at Only for
- * risky things with a few rules; "Worst case" starts at Nothing (Full auto everywhere) with many long rules; "Empty"
+ * important things with a few rules; "Worst case" starts at Never (it never checks with you anywhere) with many long rules; "Empty"
  * has none.
  */
 export function askDemo(context: DemoContext, base: Record<string, Handler>): Record<string, Handler> {

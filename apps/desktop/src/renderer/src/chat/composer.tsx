@@ -47,7 +47,7 @@ type ComposerProps = {
 
 /**
  * The message box: Enter sends, Shift+Enter starts a new line. While the agent works, Send becomes Stop (Escape), and
- * Enter still sends a slash command. Under the box: files, the mode, the model, and "Full auto" when nothing asks.
+ * Enter still sends a slash command. Under the box: files, the mode, the model, and "Never asks" when nothing asks.
  * `/` opens the commands, `@` the mentions; files come by the paperclip, a drop or a paste. Sending is the composer's
  * own (assistant-ui's composer gives text only): it carries the chips and works with files and no words.
  */
@@ -423,18 +423,18 @@ function AttachButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** Shown when this chat's ask level is Nothing: everything goes ahead without a card. */
+/** Shown when this chat's ask level is Never: everything goes ahead without a card. */
 function FullAuto({ suite }: { suite: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <Badge tabIndex={0} className="ml-1 gap-1.5">
           <StatusDot tone="waiting" />
-          <span className="@max-[26rem]:sr-only">Full auto</span>
+          <span className="@max-[26rem]:sr-only">Never asks</span>
         </Badge>
       </TooltipTrigger>
       <TooltipContent className="max-w-72">
-        Full auto: nothing here waits for you, not even paying, publishing, sending, deleting or gates. Change it in Settings
+        It never checks with you here: paying, publishing, sending, deleting and gates go ahead on their own. Change it in Settings
         {suite ? ' or the suite’s settings' : ''}.
       </TooltipContent>
     </Tooltip>

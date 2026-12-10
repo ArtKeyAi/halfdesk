@@ -1,5 +1,6 @@
 import {
   AGENT_NAMES,
+  ASK_QUESTION,
   askTitle,
   effectiveAsk,
   type AgentId,
@@ -116,25 +117,15 @@ export function SuiteSettings({
       {running && <p className="text-caption text-fg-tertiary">A run is going. Changes apply from the next run.</p>}
       {error && <Notice tone="failed">{error}</Notice>}
 
-      <Setting title="Mode" busy={saving === 'mode'}>
+      <Setting title={ASK_QUESTION} busy={saving === 'ask'} aside={askLevel === 'nothing' && <FullAutoBadge className="appear" />}>
         <OptionList
-          label="Mode"
-          value={settings.mode}
-          options={modes}
-          disabled={saving !== null}
-          onChange={(mode) => void save({ mode })}
-        />
-      </Setting>
-
-      <Setting title="How much to ask" busy={saving === 'ask'} aside={askLevel === 'nothing' && <FullAutoBadge className="appear" />}>
-        <OptionList
-          label="How much to ask"
+          label={ASK_QUESTION}
           value={settings.ask ?? APP_ASK}
           options={[
             {
               value: APP_ASK,
               label: appAsk ? `Same as the app (${askTitle(appAsk.level)})` : 'Same as the app',
-              hint: 'Follows Settings → How much should Halfdesk ask?',
+              hint: 'Follows the answer in Settings.',
             },
             ...askOptions,
           ]}
@@ -143,10 +134,20 @@ export function SuiteSettings({
         />
         {askLevel === 'nothing' && (
           <Notice icon={TriangleAlert} className="appear mt-2">
-            {suite.name} doesn’t ask before anything: its chat’s cards and its gates approve themselves, paying, publishing, sending and deleting included, and its
+            {suite.name} never checks with you: its chat’s cards and its gates approve themselves, paying, publishing, sending and deleting included, and its
             runs go in Auto, whatever Mode and Approve all future runs say.
           </Notice>
         )}
+      </Setting>
+
+      <Setting title="Mode" busy={saving === 'mode'}>
+        <OptionList
+          label="Mode"
+          value={settings.mode}
+          options={modes}
+          disabled={saving !== null}
+          onChange={(mode) => void save({ mode })}
+        />
       </Setting>
 
       <Setting title="Allowed without asking">

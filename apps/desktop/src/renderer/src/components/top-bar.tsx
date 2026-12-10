@@ -41,7 +41,7 @@ export function TopBarPortal({ slot, children }: { slot: Slot; children: ReactNo
 }
 
 /**
- * The integrated top bar over the work area: page title on the left; on the right, "Full auto" while Halfdesk asks
+ * The integrated top bar over the work area: page title on the left; on the right, "Never asks" while Halfdesk asks
  * before nothing (M9), the orchestrator when it's in trouble, what waits for you, and the Agents button.
  * While a dashboard is open it's that dashboard's bar too: its request box in the middle, its buttons before the app's.
  */
@@ -92,7 +92,7 @@ export function TopBar({
 }
 
 /**
- * M9: the app asks before nothing ("How much should Halfdesk ask?" is Nothing). A quiet badge with the waiting dot,
+ * M9: the app asks before nothing ("How much should it check with you?" is Never). A quiet badge with the waiting dot,
  * since nothing will wait for you; it opens Settings, where the level is changed.
  */
 function FullAuto() {
@@ -107,10 +107,10 @@ function FullAuto() {
           className="pressable no-drag inline-flex h-6 items-center gap-1.5 rounded-xs bg-bg-muted px-2 text-caption text-fg-secondary transition-[opacity,background-color] duration-180 ease-out hover:bg-bg-emphasis hover:text-fg starting:opacity-0 motion-reduce:duration-120"
         >
           <StatusDot tone="waiting" />
-          Full auto
+          Never asks
         </button>
       </TooltipTrigger>
-      <TooltipContent className="max-w-[280px]">Halfdesk doesn’t ask before anything, paying and deleting included. Change it in Settings.</TooltipContent>
+      <TooltipContent className="max-w-[280px]">Halfdesk never checks with you, paying and deleting included. Change it in Settings.</TooltipContent>
     </Tooltip>
   );
 }

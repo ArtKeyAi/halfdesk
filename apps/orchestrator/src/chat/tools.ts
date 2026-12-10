@@ -411,12 +411,12 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'ask.get',
     description:
-      "How much Halfdesk asks before it acts, app-wide: risky (only before spending money, sending or publishing, deleting for good, installing, keys and sign-ins, and safety changes; the default), everything (before every change and command) or nothing (full auto, gates included). A suite can have its own (suites_get's settings.ask). Also the app chat's \"Allowed without asking\" list.",
+      "How much Halfdesk checks with the user before it acts, app-wide (\"How much should it check with you?\"): risky (\"Only for important things\": only before spending money, sending or publishing, deleting for good, installing, keys and sign-ins, and safety changes; the default), everything (\"Before anything it does\") or nothing (\"Never\": full auto, gates included). A suite can have its own (suites_get's settings.ask). Also the app chat's \"Allowed without asking\" list.",
   },
   {
     method: 'ask.set',
     description:
-      "Sets how much Halfdesk asks, app-wide (a suite's own: suites_update's ask), only on the user's own words. Asking less shows a confirm card unless the user chose to be asked nothing.",
+      "Sets how much Halfdesk checks with the user, app-wide (a suite's own: suites_update's ask), only on the user's own words. Asking less shows a confirm card unless the user chose Never.",
   },
 ];
 
@@ -734,7 +734,7 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
         values['autoApprove'] !== undefined && values['autoApprove'] !== current.settings.autoApprove
           ? `Approve all future runs: ${onOff(current.settings.autoApprove)} → ${onOff(values['autoApprove'] as boolean)}`
           : null,
-        ask !== undefined && ask !== before ? `How much Halfdesk asks: ${askWords(before)} → ${askWords(ask)}` : null,
+        ask !== undefined && ask !== before ? `How much it checks with you: ${askWords(before)} → ${askWords(ask)}` : null,
       ].filter((change): change is string => change !== null);
       return changes.length ? { title: `Change the settings of "${current.name}"`, detail: changes.join('\n') } : null;
     }
@@ -754,7 +754,7 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       const before = await appAsk(call);
       if (!asksLess(before, level)) return null;
       const described = ASK_LEVELS.find((item) => item.level === level)?.description ?? null;
-      return { title: 'Ask less before acting', detail: [`How much Halfdesk asks: ${askTitle(before)} → ${askTitle(level)}`, ...(described ? [described] : [])].join('\n') };
+      return { title: 'Check with you less', detail: [`How much Halfdesk checks with you: ${askTitle(before)} → ${askTitle(level)}`, ...(described ? [described] : [])].join('\n') };
     }
     case 'market.submit': {
       const name = await suiteName(call, String(values['suiteId']));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowedBy, asksLess, commandPrefix, modeForAsk, raisesMode, toolRule, type AllowRule } from './ask';
+import { allowedBy, askFromWord, asksLess, commandPrefix, modeForAsk, raisesMode, toolRule, type AllowRule } from './ask';
 
 const rule = (fields: Partial<AllowRule>): AllowRule => ({ id: 'r1', kind: 'tool', name: 'Bash', prefix: null, label: '', at: 0, ...fields });
 
@@ -13,6 +13,11 @@ describe('ask levels', () => {
     expect(asksLess('risky', 'everything')).toBe(false);
     expect(raisesMode('manual', 'auto')).toBe(true);
     expect(raisesMode('auto', 'acceptEdits')).toBe(false);
+  });
+
+  it("reads /ask's plain words and the levels' ids", () => {
+    expect(['Important', 'anything', 'never', 'risky', 'nothing'].map(askFromWord)).toEqual(['risky', 'everything', 'nothing', 'risky', 'nothing']);
+    expect(askFromWord('sometimes')).toBeNull();
   });
 });
 

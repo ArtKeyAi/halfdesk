@@ -1,4 +1,4 @@
-import type { AskLevel } from '@halfdesk/types';
+import { ASK_QUESTION, type AskLevel } from '@halfdesk/types';
 import { TriangleAlert } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button, Notice, Skeleton } from '@halfdesk/ui';
@@ -7,7 +7,7 @@ import { AllowedList, askOptions, FullAutoBadge, useAsk } from './ask';
 import { OptionList } from './option-list';
 
 /**
- * Settings → "How much should Halfdesk ask?" (M9): the app-wide level, which a suite can override in its own settings,
+ * Settings → "How much should it check with you?" (M9, in M11's words): the app-wide level, which a suite can override in its own settings,
  * and the app chat's "Allowed without asking", what Always allow remembered there. Your own click here never asks;
  * the chat's agent asking less shows a card. Kept current by `ask.changed` (the chat's `/ask` changes it too).
  */
@@ -42,15 +42,15 @@ export function AskSection() {
     <section aria-labelledby={`${id}-ask`}>
       <div className="flex min-w-0 items-center gap-2">
         <h2 id={`${id}-ask`} className="text-title-sm text-fg">
-          How much should Halfdesk ask?
+          {ASK_QUESTION}
         </h2>
         {ask?.level === 'nothing' && <FullAutoBadge className="appear" />}
       </div>
-      <p className="mt-0.5 text-body text-fg-secondary">Before it acts for you, in the chat and in runs. A suite can ask more or less in its own settings.</p>
+      <p className="mt-0.5 text-body text-fg-secondary">Before it acts for you, in the chat and in runs. Each suite can have its own answer in its settings.</p>
 
       <div className="mt-4">
         {ask ? (
-          <OptionList label="How much Halfdesk asks" value={ask.level} options={askOptions} disabled={saving} onChange={(level) => void choose(level)} />
+          <OptionList label={ASK_QUESTION} value={ask.level} options={askOptions} disabled={saving} onChange={(level) => void choose(level)} />
         ) : loadError ? null : (
           <div aria-hidden className="flex flex-col gap-1.5">
             {[0, 1, 2].map((row) => (
@@ -61,13 +61,13 @@ export function AskSection() {
       </div>
       {ask?.level === 'nothing' && (
         <Notice icon={TriangleAlert} className="appear mt-3">
-          Nothing waits for you: every card and gate approves itself, paying, publishing, sending and deleting included, and runs go in Auto. A dashboard or another
+          It never checks with you: every card and gate approves itself, paying, publishing, sending and deleting included, and runs go in Auto. A dashboard or another
           agent still can’t approve anything, and keys still go in only through the secure key card.
         </Notice>
       )}
       {loadError && (
         <Notice tone="failed" className="mt-3" action={<Button size="sm" onClick={retry}>Try again</Button>}>
-          Couldn’t read how much Halfdesk asks: {loadError}
+          Couldn’t read how much Halfdesk checks with you: {loadError}
         </Notice>
       )}
       {error && (

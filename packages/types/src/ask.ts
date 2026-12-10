@@ -2,39 +2,50 @@ import { z } from 'zod';
 import type { PermissionMode } from './agents';
 
 /**
- * M9: how much Halfdesk asks before it acts ("How much should Halfdesk ask?"). App-wide, and a suite can override it.
+ * M9: how much Halfdesk asks before it acts. M11 put it in the owner's plain words: "How much should it check with
+ * you?", answered "Before anything it does", "Only for important things" or "Never". App-wide, and a suite can override it.
  *
- * - `risky` (the default): asks only before spending money, sending or publishing outside, deleting your data for
- *   good, installing software, keys and sign-ins, and safety changes. Everything else runs at once, with Undo where it
- *   can be undone.
- * - `everything`: every confirm card, as before M9.
- * - `nothing`: full auto, gates included: no confirm cards, every gate approves itself and runs go in Auto.
+ * - `risky` ("Only for important things", the default for the app and every suite, Marketplace installs included):
+ *   asks only before spending money, sending or publishing outside, deleting your data for good, installing software,
+ *   keys and sign-ins, and safety changes. Everything else runs at once, with Undo where it can be undone.
+ * - `everything` ("Before anything it does"): every confirm card, as before M9.
+ * - `nothing` ("Never"): full auto, gates included: no confirm cards, every gate approves itself and runs go in Auto.
  *
  * Whatever the level, a dashboard, another agent over agent access, or a chat turn a dashboard started never escalate;
- * key values never pass through the chat; and a stranger's Marketplace suite is never added in Auto unless you pick it.
+ * key values never pass through the chat; and a stranger's Marketplace suite never starts on "Never".
  */
 export const AskLevel = z.enum(['risky', 'everything', 'nothing']);
 export type AskLevel = z.infer<typeof AskLevel>;
 
 export const DEFAULT_ASK: AskLevel = 'risky';
 
-/** The levels in the order the app shows them, in its words. */
+/** The question, as Settings and a suite's settings ask it. */
+export const ASK_QUESTION = 'How much should it check with you?';
+
+/** The levels in the order the app shows them (most to least), in its words. */
 export const ASK_LEVELS: ReadonlyArray<{ level: AskLevel; title: string; description: string }> = [
+  { level: 'everything', title: 'Before anything it does', description: 'Checks with you before every change and command.' },
   {
     level: 'risky',
-    title: 'Only for risky things',
+    title: 'Only for important things',
     description:
-      'Asks before spending money, sending or publishing, deleting your data for good, installing software, keys and sign-ins, and safety changes. Everything else runs at once, with Undo where it can be undone.',
+      'Checks before it sends, publishes, spends money or deletes, and before keys, sign-ins and installs. Everything else runs at once, with Undo where it can be undone.',
   },
-  { level: 'everything', title: 'Everything', description: 'Asks before every change and command.' },
   {
     level: 'nothing',
-    title: 'Nothing',
-    description: 'Runs everything on its own, gates included: paying, publishing, sending and deleting go ahead without asking.',
+    title: 'Never',
+    description: 'Does everything on its own: sending, publishing, paying and deleting go ahead without asking.',
   },
 ];
 
 export const askTitle = (level: AskLevel): string => ASK_LEVELS.find((item) => item.level === level)!.title;
+
+/** `/ask`'s word for a level: the plain words (important, anything, never), or the level's own id. Null otherwise. */
+export function askFromWord(word: string): AskLevel | null {
+  const wanted = word.trim().toLowerCase();
+  const words: Record<string, AskLevel> = { important: 'risky', anything: 'everything', never: 'nothing' };
+  return words[wanted] ?? AskLevel.safeParse(wanted).data ?? null;
+}
 
 /** The only things `risky` asks before. Every confirm card is about one of these, or about none (then it's free). */
 export const Risk = z.enum(['money', 'send', 'delete', 'install', 'keys', 'security']);

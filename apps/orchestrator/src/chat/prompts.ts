@@ -76,7 +76,7 @@ const GLOSSARY = [
   '- Subagents: the specialist agents a suite defines (agents/*.md), each with its own instructions.',
   '- Gate: a point where a run stops for the user\'s approval (kinds: approval, money, publish, send, delete). Approve all future runs, a suite setting, approves them by itself.',
   '- Modes: Manual asks before every change or command, Accept edits changes files without asking but asks before commands, Auto runs without asking. Each suite has one, and so does the app chat. Gates still wait for the user, unless the ask level is Nothing.',
-  '- Ask level ("How much should Halfdesk ask?"): Only for risky things (the default), Everything, or Nothing (full auto, gates included). App-wide, and a suite can set its own.',
+  '- Ask level ("How much should it check with you?"): Only for important things (risky, the default), Before anything it does (everything), or Never (nothing: full auto, gates included). App-wide, and a suite can set its own.',
   '- Schedule: runs a workflow or an action on a timetable with fixed inputs, while Halfdesk runs (in the tray too).',
   "- Environment: what every suite shares: keys, the company's details, MCP servers and tools.",
   '- Context: what the user tells Halfdesk about their work (notes, files and web pages), app-wide, for a suite or for one step.',

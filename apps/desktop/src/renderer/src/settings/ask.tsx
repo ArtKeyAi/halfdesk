@@ -44,12 +44,12 @@ export const askOptions: ReadonlyArray<{ value: AskLevel; label: string; hint: s
   hint: item.description,
 }));
 
-/** Shown wherever the level is Nothing: neutral, with the waiting dot, since nothing will wait for you. */
+/** Shown wherever the level is Never: neutral, with the waiting dot, since nothing will wait for you. */
 export function FullAutoBadge({ className }: { className?: string }) {
   return (
     <Badge className={cn('gap-1.5', className)}>
       <StatusDot tone="waiting" />
-      Full auto
+      Never asks
     </Badge>
   );
 }
