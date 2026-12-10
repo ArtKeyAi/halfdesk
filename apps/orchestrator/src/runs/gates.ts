@@ -1,5 +1,5 @@
 import { scrub, type Secrets } from '@halfdesk/host';
-import { ALLOWED_ACTION_PREFIX } from '@halfdesk/types';
+import { ALLOWED_ACTION_PREFIX, allowedBy, type AllowRule, type ToolKind } from '@halfdesk/types';
 import { randomUUID } from 'node:crypto';
 import type { GateRecord, RunRecord } from '@halfdesk/suite';
 import type { GateSpec, InputValues, RequestAnswer, RunRequest } from '@halfdesk/types';
@@ -193,12 +193,36 @@ export function noteAction(kit: RunKit, record: RunRecord, options: { gateId: st
 }
 
 /**
+ * M9: the suite's "Allowed without asking" rule that answers an agent's permission prompt at once, or null. A command is
+ * matched by its first words (a chained one never matches); any other tool by its name.
+ */
+export function allowedRule(kit: RunKit, record: RunRecord, request: { toolName: string; kind: ToolKind; detail: string | null }): AllowRule | null {
+  const command = request.kind === 'execute' ? request.detail : null;
+  return allowedBy(kit.entry(record.suiteId).settings.allowed, { kind: 'tool', name: request.toolName, command });
+}
+
+/** What the run's actions keep for a prompt a rule allowed: what was asked, and the rule's label. */
+export const allowedCard = (requestId: string, request: { toolName: string; title: string; detail: string | null }, rule: AllowRule) => ({
+  requestId,
+  target: `tool:${request.toolName}`,
+  title: request.title,
+  detail: [request.detail, `allowed without asking (${rule.label})`].filter(Boolean).join(' · '),
+});
+
+/**
  * A card in the run that asks before something runs (M5b D6: an agent's tracked action in Manual), answered through
- * `runs.answer`. Resolves with the answer, or "stopped".
+ * `runs.answer`. Resolves with the answer, or "stopped". M9: one the suite's "Allowed without asking" covers is allowed
+ * at once, and kept in the run's actions.
  */
 export function askCard(kit: RunKit, record: RunRecord, state: Live, request: Omit<Extract<RunRequest, { type: 'permission' }>, 'requestId'>): Promise<RequestAnswer | 'stopped'> {
   const { signal } = state.abort;
   if (signal.aborted) return Promise.resolve('stopped');
+  const rule = allowedRule(kit, record, request);
+  if (rule) {
+    // The card is scrubbed already.
+    noteAllowed(kit, record, allowedCard(`${request.stepId}:${randomUUID().slice(0, 8)}`, request, rule), []);
+    return Promise.resolve({ type: 'permission', decision: 'allow' });
+  }
   return new Promise((resolve) => {
     const open = {
       request: { ...request, requestId: `${request.stepId}:${randomUUID().slice(0, 8)}` },

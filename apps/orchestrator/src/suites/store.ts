@@ -21,6 +21,10 @@ export const SuiteEntry = z.object({
     agentId: AgentId.nullable(),
     /** M6b: your model picks for this suite, per role or for all its work. Absent: none. */
     models: SuiteSettings.shape.models,
+    /** M9: how much Halfdesk asks for this suite. Absent: the app's level. */
+    ask: SuiteSettings.shape.ask,
+    /** M9: "Allowed without asking" for this suite's chat and runs. */
+    allowed: SuiteSettings.shape.allowed,
   }),
   addedAt: z.number(),
   /** Set for an imported suite (M4). Optional, so registries from before M4 still load. */

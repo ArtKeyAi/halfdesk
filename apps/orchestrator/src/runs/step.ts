@@ -14,7 +14,7 @@ import { readSetup, type SetupFile } from '../suites/setup';
 import type { SuiteEntry } from '../suites/store';
 import { removeResult, saveResult } from './files';
 import { openTranscript } from './transcript';
-import { approvesAll, bindKit, cleared, noteAllowed, type GatePass } from './gates';
+import { allowedCard, allowedRule, approvesAll, bindKit, cleared, noteAllowed, type GatePass } from './gates';
 import { afterLimit, holdIfLimited } from './hold';
 import { dashboardStarted, detectionOf, type Live, type RunKit, type StepOutcome } from './kit';
 import { noteEdits } from './others';
@@ -364,12 +364,15 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
         break;
       case 'permission': {
         const { requestId, toolName, kind: toolKind, title, detail, paths } = event;
-        if (approvesAll(record)) {
+        // M9: one the suite's "Allowed without asking" covers is answered the same way, with the rule's label.
+        const rule = approvesAll(record) ? null : allowedRule(kit, record, { toolName, kind: toolKind, detail });
+        if (approvesAll(record) || rule) {
           // "Approve everything": answered Allow at once, as the bridge tools are, and kept in the run's actions. No card.
           session.answer(requestId, { type: 'permission', decision: 'allow' }).catch(() => {
             // The request was withdrawn (the turn ended or was stopped): nothing to answer.
           });
-          noteAllowed(kit, record, { requestId: runIdOf(requestId), target: `tool:${toolName}`, title, detail }, secrets);
+          const allowed = rule ? allowedCard(runIdOf(requestId), { toolName, title, detail }, rule) : { requestId: runIdOf(requestId), target: `tool:${toolName}`, title, detail };
+          noteAllowed(kit, record, allowed, secrets);
           break;
         }
         track({ type: 'permission', requestId: runIdOf(requestId), stepId, toolName, kind: toolKind, title, detail, paths }, requestId);

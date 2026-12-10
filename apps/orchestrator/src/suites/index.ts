@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { checkInputs, loadSuite, MANIFEST_FILE, NO_DECLARES, workflowInfo, type LoadResult, type Suite } from '@halfdesk/suite';
 import type {
   AgentId,
+  AskLevel,
   InputValues,
   McpServer,
   PermissionMode,
@@ -14,6 +15,7 @@ import type {
   RunInfo,
   TerminalLaunch,
 } from '@halfdesk/types';
+import { ONLY_YOU_ASK, registerSuiteAllowed, usersOwn } from '../ask';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { typedPath } from '../paths';
@@ -135,6 +137,12 @@ export function createSuiteService(
       .catch((error: unknown) => console.error("[orchestrator] Couldn't send the suites:", error));
   }
 
+  // M9: "Always allow this" saves a suite's rules through here.
+  registerSuiteAllowed(context, (suiteId, allowed) => {
+    store.update(suiteId, { allowed });
+    emitSuites();
+  });
+
   const records = createRecords({ context, entry: store.get, now });
   const runs = createRuns({
     context,
@@ -162,6 +170,8 @@ export function createSuiteService(
         autoApprove: item.settings.autoApprove,
         agentId: item.settings.agentId,
         ...(item.settings.models ? { models: item.settings.models } : {}),
+        ...(item.settings.ask ? { ask: item.settings.ask } : {}),
+        ...(item.settings.allowed ? { allowed: item.settings.allowed } : {}),
       },
       state,
       lastRunAt: last?.startedAt ?? null,
@@ -273,7 +283,7 @@ export function createSuiteService(
   }
 
   async function update(
-    params: { suiteId: string; mode?: PermissionMode; autoApprove?: boolean; agentId?: AgentId | null; models?: SuiteSettings['models'] },
+    params: { suiteId: string; mode?: PermissionMode; autoApprove?: boolean; agentId?: AgentId | null; models?: SuiteSettings['models']; ask?: AskLevel | null },
     origin?: CallOrigin,
   ): Promise<SuiteDetail> {
     store.get(params.suiteId);
@@ -283,10 +293,14 @@ export function createSuiteService(
     if (params.autoApprove !== undefined && origin && (!(origin.by === 'host' || origin.by === 'chat') || origin.fromDashboard)) {
       throw new Error('Only you can turn "Approve all future runs" on or off, in the app or in your own words in the chat.');
     }
+    // M9: so is how much Halfdesk asks for the suite.
+    if (params.ask !== undefined && !usersOwn(origin)) throw new Error(ONLY_YOU_ASK);
     const change: Partial<SuiteEntry['settings']> = {};
     if (params.mode !== undefined) change.mode = params.mode;
     if (params.autoApprove !== undefined) change.autoApprove = params.autoApprove;
     if (params.agentId !== undefined) change.agentId = params.agentId;
+    // Null follows the app's level again.
+    if (params.ask !== undefined) change.ask = params.ask ?? undefined;
     if (params.models !== undefined) {
       // M6f: each pick's thinking level is one its model offers.
       const checked = await Promise.all(Object.entries(params.models).map(async ([key, pick]) => [key, pick && (await context.routing.checkPick(pick))]));

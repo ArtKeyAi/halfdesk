@@ -1,7 +1,7 @@
 import { SuiteId, type McpServer, type SuiteSetup, type RequirementItem } from '@halfdesk/types';
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
-import { CONFIRM_REPLY, type ChatToolHooks } from './tools';
+import { askFirst, type ChatToolHooks } from './tools';
 
 /**
  * The chat's tools for connecting what a suite needs (import gaps, onboarding's parity): read the checklist, link an
@@ -109,18 +109,18 @@ export function requirementTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'mcp_sign_in',
       description:
-        "Signs in to a shared MCP server that uses the browser sign-in (auth oauth), by id or name. The user confirms on a card, then signs in in their browser; the app never sees a password. mcp_list shows signedIn once it's done.",
+        "Signs in to a shared MCP server that uses the browser sign-in (auth oauth), by id or name. It waits on a confirm card unless the user chose to be asked nothing (or always allows it); then the user signs in in their browser, and the app never sees a password. mcp_list shows signedIn once it's done.",
       inputSchema: inputSchema(SignInParams),
       async run(args) {
         const params = parse(SignInParams, 'mcp_sign_in', args);
         const server = await serverOf(params.server);
         if (server.auth !== 'oauth') throw new Error(`${server.name} doesn't use a browser sign-in. Its keys are set on the Environment page, or with keys_set.`);
-        await hooks.confirm(
+        return askFirst(
+          hooks,
           'mcp.signIn',
           { id: server.id },
           { title: `Sign in to ${server.title ?? server.name}`, detail: 'Your browser opens the server\'s own sign-in page. Halfdesk keeps the sign-in in the system keychain.' },
         );
-        return CONFIRM_REPLY;
       },
     },
   ];

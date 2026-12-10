@@ -1,7 +1,7 @@
 import { EndpointProviderInput, KeyName, ProviderId, type KeyInfo, type ProviderInfo, type ProvidersState } from '@halfdesk/types';
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
-import { CONFIRM_REPLY, type ChatToolHooks } from './tools';
+import { askFirst, type ChatToolHooks } from './tools';
 
 /**
  * The chat's tools for Model providers (M6f), the parity of the Agents page's section: list them, connect a preset
@@ -82,7 +82,7 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'providers_connect',
       description:
-        "Connects a preset model provider (kind \"preset\" in providers_list) with a stored key, by the key's name. A key not stored yet opens the secure key card first (never ask for a key in the chat); call again once it's saved. The user confirms on a card, since the key is sent to that provider; the first provider also downloads the model engine. To disconnect, use providers_remove.",
+        "Connects a preset model provider (kind \"preset\" in providers_list) with a stored key, by the key's name. A key not stored yet opens the secure key card first (never ask for a key in the chat); call again once it's saved. It waits on a confirm card, since the key is sent to that provider, unless the user chose to be asked nothing (or always allows it); the first provider also downloads the model engine. To disconnect, use providers_remove.",
       inputSchema: inputSchema(ConnectParams),
       async run(args) {
         const params = parse(ConnectParams, 'providers_connect', args);
@@ -92,17 +92,16 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
         if (!provider) throw new Error(`There's no model provider "${params.providerId}". providers_list names them.`);
         if (provider.kind !== 'preset') throw new Error(`${provider.name} is set up with its address and models, not a key: use providers_save.`);
         if (!(await stored(params.keyName))) return askForKey(params.keyName, provider.name, 'providers_connect', provider.keyUrl);
-        await hooks.confirm('providers.connect', params, {
+        return askFirst(hooks, 'providers.connect', params, {
           title: `Connect ${provider.name} with the key ${params.keyName}`,
           detail: [`The key is sent only to ${provider.name}.`, ...engineLine(state)].join('\n'),
         });
-        return CONFIRM_REPLY;
       },
     },
     {
       name: 'providers_save',
       description:
-        "Saves a local server (id \"ollama\" or \"lmstudio\", with its baseUrl) or a custom OpenAI-compatible provider (no id: a new one; its id from providers_list: a change), with the models to use: find them with providers_discover. Each model's strength (fast, standard, strong) lets automatic picks use it; null runs it only where the user picks it. keyName: a stored key for a server that needs one, else null; a key not stored yet opens the secure key card first. The user confirms on a card, since the provider gets the user's work (and the key).",
+        "Saves a local server (id \"ollama\" or \"lmstudio\", with its baseUrl) or a custom OpenAI-compatible provider (no id: a new one; its id from providers_list: a change), with the models to use: find them with providers_discover. Each model's strength (fast, standard, strong) lets automatic picks use it; null runs it only where the user picks it. keyName: a stored key for a server that needs one, else null; a key not stored yet opens the secure key card first. It waits on a confirm card, since the provider gets the user's work (and the key), unless the user chose to be asked nothing (or always allows it).",
       inputSchema: inputSchema(SaveParams),
       async run(args) {
         const { provider } = parse(SaveParams, 'providers_save', args);
@@ -113,7 +112,7 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
         const name = existing?.kind === 'local' ? existing.name : provider.name;
         const host = new URL(provider.baseUrl).host;
         const models = provider.models.map((model) => `${model.name ?? model.id} (${model.strength ? strengthWords[model.strength] : 'only when picked'})`);
-        await hooks.confirm('providers.save', { provider }, {
+        return askFirst(hooks, 'providers.save', { provider }, {
           title: existing ? `Save ${name}` : `Add the model provider ${name}`,
           detail: [
             `Address: ${provider.baseUrl}`,
@@ -123,23 +122,23 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
             ...engineLine(state),
           ].join('\n'),
         });
-        return CONFIRM_REPLY;
       },
     },
     {
       name: 'providers_remove',
-      description: 'Disconnects a preset or a local server, or deletes a custom provider, by id. Its stored key stays in Keys. The user confirms on a card.',
+      description:
+        "Disconnects a preset or a local server, or deletes a custom provider, by id. Its stored key stays in Keys. Disconnecting runs at once, or on a confirm card, as the user's ask level decides; deleting a custom provider waits on a card unless they chose to be asked nothing.",
       inputSchema: inputSchema(RemoveParams),
       async run(args) {
         const params = parse(RemoveParams, 'providers_remove', args);
         yours();
         const provider = (await list()).providers.find((item) => item.id === params.providerId);
         if (!provider?.connected) return `${provider?.name ?? params.providerId} isn't connected; nothing to remove.`;
-        await hooks.confirm('providers.remove', params, {
+        const ask = {
           title: provider.kind === 'custom' ? `Delete the model provider ${provider.name}` : `Disconnect ${provider.name}`,
           detail: `Its models stop being used.${provider.keyName ? ` The key ${provider.keyName} stays in Keys.` : ''}`,
-        });
-        return CONFIRM_REPLY;
+        };
+        return askFirst(hooks, 'providers.remove', params, ask, undefined, provider.kind === 'custom' ? 'delete' : null);
       },
     },
     {

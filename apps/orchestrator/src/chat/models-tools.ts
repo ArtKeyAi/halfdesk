@@ -16,12 +16,12 @@ import {
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { timeText } from '../usage/text';
-import { CONFIRM_REPLY, type ChatToolHooks } from './tools';
+import { askFirst, type ChatToolHooks } from './tools';
 
 /**
  * The chat's tools for smart model choosing (M6b), the parity of Settings → Models, a suite's Models and the editor's
  * picker: read the picks, set a global, suite or subagent pick (M6f: with its thinking level), preview where each part
- * runs, and answer an 80% suggestion (Move behind a confirm card). A turn a dashboard's message started changes none.
+ * runs, and answer an 80% suggestion (Move, with Undo or behind a confirm card). A turn a dashboard's message started changes none.
  */
 
 export const ONLY_YOU_MODELS = "Only you choose models and move work between agents: a dashboard's message can't. Ask in your own words, or use Settings → Models.";
@@ -185,7 +185,7 @@ export function modelTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'models_move',
       description:
-        "Answers an agent's near-limit suggestion (models_get's nearLimit) when the user asks: accept true moves movable work to the other agent until the window resets (the user confirms it on a card first); accept false is Not now, quiet until that window resets.",
+        "Answers an agent's near-limit suggestion (models_get's nearLimit) when the user asks: accept true moves movable work to the other agent until the window resets (at once with Undo, or on a confirm card, as the user's ask level decides); accept false is Not now, quiet until that window resets.",
       inputSchema: inputSchema(MoveParams),
       async run(args) {
         const params = parse(MoveParams, 'models_move', args);
@@ -199,11 +199,12 @@ export function modelTools(hooks: ChatToolHooks): BridgeTool[] {
         if (!nudge.to) throw new Error(`No other signed-in agent can take ${from}${words.s} work now.`);
         const to = AGENT_NAMES[nudge.to];
         const until = nudge.resetsAt ? ` until ${timeText(nudge.resetsAt)}` : ` until ${words.its} window resets`;
-        await hooks.confirm('models.move', params, {
+        const ask = {
           title: `Move work from ${from} to ${to}${until}`,
           detail: `${from} ${words.is} at ${Math.round(nudge.usedPercent)}% of ${words.its} ${nudge.windowLabel}. Steps, tasks, dashboard edits, suggestions, learning and scheduled runs start on ${to} instead; chats, imports and work pinned to a model stay.`,
-        });
-        return CONFIRM_REPLY;
+        };
+        // Not now on an active Move ends it.
+        return askFirst(hooks, 'models.move', params, ask, () => ({ method: 'models.move', params: { agentId: params.agentId, accept: false } }));
       },
     },
   ];

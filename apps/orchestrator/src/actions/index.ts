@@ -17,7 +17,8 @@ import {
   type Suite,
   type SuiteAction,
 } from '@halfdesk/suite';
-import type { ActionOrigin, ActionResult, InputValues, RecordFields, RecordLink } from '@halfdesk/types';
+import { effectiveAsk, type ActionOrigin, type ActionResult, type InputValues, type RecordFields, type RecordLink } from '@halfdesk/types';
+import { appLevel } from '../ask';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import { createSecrets, type SecretsCache } from '../dashboards/secrets';
 import { callUpstreamTool } from '../mcp-proxy';
@@ -242,6 +243,7 @@ export interface PreparedAction {
 /**
  * Whether the call runs under Approve all: an agent's call in a run (`runId`) when that run approves everything, else
  * the new run's own "Approve everything" or the suite's "Approve all future runs" (which the run reads as it starts).
+ * M9: "Nothing" for the suite counts as "Approve all future runs".
  */
 const underApproveAll = (call: ActionCall, autoApprove: boolean): boolean => call.approveAll === true || (!call.runId && autoApprove);
 
@@ -256,7 +258,8 @@ export async function prepareAction(ctx: ServiceContext, call: ActionCall): Prom
   // A changed action waits for your confirm, except under Approve all (your "Skip it too", 2026-11-30). Then it runs as
   // a run, never quick, so the run checks again and logs its old and new fingerprint (`effectiveForRun`).
   const changed = effective.changedActions.has(name);
-  if (changed && !underApproveAll(call, settings.autoApprove)) throw new Error(ACTION_CHANGED);
+  const autoApprove = settings.autoApprove || effectiveAsk(appLevel(ctx), settings.ask) === 'nothing';
+  if (changed && !underApproveAll(call, autoApprove)) throw new Error(ACTION_CHANGED);
   const row = await rowOf(ctx, suiteId, call.record);
   const inputs = inputsOf(action, call.inputs, row);
   const caller = await callerOf(ctx, call);

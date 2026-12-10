@@ -100,6 +100,8 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
       limits: { note: (agentId: string, usage: UsageLimits) => readings.push({ agentId, usage }) },
     },
     activity: createActivity(emit),
+    // M9: these tests check the cards as "Everything" shows them (before M9, every card); chat/policy.test.ts the levels.
+    settings: { get: () => ({ ...defaultSettings(), ask: { level: 'everything', allowed: [] } }), update: async () => defaultSettings() },
     async bridge() {
       return {
         url: 'http://127.0.0.1:1/mcp',

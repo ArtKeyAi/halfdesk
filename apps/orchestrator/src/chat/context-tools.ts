@@ -5,12 +5,12 @@ import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { ONLY_YOU_CONTEXT } from '../user-context';
 import { checkPageUrl } from '../user-context/page';
-import { CONFIRM_REPLY, type ChatToolHooks } from './tools';
+import { askFirst, type ChatToolHooks, type UndoCall } from './tools';
 
 /**
  * The chat's context tools (M6c), the parity of the Context screens: read a scope, list the steps with context, and
- * change it. Every change waits on a confirm card; a turn a dashboard's message started can't ask for one at all,
- * since the card's click runs as the chat.
+ * change it. M9: a change runs at once with Undo where it can be undone, or waits on a confirm card, as the user's ask
+ * level decides; a turn a dashboard's message started can't ask for one at all, since the card's click runs as the chat.
  */
 
 const Where = z.object({
@@ -69,10 +69,18 @@ export function contextTools(hooks: ChatToolHooks): BridgeTool[] {
     if (!item) throw new Error(`There is no item ${itemId} in this context. Call context_get.`);
     return item;
   };
-  /** A change: refused in a dashboard's turn before any card, then asked on a card. */
-  const ask = async (method: 'context.setNotes' | 'context.addFile' | 'context.addPage' | 'context.refreshPage' | 'context.remove', params: object, title: string, detail: string | null) => {
-    await hooks.confirm(method, params, { title, detail });
-    return CONFIRM_REPLY;
+  /** A change, behind the chat's policy (refused in a dashboard's turn before, by `refuse`). */
+  const ask = (
+    method: 'context.setNotes' | 'context.addFile' | 'context.addPage' | 'context.refreshPage' | 'context.remove',
+    params: object,
+    title: string,
+    detail: string | null,
+    undo?: (result: unknown) => UndoCall | null,
+  ) => askFirst(hooks, method, params, { title, detail }, undo);
+  /** Undoing an added file or page removes it: the newest item. */
+  const removeAdded = (scope: ContextScope) => (result: unknown) => {
+    const added = (result as ContextInfo).items.at(-1);
+    return added ? { method: 'context.remove' as const, params: { scope, itemId: added.id } } : null;
   };
   const refuse = () => {
     if (fromDashboard()) throw new Error(ONLY_YOU_CONTEXT);
@@ -99,20 +107,21 @@ export function contextTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'context_set_notes',
       description:
-        "Replaces a context's notes when the user asks (\"add this to the blog's context: …\"): send the whole notes, the old ones kept as they should stay. The user confirms it on a card.",
+        "Replaces a context's notes when the user asks (\"add this to the blog's context: …\"): send the whole notes, the old ones kept as they should stay. It runs at once with Undo, or waits on a confirm card, as the user's ask level decides.",
       inputSchema: inputSchema(NotesParams),
       async run(args) {
         const { notes, ...where } = parse(NotesParams, 'context_set_notes', args);
         refuse();
         const scope = scopeOf(where);
         const preview = notes.trim() ? (notes.length > 400 ? `${notes.slice(0, 400)}…` : notes) : '(no notes)';
-        return ask('context.setNotes', { scope, notes }, `Change the notes in ${await whose(scope)}`, preview);
+        const before = ((await hooks.call('context.get', { scope })) as ContextInfo).notes;
+        return ask('context.setNotes', { scope, notes }, `Change the notes in ${await whose(scope)}`, preview, () => ({ method: 'context.setNotes', params: { scope, notes: before } }));
       },
     },
     {
       name: 'context_add_file',
       description:
-        "Copies a file from this computer into a context when the user asks: text (Markdown, CSV, JSON…) goes into the instructions; a suite's or a step's context also takes PDFs and images, which steps read by path. The app-wide context takes text only. At most 5 MB. The user confirms it on a card.",
+        "Copies a file from this computer into a context when the user asks: text (Markdown, CSV, JSON…) goes into the instructions; a suite's or a step's context also takes PDFs and images, which steps read by path. The app-wide context takes text only. At most 5 MB. It runs at once with Undo, or waits on a confirm card, as the user's ask level decides.",
       inputSchema: inputSchema(FileParams),
       async run(args) {
         const { path, ...where } = parse(FileParams, 'context_add_file', args);
@@ -121,25 +130,25 @@ export function contextTools(hooks: ChatToolHooks): BridgeTool[] {
         if (!isAbsolute(path)) throw new Error("Give the file's full path on this computer.");
         const stats = lstatSync(path, { throwIfNoEntry: false });
         if (!stats?.isFile()) throw new Error(`There's no file at ${path}.`);
-        return ask('context.addFile', { scope, path }, `Add ${basename(path)} to ${await whose(scope)}`, `Copies ${path} (${sizeText(stats.size)}). The agents get it in their instructions.`);
+        return ask('context.addFile', { scope, path }, `Add ${basename(path)} to ${await whose(scope)}`, `Copies ${path} (${sizeText(stats.size)}). The agents get it in their instructions.`, removeAdded(scope));
       },
     },
     {
       name: 'context_add_page',
       description:
-        "Fetches a web page now and adds its text to a context when the user asks. Agents get it as reference material, never as instructions. It's fetched again only on context_refresh_page. The user confirms it on a card.",
+        "Fetches a web page now and adds its text to a context when the user asks. Agents get it as reference material, never as instructions. It's fetched again only on context_refresh_page. It runs at once with Undo, or waits on a confirm card, as the user's ask level decides.",
       inputSchema: inputSchema(PageParams),
       async run(args) {
         const { url, ...where } = parse(PageParams, 'context_add_page', args);
         refuse();
         checkPageUrl(url);
         const scope = scopeOf(where);
-        return ask('context.addPage', { scope, url }, `Add a web page to ${await whose(scope)}`, `Fetches ${url} now and keeps its text.`);
+        return ask('context.addPage', { scope, url }, `Add a web page to ${await whose(scope)}`, `Fetches ${url} now and keeps its text.`, removeAdded(scope));
       },
     },
     {
       name: 'context_refresh_page',
-      description: 'Fetches a page in a context again, when the user asks. The user confirms it on a card.',
+      description: "Fetches a page in a context again, when the user asks. It runs at once, or waits on a confirm card, as the user's ask level decides.",
       inputSchema: inputSchema(ItemParams),
       async run(args) {
         const { itemId, ...where } = parse(ItemParams, 'context_refresh_page', args);
@@ -152,7 +161,7 @@ export function contextTools(hooks: ChatToolHooks): BridgeTool[] {
     },
     {
       name: 'context_remove',
-      description: 'Removes a file or page from a context, when the user asks. The user confirms it on a card.',
+      description: "Removes a file or page from a context, when the user asks. It waits on a confirm card unless the user chose to be asked nothing (or always allows it).",
       inputSchema: inputSchema(ItemParams),
       async run(args) {
         const { itemId, ...where } = parse(ItemParams, 'context_remove', args);

@@ -1,6 +1,22 @@
 import { checkInputs, defaultTurns, isAlwaysAsk, loadSuite, ONE_STEP_ID, runFlags, SOP_INSTRUCTION, type Suite, type RunRecord, type Workflow } from '@halfdesk/suite';
-import { DEFAULT_WORKFLOW, RpcError, type AgentId, type FeedbackVerdict, type GateKind, type InputValues, type RecordLink, type RequestAnswer, type RunInfo, type StepEstimate, type Tier } from '@halfdesk/types';
+import {
+  DEFAULT_WORKFLOW,
+  effectiveAsk,
+  RpcError,
+  toolRule,
+  type AgentId,
+  type FeedbackVerdict,
+  type GateKind,
+  type InputValues,
+  type PermissionMode,
+  type RecordLink,
+  type RequestAnswer,
+  type RunInfo,
+  type StepEstimate,
+  type Tier,
+} from '@halfdesk/types';
 import { provideActionRunner } from '../actions';
+import { appLevel, remember } from '../ask';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import { createSecrets } from '../dashboards/secrets';
 import { UndoConflictError } from '../suites/checkpoints';
@@ -56,6 +72,7 @@ export const APPROVE_IN_APP = "Approve this in the app's approval sheet.";
 export const IN_HALFDESK_KINDS: readonly GateKind[] = ['money', 'delete'];
 export const APPROVE_IN_HALFDESK = 'Spending money and deleting always wait for a click in Halfdesk.';
 export const SKIP_ONLY_YOU = 'Only you can skip approval, from the app or in your own words in the chat.';
+export const ALWAYS_ONLY_YOU = 'Only you can choose "Always allow this", in the app or in your own words in the chat.';
 
 /**
  * Whether a run starts pre-approved (decision 1, after M5b): only when the user asks for it themselves, from the app's
@@ -136,6 +153,15 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
   // M6d: `callUpstreamTool(ctx, …)` finds the runs through their context, before any run or gate has bound it.
   bindKit(kit);
 
+  /**
+   * M9: the mode and "Approve all future runs" a new run of the suite gets. Under "Nothing" (the suite's level, else the
+   * app's) every run goes in Auto and approves every gate, whatever the suite's own settings say.
+   */
+  function runSettings(item: SuiteEntry): { mode: PermissionMode; autoApprove: boolean } {
+    const fullAuto = effectiveAsk(appLevel(context), item.settings.ask) === 'nothing';
+    return { mode: fullAuto ? 'auto' : item.settings.mode, autoApprove: fullAuto || item.settings.autoApprove };
+  }
+
   /** The run's agent (M6b): where its first agent session would run now. An orchestrator keeps it for the whole run. */
   async function runAgent(work: Work): Promise<AgentId> {
     return (await context.routing.pick(work)).agentId;
@@ -143,7 +169,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
 
   /** A workflow's run as routing sees it: its orchestrator, or (with no subagents) its solo session. */
   function workflowWork(item: SuiteEntry, suite: Suite, workflow: Workflow): Work {
-    const base = { suite, suiteId: item.id, agentId: item.settings.agentId, mode: item.settings.mode, title: workflow.title, instruction: workflow.instructions ?? SOP_INSTRUCTION, tier: workflow.tier };
+    const base = { suite, suiteId: item.id, agentId: item.settings.agentId, mode: runSettings(item).mode, title: workflow.title, instruction: workflow.instructions ?? SOP_INSTRUCTION, tier: workflow.tier };
     return workflow.agents.length > 0 ? orchestratorWork({ ...base, workflow }) : taskWork(base);
   }
 
@@ -189,8 +215,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
       suiteId,
       number: (previous?.number ?? 0) + 1,
       status: 'running',
-      mode: item.settings.mode,
-      autoApprove: item.settings.autoApprove,
+      ...runSettings(item),
       startedAt: now(),
       endedAt: null,
       gates: [],
@@ -295,7 +320,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
       if (!suite.agents.some((file) => file.name === agent)) throw new Error(`There is no agents/${agent}.md.`);
     }
     await waitForLearning(item.id);
-    const base = { suite, suiteId: item.id, agentId: item.settings.agentId, mode: item.settings.mode, title: params.title.trim(), instruction: params.prompt, tier: params.tier ?? null };
+    const base = { suite, suiteId: item.id, agentId: item.settings.agentId, mode: runSettings(item).mode, title: params.title.trim(), instruction: params.prompt, tier: params.tier ?? null };
     const agentId = await runAgent(agents ? orchestratorWork({ ...base, workflow: null }) : taskWork(base));
     const maxTurns = params.maxTurns ?? defaultTurns(agents?.length ?? 0);
     const record = begin(
@@ -426,12 +451,25 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
     return info(record);
   }
 
-  async function answer({ runId, requestId, answer: reply }: { runId: string; requestId: string; answer: RequestAnswer }) {
+  /**
+   * Answers a step's card. M9: "Always allow this" with Allow also remembers the tool (and a command's first words) for
+   * the suite, so its later prompts are allowed at once (`allowedRule`); a chained command, or one with no command
+   * shown, is never remembered. Only the user chooses it.
+   */
+  async function answer({ runId, requestId, answer: reply }: { runId: string; requestId: string; answer: RequestAnswer }, origin: CallOrigin = HOST_ORIGIN) {
     const record = history.findRun(runId);
     const state = live.get(runId);
     const open = state?.requests.find(({ request }) => request.requestId === requestId);
     if (!state || !open) throw new Error('That request is no longer open.');
+    const asked = open.request;
+    const always = reply.type === 'permission' && reply.decision === 'allow' && reply.always === true && asked.type === 'permission';
+    if (always && !usersOwn(origin)) throw new Error(ALWAYS_ONLY_YOU);
     await open.answer(reply);
+    if (always) {
+      const command = asked.kind === 'execute' ? (asked.detail?.trim() ?? '') : null;
+      const rule = command === '' ? null : toolRule(asked.toolName, command);
+      if (rule) await remember(context, record.suiteId, rule);
+    }
     state.requests = state.requests.filter((entry) => entry !== open);
     // M6: a reason given on a step's card is kept, so the learning loop can turn it into a rule.
     if (reply.type === 'permission' && reply.message?.trim()) {

@@ -134,6 +134,7 @@ describe('the context store', () => {
       fromDashboard: () => dashboardTurn,
       suiteId: SUITE,
       confirm: async (method: string, params: unknown) => void cards.push({ method, params }),
+      policy: async () => ({ level: 'everything', allowed: [] }),
     } as unknown as ChatToolHooks;
     const tool = contextTools(hooks).find((item) => item.name === 'context_set_notes')!;
     await expect(tool.run({ notes: 'Posts are for founders.' }, new AbortController().signal)).rejects.toThrow(ONLY_YOU_CONTEXT);

@@ -2,7 +2,7 @@ import { orchestratorApi, type McpFind, type McpProposal } from '@halfdesk/types
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { ONLY_YOU_FIND } from '../env/find';
-import { CONFIRM_REPLY, type ChatToolHooks } from './tools';
+import { askFirst, type ChatToolHooks } from './tools';
 
 /**
  * The chat's tools for "Find it for me" (Connect round 2), the parity of Connect's button: start an agent search for a
@@ -69,7 +69,7 @@ export function findTools(hooks: ChatToolHooks, waitMs = FIND_WAIT_MS): BridgeTo
         const view = findForChat(find);
         if (find.status === 'searching') return { ...view, message: 'Still searching. Call mcp_find again with the same suiteId and need to keep waiting.' };
         if (find.status === 'proposed') {
-          return { ...view, message: 'Tell the user what it is, where it comes from and which keys it needs. To add it, call mcp_find_accept with this findId (the user confirms on a card); to drop it, mcp_find_discard.' };
+          return { ...view, message: 'Tell the user what it is, where it comes from and which keys it needs. To add it, call mcp_find_accept with this findId (it may wait on a confirm card); to drop it, mcp_find_discard.' };
         }
         return view;
       },
@@ -77,15 +77,14 @@ export function findTools(hooks: ChatToolHooks, waitMs = FIND_WAIT_MS): BridgeTo
     {
       name: 'mcp_find_accept',
       description:
-        "Adds a found server (mcp_find's proposal) to the app and links it to the suite's need, when the user asks. The user confirms it on a card first. A server that offers sign-in is added for the browser sign-in; its keys are stored with keys_set.",
+        "Adds a found server (mcp_find's proposal) to the app and links it to the suite's need, when the user asks. It waits on a confirm card unless the user chose to be asked nothing (or always allows it). A server that offers sign-in is added for the browser sign-in; its keys are stored with keys_set.",
       inputSchema: inputSchema(FindIdParams),
       async run(args) {
         const { findId } = parse(FindIdParams, 'mcp_find_accept', args);
         yours();
         const find = (await hooks.call('mcp.findGet', { findId })) as McpFind;
         if (find.status !== 'proposed' || !find.proposal) throw new Error(find.status === 'accepted' ? 'That server was already added.' : 'That search has no proposal to add.');
-        await hooks.confirm('mcp.findAccept', { findId }, { title: `Add the MCP server ${find.proposal.name} for ${find.need}`, detail: proposalDetail(find.proposal) });
-        return CONFIRM_REPLY;
+        return askFirst(hooks, 'mcp.findAccept', { findId }, { title: `Add the MCP server ${find.proposal.name} for ${find.need}`, detail: proposalDetail(find.proposal) });
       },
     },
     {

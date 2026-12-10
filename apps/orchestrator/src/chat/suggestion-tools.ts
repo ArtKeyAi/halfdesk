@@ -2,7 +2,7 @@ import { SuiteId, ShortId, type FileDiff, type Suggestion } from '@halfdesk/type
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { ONLY_YOU_SUGGESTION } from '../suggestions';
-import { CONFIRM_REPLY, EDIT_WAIT_MS, type ChatToolHooks } from './tools';
+import { askFirst, EDIT_WAIT_MS, type ChatToolHooks } from './tools';
 
 /**
  * The chat's tools for suggested dashboard updates (M6b), the parity of the bar on the dashboard: list, accept (behind
@@ -71,7 +71,7 @@ export function suggestionTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'suggestions_accept',
       description:
-        'Keeps a waiting suggested update when the user asks: its draft becomes one change to the dashboard, with undo in History. The user confirms it on a card first; they can also click Accept on the dashboard\'s bar.',
+        "Keeps a waiting suggested update when the user asks: its draft becomes one change to the dashboard, with undo in History. It runs at once with Undo, or waits on a confirm card, as the user's ask level decides; they can also click Accept on the dashboard's bar.",
       inputSchema: inputSchema(Chosen),
       async run(args) {
         const { suiteId, suggestionId } = parse(Chosen, 'suggestions_accept', args);
@@ -81,11 +81,14 @@ export function suggestionTools(hooks: ChatToolHooks): BridgeTool[] {
         const files = (await hooks.call('suggestions.diff', { suggestionId }).catch(() => [])) as FileDiff[];
         const lines = files.slice(0, 10).map((file) => `${file.path} (${file.change})`);
         if (files.length > lines.length) lines.push(`…and ${files.length - lines.length} more.`);
-        await hooks.confirm('suggestions.accept', { suggestionId }, {
+        const ask = {
           title: `Accept the suggestion "${suggestion.title}"`,
           detail: [suggestion.why, ...lines, 'Applied to the dashboard as one change you can undo.'].filter(Boolean).join('\n'),
+        };
+        return askFirst(hooks, 'suggestions.accept', { suggestionId }, ask, (result) => {
+          const { changeId } = result as Suggestion;
+          return changeId ? { method: 'suites.undoChange', params: { suiteId, changeId } } : null;
         });
-        return CONFIRM_REPLY;
       },
     },
     {
