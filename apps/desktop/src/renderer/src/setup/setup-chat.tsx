@@ -509,7 +509,7 @@ function Finished({ setup, onClose }: { setup: SetupState; onClose: () => void }
       </p>
       {left > 0 && (
         <p className="text-caption text-fg-secondary">
-          {left} {left === 1 ? 'thing is' : 'things are'} left for later. They’re on the dashboard’s checklist, and anything it needs is asked for when it’s needed.
+          {left} {left === 1 ? 'thing is' : 'things are'} left for later. {left === 1 ? 'It’s' : 'They’re'} on the dashboard’s checklist, and anything it needs is asked for when it’s needed.
         </p>
       )}
       <Button variant="primary" className="self-start" autoFocus onClick={onClose}>

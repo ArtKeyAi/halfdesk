@@ -25,7 +25,7 @@ import { cn } from '@halfdesk/ui';
 import { ActionPanel } from './action-panel';
 import { ContinueSetup, hasSetupLeft } from '@/setup/continue-setup';
 import { SetupChat } from '@/setup/setup-chat';
-import { closeSetupChat, useSetupChatRequest, useSetupState } from '@/setup/setup-state';
+import { closeSetupChat, openSetupChat, useSetupChatRequest, useSetupState } from '@/setup/setup-state';
 import { modeLabel } from './describe';
 
 // The suite editor (M6) is its own chunk, with `motion`; CodeMirror is a further one inside it.
@@ -119,7 +119,13 @@ export function SuiteView({
   // the chat, the dashboard's checklist) opens it at the next step.
   const { setup, put: putSetup } = useSetupState(suite?.declares.onboarding ? suiteId : null);
   const setupAsked = useSetupChatRequest(suiteId);
-  const showSetup = !!suite && !!setup?.has && (setupAsked !== null || (setup.fresh && !setup.skipped && setup.next !== null));
+  // The first open asks for it like a Continue setup would, so it stays up through the answers (after the first one
+  // the suite isn't fresh any more) until it's finished, skipped or left.
+  const firstOpen = !!setup?.fresh && !setup.skipped && setup.next !== null;
+  useEffect(() => {
+    if (firstOpen && !setupAsked) openSetupChat(suiteId);
+  }, [firstOpen, setupAsked, suiteId]);
+  const showSetup = !!suite && !!setup?.has && (setupAsked !== null || firstOpen);
 
   // An Imported suite opens with focus on the page, so R, S and P work at once; C goes to its chat's message box.
   useHotkey('c', () => document.querySelector<HTMLTextAreaElement>('[data-chat-composer] textarea')?.focus(), {
@@ -313,7 +319,7 @@ export function SuiteView({
   );
 
   if (showSetup && suite && setup) {
-    return <SetupChat key={setupAsked?.seq ?? 0} suite={suite} setup={setup} item={setupAsked?.item ?? null} onState={putSetup} onClose={() => closeSetupChat(suiteId)} />;
+    return <SetupChat key={setupAsked?.item ?? 'next'} suite={suite} setup={setup} item={setupAsked?.item ?? null} onState={putSetup} onClose={() => closeSetupChat(suiteId)} />;
   }
 
   if (created && (suite || !error)) {

@@ -64,7 +64,8 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
         const question = onboarding?.questions.find((item) => `q:${item.saves}` === step);
         if (!question) throw new Error(`This suite has no setup question "${step.slice(2)}".`);
         if (value === undefined) throw new Error('Give the answer.');
-        if (question.into === 'answer') await context.call('suites.setSetup', { suiteId, values: { [question.saves]: value } });
+        // A question with choices is a choice field, whose options are text (`setupFields`): 2 is saved as "2".
+        if (question.into === 'answer') await context.call('suites.setSetup', { suiteId, values: { [question.saves]: question.choices.length > 0 ? String(value) : value } });
         const next = await change(suiteId, (current) => ({ ...current, answers: { ...current.answers, [question.saves]: value }, done: adding(current.done, step), laterSteps: without(current.laterSteps, step) }));
         if (question.into === 'parameter') await saveParameters(suiteId, onboarding, readOnboarding(context.dataDir, suiteId).answers);
         return next;

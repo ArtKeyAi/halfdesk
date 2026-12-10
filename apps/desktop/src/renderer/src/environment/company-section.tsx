@@ -165,7 +165,7 @@ export function CompanySection() {
           </Field>
           <Field
             id="company-description"
-            label="What the company does"
+            label="What you do"
             aside={
               draft.description.length > DESCRIPTION_MAX * 0.9
                 ? `${formatCount(DESCRIPTION_MAX - draft.description.length)} characters left`
