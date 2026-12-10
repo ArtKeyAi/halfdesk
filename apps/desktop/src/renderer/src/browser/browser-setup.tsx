@@ -227,7 +227,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
       </ol>
       {showProfile && (
         <p className="mt-4 text-caption text-fg-tertiary [overflow-wrap:anywhere]">
-          {name}, profile “{status.profile}”. Settings → Browser changes it.
+          {name}, {status.profile ? `profile “${status.profile}”` : status.profileInUse ? `your profile “${status.profileInUse}”` : 'the profile you browse with'}. Settings → Browser changes it.
         </p>
       )}
     </div>

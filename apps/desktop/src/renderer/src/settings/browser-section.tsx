@@ -5,6 +5,9 @@ import { BrowserSteps } from '@/browser/browser-setup';
 import { useBrowser } from '@/browser/use-browser';
 import { call, errorMessage } from '@/lib/data';
 
+/** The select's value for the automatic profile (a select can't hold null). */
+const AUTOMATIC = 'automatic';
+
 const browsers: Array<{ value: BrowserKind; label: string }> = [
   { value: 'chrome', label: 'Google Chrome' },
   { value: 'msedge', label: 'Microsoft Edge' },
@@ -54,7 +57,7 @@ export function BrowserSection() {
     };
   }, [browser, status?.extension]);
 
-  const choose = async (next: { browser: BrowserKind; profile: string }) => {
+  const choose = async (next: { browser: BrowserKind; profile: string | null }) => {
     setError(null);
     try {
       set(await call('browser.setProfile', next));
@@ -77,8 +80,9 @@ export function BrowserSection() {
 
   const shown = status ? statusOf(status) : null;
   const withExtension = (profiles ?? []).filter((item) => item.extension).map((item) => item.dir);
-  // The profile in use stays in the list even before its folder exists (a fresh browser), so the select never empties.
-  const profileList = status && profiles ? (profiles.some((item) => item.dir === status.profile) ? profiles : [{ dir: status.profile, extension: false }, ...profiles]) : [];
+  // A picked profile stays in the list even before its folder exists (a fresh browser), so the select never empties.
+  const profileList =
+    status && profiles ? (!status.profile || profiles.some((item) => item.dir === status.profile) ? profiles : [{ dir: status.profile, extension: false }, ...profiles]) : [];
 
   return (
     <section aria-labelledby={`${id}-browser`}>
@@ -107,7 +111,7 @@ export function BrowserSection() {
         </div>
         {status ? (
           <div className="flex shrink-0 gap-2">
-            <Select value={status.browser} onValueChange={(next) => next !== status.browser && void choose({ browser: next as BrowserKind, profile: 'Default' })}>
+            <Select value={status.browser} onValueChange={(next) => next !== status.browser && void choose({ browser: next as BrowserKind, profile: null })}>
               <SelectTrigger id={`${id}-kind`} aria-label="Browser" className="w-40" {...browserMenu.trigger}>
                 <SelectValue />
               </SelectTrigger>
@@ -119,11 +123,18 @@ export function BrowserSection() {
                 ))}
               </SelectContent>
             </Select>
-            <Select value={status.profile} onValueChange={(next) => next !== status.profile && void choose({ browser: status.browser, profile: next })}>
+            <Select
+              value={status.profile ?? AUTOMATIC}
+              onValueChange={(next) => {
+                const profile = next === AUTOMATIC ? null : next;
+                if (profile !== status.profile) void choose({ browser: status.browser, profile });
+              }}
+            >
               <SelectTrigger aria-label="Profile" className="w-36" {...profileMenu.trigger}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent instant={profileMenu.instant} {...profileMenu.content}>
+                <SelectItem value={AUTOMATIC}>Automatic</SelectItem>
                 {profileList.map((item) => (
                   <SelectItem key={item.dir} value={item.dir}>
                     {item.dir}
@@ -137,7 +148,9 @@ export function BrowserSection() {
         )}
       </div>
       <p className="mt-1.5 text-caption text-fg-tertiary [overflow-wrap:anywhere]">
-        A profile is the folder named at the end of “Profile Path” on the browser’s chrome://version page.
+        {status?.profile
+          ? 'Agents use this profile’s logins. A profile is the folder at the end of “Profile Path” on the browser’s chrome://version page.'
+          : 'Automatic uses the profile you browse with, signed in as you: the one where you add the extension.'}
         {withExtension.length > 0 && ` The extension is in ${withExtension.join(', ')}.`}
       </p>
 

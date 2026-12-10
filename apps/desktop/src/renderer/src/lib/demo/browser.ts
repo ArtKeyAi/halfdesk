@@ -10,7 +10,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
   const { mode, emit, sleep } = context;
   const worst = mode === 'worst';
   let browser: BrowserKind = 'chrome';
-  let profile = 'Default';
+  let profile: string | null = null;
   let extension = false;
   let token = false;
   let lastTest: BrowserTest | null = null;
@@ -27,7 +27,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
 
   const status = (): BrowserStatus => {
     const state = !found() ? 'no-browser' : token ? (!lastTest ? 'test' : lastTest.ok ? 'ready' : 'failed') : extension ? 'connect' : 'install';
-    return { browser, profile, found: found(), extension, token, lastTest, state, usedBy };
+    return { browser, profile, profileInUse: profile ?? (extension ? 'Default' : null), found: found(), extension, token, lastTest, state, usedBy };
   };
   const changed = () => {
     const now = status();
@@ -47,7 +47,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
         : [{ dir: 'Default', extension }, { dir: 'Profile 1', extension: false }];
       return { found: !(worst && kind === 'chrome'), profiles };
     }) as Handler,
-    'browser.setProfile': (async (next: { browser: BrowserKind; profile: string }) => {
+    'browser.setProfile': (async (next: { browser: BrowserKind; profile: string | null }) => {
       await sleep(150);
       if (next.browser !== browser || next.profile !== profile) {
         ({ browser, profile } = next);

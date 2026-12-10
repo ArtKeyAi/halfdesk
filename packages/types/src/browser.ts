@@ -29,7 +29,10 @@ export type BrowserTest = z.infer<typeof BrowserTest>;
 
 export const BrowserStatus = z.object({
   browser: BrowserKind,
-  profile: z.string(),
+  /** The profile folder the person picked; null: automatic, the profile they browse with (where they add the extension). */
+  profile: z.string().nullable(),
+  /** The profile a connection uses now: the picked one, or automatic's one profile with the extension; null: Playwright takes the last used one. */
+  profileInUse: z.string().nullable(),
   /** The browser's program is on this computer. */
   found: z.boolean(),
   /** The extension's folder is in the profile, or a test connected through it. */
@@ -52,8 +55,8 @@ export const browserApi = {
   'browser.status': { params: z.object({}), result: BrowserStatus },
   /** The browser's profile folders, by name only. */
   'browser.profiles': { params: z.object({ browser: BrowserKind }), result: z.object({ found: z.boolean(), profiles: z.array(BrowserProfile) }) },
-  /** Which browser and profile the agents use. */
-  'browser.setProfile': { params: z.object({ browser: BrowserKind, profile: z.string().min(1).max(100) }), result: BrowserStatus },
+  /** Which browser and profile the agents use; profile null: automatic, the one the person browses with. */
+  'browser.setProfile': { params: z.object({ browser: BrowserKind, profile: z.string().min(1).max(100).nullable() }), result: BrowserStatus },
   /** Step 1: opens the extension's Chrome Web Store page in that browser and profile. */
   'browser.openStore': { params: z.object({}), result: BrowserStatus },
   /** Step 2: opens the extension's Manage clients page, which shows the token. */

@@ -27,29 +27,57 @@ export function playwrightCli(): string {
   return join(dirname(createRequire(import.meta.url).resolve('@playwright/mcp/package.json')), 'cli.js');
 }
 
+/**
+ * Runs in the agent's tabs only (Playwright adds it to the tabs its session controls, never the person's other tabs): a
+ * link that would open a new tab opens in the same tab. A tab the page opens itself brings a minimized browser to the
+ * front, and in the background a session isn't handed it (checked with playwright-core 1.66 and the extension 0.7.0),
+ * so the agent would lose the page and the person their quiet window. A page that handles the click itself is left be.
+ */
+export const SAME_TAB_LINKS = `// Halfdesk: in an agent's tabs, a link that would open a new tab opens in the same tab.
+window.addEventListener('click', (event) => {
+  if (window.top !== window || event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+  if (!link || (link.getAttribute('target') || '').toLowerCase() !== '_blank') return;
+  const url = new URL(link.href, location.href);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  event.preventDefault();
+  location.assign(url.href);
+});
+`;
+
 export interface BrowserLaunchOptions {
   cli: string;
   /** The program that runs `cli.js` as Node: the app's own binary (`ELECTRON_RUN_AS_NODE`), or Node in tests. */
   node: string;
   browser: BrowserKind;
-  profile: string;
+  /**
+   * The profile folder to connect to; null: the one the person browses with (Playwright takes the last used profile
+   * that has the extension, so their own logins).
+   */
+  profile: string | null;
   token: string;
   /** The tab group: its title (the suite's name) and colour. */
   session: { name: string; color: string };
   /** Adds the tools that click, drag and scroll at a position. */
   vision: boolean;
+  /** Runs and chats work behind the person's windows; the setup test comes to the front so they see it. */
+  background: boolean;
   /** Where screenshots without a name go (not the suite folder). */
   outputDir: string;
+  /** `SAME_TAB_LINKS` as a file, for `--init-script`. */
+  initScript: string;
   /** A test instance's browser and throwaway profile folder (`testBrowser`). */
   test?: { executable: string; userData: string } | null;
 }
 
 /**
- * The stdio launch the MCP proxy holds: one tab group per session, titled with the suite's name in the suite's colour,
- * so the person sees what is being driven. Nothing that reads cookies or storage is turned on (`--caps` is vision only).
- * (`--resume-session`, which would take back a suite's grey group, isn't in a released Playwright MCP yet: 0.0.86.)
- * No `--background`: a tab it leaves in the background is throttled, and clicks then time out (checked with 0.0.86 and
- * extension 0.7.0), so the browser comes forward while an agent works in it.
+ * The stdio launch the MCP proxy holds: one tab group per suite, titled with the suite's name in the suite's colour, so
+ * the person sees what is being driven. `--resume-session` takes back the suite's grey group from its last run, so its
+ * tabs stay in one place. `--background` keeps the browser behind the person's work: playwright-core 1.66 turns on
+ * focus emulation through the extension, so a tab in the background or a covered window keeps rendering and clicks
+ * don't stall (0.0.86's own core left it off, and its clicks timed out). Nothing that reads cookies or storage is
+ * turned on (`--caps` is vision only).
  */
 export function browserLaunch(options: BrowserLaunchOptions): McpLaunch & { type: 'stdio' } {
   const args = [
@@ -57,15 +85,18 @@ export function browserLaunch(options: BrowserLaunchOptions): McpLaunch & { type
     '--extension',
     '--browser',
     options.browser,
-    '--profile-dir-name',
-    options.profile,
+    ...(options.profile ? ['--profile-dir-name', options.profile] : []),
     '--session-name',
     options.session.name,
     '--session-color',
     options.session.color,
+    '--resume-session',
+    ...(options.background ? ['--background'] : []),
     ...(options.vision ? ['--caps', 'vision'] : []),
     '--output-dir',
     options.outputDir,
+    '--init-script',
+    options.initScript,
   ];
   const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1', PLAYWRIGHT_MCP_EXTENSION_TOKEN: options.token };
   if (options.test) {

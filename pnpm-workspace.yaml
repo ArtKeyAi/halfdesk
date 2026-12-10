@@ -5,10 +5,15 @@ packages:
 overrides:
   '@codemirror/state': 6.7.6
   '@codemirror/view': 6.43.15
+  # M10: Playwright MCP's server lives in playwright-core. 1.66's beta sends focus emulation in extension mode, so a tab
+  # in the background or a covered window keeps rendering and clicks don't stall, and it has --resume-session.
+  # Back to the version @playwright/mcp pins once a release carries 1.66.
+  '@playwright/mcp>playwright-core': 1.66.0-beta-1796839929000
 minimumReleaseAgeExclude:
   - '@types/react@19.3.1'
   - electron@45.5.0
   - lucide-react@1.79.0
+  - playwright-core@1.66.0-beta-1796839929000
 allowBuilds:
   # Only used by electron-builder's Squirrel target, which we don't build.
   electron-winstaller: false

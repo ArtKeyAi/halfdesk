@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RpcError, BROWSER_EXTENSION_ID, BROWSER_STORE_URL, type BrowserKind, type BrowserStatus, type BrowserTest } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import type { Settings } from '../settings';
 import { connectUpstream } from '../mcp-proxy/upstream';
-import { browserLaunch, browserState, playwrightCli, sessionColor, tokenEntry, tokenOf } from './launch';
+import { browserLaunch, browserState, playwrightCli, SAME_TAB_LINKS, sessionColor, tokenEntry, tokenOf } from './launch';
 import { findBrowser, listProfiles, realLocate, testBrowser, type LocateDeps } from './locate';
 
 /**
@@ -16,7 +16,10 @@ import { findBrowser, listProfiles, realLocate, testBrowser, type LocateDeps } f
  */
 
 type BrowserSetting = NonNullable<Settings['browser']>;
-export const DEFAULT_BROWSER: BrowserSetting = { browser: 'chrome', profile: 'Default' };
+/** Chrome, and no profile named: the one the person browses with, where they add the extension. */
+export const DEFAULT_BROWSER: BrowserSetting = { browser: 'chrome' };
+/** The keychain's name for the token of the automatic profile. */
+const AUTO = 'auto';
 /**
  * The setup test's page: a blank tab with a few words written into it, nothing loaded from anywhere. (Chrome aborts a
  * `data:` URL opened through the extension, so the words are written after `about:blank` loads.)
@@ -69,10 +72,22 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     if (event.name === 'suites.changed') usedBy = null;
   });
 
-  const choice = () => context.settings.get().browser ?? DEFAULT_BROWSER;
+  const choice = () => {
+    const saved = context.settings.get().browser ?? DEFAULT_BROWSER;
+    return { browser: saved.browser, profile: saved.profile ?? null };
+  };
   const token = async () => {
     const { browser, profile } = choice();
-    return context.keychain.get(tokenEntry(browser, profile)).catch(() => null);
+    return context.keychain.get(tokenEntry(browser, profile ?? AUTO)).catch(() => null);
+  };
+  /**
+   * The profile a connection uses. A named one as it is. Automatic: the one profile that has the extension; with none or
+   * several, none is named and Playwright takes the last used profile that has it (the one the person browses with).
+   */
+  const profileInUse = (browser: BrowserKind, profile: string | null): string | null => {
+    if (profile) return profile;
+    const withExtension = listProfiles(browser, locate).filter((item) => item.extension);
+    return withExtension.length === 1 ? withExtension[0]!.dir : null;
   };
 
   async function suitesUsing(): Promise<BrowserStatus['usedBy']> {
@@ -93,10 +108,11 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     const saved = context.settings.get().browser;
     const found = findBrowser(browser, locate) !== null;
     const lastTest = saved?.lastTest ?? null;
-    const inFolder = listProfiles(browser, locate).some((item) => item.dir === profile && item.extension);
+    const inFolder = listProfiles(browser, locate).some((item) => (profile ? item.dir === profile : true) && item.extension);
     const extension = inFolder || saved?.seen === true;
     const hasToken = (await token()) !== null;
-    return { browser, profile, found, extension, token: hasToken, lastTest, state: browserState(found, extension, hasToken, lastTest) };
+    const inUse = profileInUse(browser, profile);
+    return { browser, profile, profileInUse: inUse, found, extension, token: hasToken, lastTest, state: browserState(found, extension, hasToken, lastTest) };
   }
 
   async function status(): Promise<BrowserStatus> {
@@ -109,20 +125,24 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     return now;
   }
 
-  async function save(change: { browser?: BrowserKind; profile?: string; lastTest?: BrowserTest | null; seen?: boolean }): Promise<void> {
+  /** `profile`: a folder name, null for automatic, absent to keep it. */
+  async function save(change: { browser?: BrowserKind; profile?: string | null; lastTest?: BrowserTest | null; seen?: boolean }): Promise<void> {
     await context.settings.update((current) => {
       const before = current.browser ?? DEFAULT_BROWSER;
       const browser = change.browser ?? before.browser;
-      const profile = change.profile ?? before.profile;
+      const profile = change.profile !== undefined ? change.profile : (before.profile ?? null);
       // A new browser or profile has its own extension and token: what the last one proved doesn't carry over.
-      const same = browser === before.browser && profile === before.profile;
+      const same = browser === before.browser && profile === (before.profile ?? null);
       const lastTest = change.lastTest !== undefined ? change.lastTest : same ? (before.lastTest ?? null) : null;
       const seen = change.seen ?? (same ? before.seen === true : false);
-      return { ...current, browser: { browser, profile, ...(lastTest ? { lastTest } : {}), ...(seen ? { seen } : {}) } };
+      return { ...current, browser: { browser, ...(profile ? { profile } : {}), ...(lastTest ? { lastTest } : {}), ...(seen ? { seen } : {}) } };
     });
   }
 
-  /** Opens a page in the chosen browser and profile; a test instance without a test browser only records it. */
+  /**
+   * Opens a page in the person's browser: in the profile they browse with (automatic: Chrome opens it in its last used
+   * profile, the window they're in), or the one they named. A test instance without a test browser only records it.
+   */
   function openPage(url: string): void {
     const { browser, profile } = choice();
     const test = testBrowser(locate.env);
@@ -132,33 +152,37 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     }
     const executable = findBrowser(browser, locate);
     if (!executable) throw new RpcError('unavailable', `${browser === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'} isn't on this computer.`);
-    open(executable, [...(test ? [`--user-data-dir=${test.userData}`] : []), `--profile-directory=${profile}`, url]);
+    open(executable, [...(test ? [`--user-data-dir=${test.userData}`] : []), ...(profile ? [`--profile-directory=${profile}`] : []), url]);
   }
 
-  async function launchFor(options: { name: string; color: string; vision: boolean; key: string }) {
+  async function launchFor(options: { name: string; color: string; vision: boolean; background: boolean; key: string }) {
     const value = await token();
     if (value === null) return null;
     const { browser, profile } = choice();
     const outputDir = join(context.dataDir, 'browser', 'output', options.key);
     mkdirSync(outputDir, { recursive: true });
+    const initScript = join(context.dataDir, 'browser', 'same-tab-links.js');
+    if (!existsSync(initScript) || readFileSync(initScript, 'utf8') !== SAME_TAB_LINKS) writeFileSync(initScript, SAME_TAB_LINKS);
     return browserLaunch({
       cli: playwrightCli(),
       node,
       browser,
-      profile,
+      profile: profileInUse(browser, profile),
       token: value,
       session: { name: options.name, color: options.color },
       vision: options.vision,
+      background: options.background,
       outputDir,
+      initScript,
       test: testBrowser(locate.env),
     });
   }
 
-  /** Step 3: connects with the token and opens one tab in the group, so the person sees it. */
+  /** Step 3: connects with the token and opens one tab in the group, in front, so the person sees it. */
   async function test(suiteId: string | undefined): Promise<BrowserStatus> {
     let name = 'Halfdesk';
     if (suiteId) name = (await context.call('suites.get', { suiteId })).name;
-    const launch = await launchFor({ name, color: sessionColor(suiteId ?? 'halfdesk'), vision: false, key: suiteId ?? 'test' });
+    const launch = await launchFor({ name, color: sessionColor(suiteId ?? 'halfdesk'), vision: false, background: false, key: suiteId ?? 'test' });
     if (!launch) throw new RpcError('invalid_params', 'Save the token from the extension first.');
     let result: BrowserTest;
     try {
@@ -209,13 +233,13 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       const value = tokenOf(text);
       if (!value) throw new RpcError('invalid_params', "That isn't the extension's token. Copy the line that starts with PLAYWRIGHT_MCP_EXTENSION_TOKEN.");
       const { browser, profile } = choice();
-      await context.keychain.set(tokenEntry(browser, profile), value);
+      await context.keychain.set(tokenEntry(browser, profile ?? AUTO), value);
       await save({ lastTest: null });
       return changed();
     },
     'browser.forget': async () => {
       const { browser, profile } = choice();
-      await context.keychain.delete(tokenEntry(browser, profile)).catch(() => {});
+      await context.keychain.delete(tokenEntry(browser, profile ?? AUTO)).catch(() => {});
       await save({ lastTest: null });
       return changed();
     },
@@ -230,7 +254,8 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       await save({ lastTest: { ok: false, at: Date.now(), error: plain(error) } });
       await changed();
     },
-    upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, key: suiteId }),
+    // Runs and chats work in the background: the person keeps working while an agent uses their browser.
+    upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, background: true, key: suiteId }),
   };
 }
 

@@ -865,7 +865,10 @@ browser:
   subagents, the suite's chat) reaches it as the MCP server `browser`: `browser_navigate`, `browser_snapshot`,
   `browser_click`, `browser_type`, `browser_fill_form`, `browser_file_upload` (files in the suite folder),
   `browser_tabs`, `browser_take_screenshot`, and with `vision: true` `browser_mouse_click_xy`, `_drag_xy` and
-  `_wheel`. They work in one tab group named after the suite, in the person's own Chrome or Edge, with their logins.
+  `_wheel`. They work in one tab group named after the suite, in the person's own Chrome or Edge (the profile they
+  browse with, unless they pick another), with their logins. The group keeps its tabs between runs, and the agents work
+  behind the person's windows: nothing comes to the front. In the agents' tabs, a link that would open a new tab opens
+  in the same tab; to keep two pages, open the second with `browser_tabs`.
 - **Nothing asks per click.** The person installs the extension and connects it once (Connect's Browser row, the chat,
   or Settings → Browser walk them through it). A run doesn't start until it's connected, or the person chooses "Run
   without it".

@@ -54,10 +54,10 @@ export const Settings = z.object({
   /** "Let other agents control Halfdesk" (2026-12-10): off unless you turned it on. */
   agentAccess: z.object({ on: z.boolean() }).optional(),
   /**
-   * M10: the browser and profile suites with `browser:` use (Chrome's `Default` until you pick), the last setup test,
-   * and whether a test connected through the extension (`seen`). The token is in the keychain only.
+   * M10: the browser and profile suites with `browser:` use (no profile: the one the person browses with), the last
+   * setup test, and whether a test connected through the extension (`seen`). The token is in the keychain only.
    */
-  browser: z.object({ browser: BrowserKind, profile: z.string().min(1).max(100), lastTest: BrowserTest.optional(), seen: z.boolean().optional() }).optional(),
+  browser: z.object({ browser: BrowserKind, profile: z.string().min(1).max(100).optional(), lastTest: BrowserTest.optional(), seen: z.boolean().optional() }).optional(),
   /** M9: how much Halfdesk asks, app-wide, and the app chat's "Allowed without asking". Absent: the default level, no rules. */
   ask: AskState.optional(),
 });

@@ -16,7 +16,12 @@ const SuiteParams = z.object({ suite: SuiteId.optional().describe("The suite it'
 const ProfilesParams = z.object({ browser: BrowserKind.describe('chrome (Google Chrome) or msedge (Microsoft Edge).') });
 const ProfileParams = z.object({
   browser: BrowserKind.describe('chrome (Google Chrome) or msedge (Microsoft Edge).'),
-  profile: z.string().min(1).max(100).describe('A profile folder from browser_profiles, such as "Default" or "Profile 1".'),
+  profile: z
+    .string()
+    .min(1)
+    .max(100)
+    .nullable()
+    .describe('A profile folder from browser_profiles, such as "Default" or "Profile 1"; null for automatic: the profile the person browses with (the default).'),
 });
 
 const browserName = (browser: string) => (browser === 'msedge' ? 'Microsoft Edge' : 'Google Chrome');
@@ -120,7 +125,10 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
           hooks,
           'browser.setProfile',
           params,
-          { title: `Use ${browserName(params.browser)}, profile ${params.profile}`, detail: "Suites that use your browser act with this profile's logins." },
+          {
+            title: params.profile ? `Use ${browserName(params.browser)}, profile ${params.profile}` : `Use ${browserName(params.browser)}, the profile you browse with`,
+            detail: "Suites that use your browser act with this profile's logins.",
+          },
           () => ({ method: 'browser.setProfile', params: { browser: before.browser, profile: before.profile } }),
           'security',
         );

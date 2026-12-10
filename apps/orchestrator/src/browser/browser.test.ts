@@ -21,15 +21,22 @@ describe('M10: the browser token, launch and state', () => {
       token: 'secret-token-value',
       session: { name: 'Sales desk', color: 'green' },
       vision: true,
+      background: true,
       outputDir: 'out',
+      initScript: 'links.js',
     });
     expect(launch.command).toBe('halfdesk.exe');
     expect(launch.args).toEqual([
       'cli.js', '--extension', '--browser', 'msedge', '--profile-dir-name', 'Profile 2', '--session-name', 'Sales desk',
-      '--session-color', 'green', '--caps', 'vision', '--output-dir', 'out',
+      '--session-color', 'green', '--resume-session', '--background', '--caps', 'vision', '--output-dir', 'out',
+      '--init-script', 'links.js',
     ]);
     expect(launch.args.join(' ')).not.toContain('secret-token-value');
     expect(launch.env).toEqual({ ELECTRON_RUN_AS_NODE: '1', PLAYWRIGHT_MCP_EXTENSION_TOKEN: 'secret-token-value' });
+    // Automatic: the profile the person browses with is Playwright's pick, so no folder is named.
+    const auto = browserLaunch({ cli: 'cli.js', node: 'n', browser: 'chrome', profile: null, token: 't', session: { name: 'S', color: 'red' }, vision: false, background: false, outputDir: 'o', initScript: 'i' });
+    expect(auto.args).not.toContain('--profile-dir-name');
+    expect(auto.args).not.toContain('--background');
     expect(SESSION_COLORS).toContain(sessionColor('suite-1'));
     expect(sessionColor('suite-1')).toBe(sessionColor('suite-1'));
   });

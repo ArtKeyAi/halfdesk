@@ -877,8 +877,9 @@ stopped connecting ("Set up browser"), and Settings → Browser.
 - **A failed test** is a failed notice under step 3 in Playwright's own first sentence, plus what to check. The
   browser not being on the computer is a failed notice above the steps with "Use Microsoft Edge" (or Chrome).
 - **Settings → Browser:** a status line (grey until a suite needs the browser, amber until set up, green once tested,
-  red when it stopped connecting), the browser and profile selects, the stepper, Disconnect (a destructive secondary)
-  once a token is saved, and "Used by".
+  red when it stopped connecting), the browser and profile selects (the profile starts at Automatic: the one the person
+  browses with, and its caption says which profiles have the extension), the stepper, Disconnect (a destructive
+  secondary) once a token is saved, and "Used by".
 - **Import review and Marketplace:** "Your browser" section and the risk line "Uses your browser, with your logins";
   on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
 

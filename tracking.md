@@ -57,8 +57,12 @@ A running log of progress and decisions. Newest entries at the bottom of the log
   - **Checked** on a test instance with Playwright's Chromium and a throwaway profile (never your Chrome): the stepper
     end to end, and a run that clicked by element and by position, uploaded a file and used two tabs (37 s, no
     approval clicks). Screenshots in `suites\_fixes\m10-shots\`; plan and findings in `docs/milestones/M10.md`.
-  - **Not yet:** Playwright MCP 0.0.86 has no `--resume-session`, so each run starts a new tab group (the old one turns
-    grey); its `--background` breaks clicks, so the browser comes forward while an agent works in it.
+  - **Your own browser, quietly:** the profile is Automatic, the one you browse with (or one you pick); agents work in
+    the background (nothing comes to the front), and each suite keeps one tab group between runs. This runs on
+    playwright-core's 1.66 beta (pinned for `@playwright/mcp` 0.0.86), whose focus emulation keeps a background tab
+    rendering, so clicks don't stall; in the agents' tabs a link that would open a new tab opens in the same tab.
+  - **The Marketplace server** passes its 28 tests on Postgres against these packages, and publishes a suite with
+    `browser:` with `permissions.browser` in its listing.
 
 - **Send for review replaces owner publishing, in the app, the chat and `halfdesk publish`: on `main`, not in an
   installer yet** (2026-12-06, `suites\_fixes\app-submit-brief.md`; your words: "i don't like that a normal user will
