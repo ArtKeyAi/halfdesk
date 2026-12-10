@@ -37,6 +37,34 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     an answer; a live progress card for runs the chat starts, and a notification when one ends.
   - **Checked** on a test instance built from `main` (screenshots in `suites\_fixes\m9-shots\`).
 
+- **M12, the browser with no code to copy: on `main`, not in an installer release yet** (2026-12-10,
+  `suites\_fixes\m12-browser-brief.md`; your words: "find a way to not make the user copy the token he should just
+  install the extension then do the fixes and test", and earlier "we need no approval clicks").
+  - **Halfdesk's own browser extension** (`packages/browser-extension`), a fork of Playwright's 0.7.0 (Apache-2.0,
+    credited). Microsoft's extension asks Allow on every connection without its token and remembers nothing, so it
+    couldn't be one click ever. Ours pairs with the app by itself through Chrome Native Messaging
+    (`io.halfdesk.browser`, registered per user for Chrome and Edge, and by the Windows installer): you add the
+    extension and it connects, nothing to copy. A secret made per install stays in the keychain and the extension's
+    memory; it's renewed after any connection that fails. A small `pnpm patch` makes Playwright MCP open our extension
+    (and the profile you're in instead of always `Default`).
+  - **The stepper is Install → Test**: "Load the Halfdesk extension" (the extension's folder, three steps) until it's
+    in the Chrome Web Store, then Add to Chrome. It ticks itself off when the extension says hello. "Use a connection
+    code instead" stays as a quiet fallback for when native messaging is blocked.
+  - **Just in time:** a run or chat that needs the browser while it isn't connected waits ("Waiting for your browser"),
+    with the popup and a notification, and goes on by itself once it is, also when the browser stops answering
+    midway. The setup chat shows the browser card next to the service cards, and the checklist "Connect your browser".
+  - **New tabs a page opens** go into the suite's tab group (M10 opened them in the same tab), and your own tab stays in
+    front.
+  - **The Browser test suite** (`suites\browser-test\`, packed to `suites\_publish\browser-test\`, local only) for
+    your real-Chrome test: a page, clicks by element and position, a form, an upload, two tabs, and a signed-in page's
+    title.
+  - **Checked** on a test instance with Playwright's Chromium and a throwaway profile (never your Chrome): load the
+    extension → paired by itself in seconds → Test opened a "Halfdesk" group; a run with the extension removed waited
+    with the popup and resumed by itself within 4 s of adding it back, then passed all six steps; the setup chat and
+    checklist showed and cleared the browser; every step stayed in the suite's group. Screenshots in
+    `suites\_fixes\m12-shots\`. Not published to the Chrome Web Store (it needs your developer account:
+    `packages/browser-extension/PUBLISHING.md`).
+
 - **M11 (the app), setup that isn't a wall of text: on `main`, not in an installer release yet** (2026-12-10,
   `suites\_fixes\setup-onboarding-plan.md`; your words: "maybe the user just want to drop a website link to get the
   context wouldn't it be easier if its like a chat", "if there is an mcp with oAuth we should always do the mcp over the
