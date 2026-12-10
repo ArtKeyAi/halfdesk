@@ -28,6 +28,7 @@ import type { Work } from '../routing';
 import { orchestratorWork, taskWork } from '../routing/work';
 import { readTranscript } from './transcript';
 import { saveRun } from './files';
+import { connectable } from './connect';
 import { bindKit } from './gates';
 import { createHistory } from './history';
 import { checkpointsOf, problemText, runIsActive, type Live, type RunKit } from './kit';
@@ -180,11 +181,15 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
 
   const isActive = (record: RunRecord) => runIsActive(live, record);
 
-  /** The suite, once it loads and has what it needs: setup, keys, MCP servers, tools, files and dependencies. */
+  /**
+   * The suite, once it loads and has what it needs: setup, tools, files and dependencies. M11: a missing key or MCP
+   * sign-in doesn't refuse the start; the run waits for the user to connect it (`connect.ts`).
+   */
   async function loadRunnable(item: SuiteEntry): Promise<Suite> {
     const loaded = await loadSuite(item.folder);
     if (!loaded.ok) throw new Error(`This suite can't run: ${problemText(loaded.problems)}`);
-    refuseMissing(checkRequirements(await requirementsInput(context, item.id, loaded.suite, connect)));
+    const items = checkRequirements(await requirementsInput(context, item.id, loaded.suite, connect));
+    refuseMissing(items.filter((requirement) => !connectable(requirement)));
     return loaded.suite;
   }
 
@@ -393,9 +398,10 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
       const { canResume } = runFlags(record, history.latest(record.suiteId)?.id === record.id, live.has(runId));
       if (!canResume) throw new Error(`Run ${record.number} can't be resumed.`);
     }
-    // Nothing continues while something it needs is missing. A held run that can't go on ends here, rather than waiting.
+    // Nothing continues while something it needs is missing, except what the user can connect now: the run waits for
+    // that (M11). A held run that can't go on ends here, rather than waiting.
     const checked = await requirementsFor(context, entry(record.suiteId), connect);
-    const refusal = checked ? missingRefusal(checked.items) : null;
+    const refusal = checked ? missingRefusal(checked.items.filter((requirement) => !connectable(requirement))) : null;
     if (refusal) {
       if (held) finish(record, 'failed', refusal);
       throw new RpcError('requirements_missing', refusal);

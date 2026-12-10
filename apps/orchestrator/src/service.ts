@@ -141,6 +141,7 @@ export function createService({
     keychain,
     launchTerminal,
     keyUses: () => keyUses(dataDir, context.call),
+    keysChanged: () => send({ name: 'keys.changed', payload: { names: settings.get().keys.map((key) => key.name) } }),
     mcp: {
       uses: () => mcpUses(dataDir, context.call),
       unlink: (id) => unlinkServer(dataDir, context.call, id),
@@ -176,6 +177,7 @@ export function createService({
     activity,
     bridge: () => (bridge ??= createBridge()),
     mcpAuthHeader: (id) => mcpAuth.authHeader(id),
+    mcpRejected: (id) => mcpAuth.rejected(id),
     async call(method, params, origin = HOST_ORIGIN) {
       if (!handlers) throw new Error('The orchestrator is still starting.');
       const parsed = orchestratorApi[method].params.parse(params);

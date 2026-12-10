@@ -563,6 +563,33 @@ export const KeyNeed = z.object({
 });
 export type KeyNeed = z.infer<typeof KeyNeed>;
 
+/**
+ * M11 just in time: something a run needs that the user can connect on the spot (a key, or an MCP server's sign-in).
+ * `id` is the requirement's (`key:ELEVENLABS_API_KEY`, `mcp:elevenlabs`).
+ */
+export const ConnectNeed = z.object({
+  id: z.string(),
+  kind: z.enum(['key', 'mcp']),
+  name: z.string(),
+  title: z.string(),
+  why: z.string().nullable(),
+});
+export type ConnectNeed = z.infer<typeof ConnectNeed>;
+
+/**
+ * A run waiting for the user to connect what it needs, instead of failing ("Waiting for ElevenLabs"). The app shows the
+ * connect card in a popup and a notification; once everything in `needs` is connected, the run goes on by itself.
+ * `before`: the gate or action it waits in front of, if any.
+ */
+export const ConnectWait = z.object({ needs: z.array(ConnectNeed).min(1), since: z.number(), before: z.string().nullable() });
+export type ConnectWait = z.infer<typeof ConnectWait>;
+
+/** The services a wait names, in words: "ElevenLabs", "ElevenLabs and YouTube", "Ahrefs, Gmail and YouTube". */
+export function connectNames(needs: readonly Pick<ConnectNeed, 'title'>[]): string {
+  const titles = [...new Set(needs.map((need) => need.title))];
+  return titles.length <= 1 ? (titles[0] ?? '') : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`;
+}
+
 /** An ad-hoc task (M5b): an instruction, inputs and the subagents it may use. No subagents: the orchestrator works alone (M5's task). */
 export const RunTask = z.object({
   title: z.string(),
@@ -640,6 +667,8 @@ export const RunInfo = z.object({
   error: z.string().nullable(),
   /** A key it failed for: the app offers a field for it in place, and Connect opens on it. Absent: none. */
   needsKey: KeyNeed.nullable().optional(),
+  /** M11: what it waits for the user to connect, while it waits. Absent: nothing. */
+  connect: ConnectWait.nullable().optional(),
   canResume: z.boolean(),
   /** See `undoState`: at most one run of a suite can be undone at a time. */
   canUndo: z.boolean(),

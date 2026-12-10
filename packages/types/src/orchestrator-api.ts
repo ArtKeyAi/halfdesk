@@ -560,6 +560,8 @@ export const orchestratorEvents = {
   'imports.changed': ImportInfo,
   /** The shared MCP servers, after an add, a remove or a sign-in change. */
   'mcp.changed': z.array(McpServer),
+  /** M11: a key was saved or deleted (names only): a run waiting for it goes on, and connect cards look again. */
+  'keys.changed': z.object({ names: z.array(KeyName) }),
   /** A sign-in URL for the app to open in the system browser (https, or http on 127.0.0.1 only). */
   'mcp.openUrl': z.object({ url: z.string() }),
   /** An agent search for an MCP need, as it goes. */

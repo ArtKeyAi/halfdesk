@@ -227,6 +227,7 @@ export function createRunView({
       autoApprove: record.autoApprove === true,
       scheduleId: record.scheduleId ?? null,
       held: record.held ?? null,
+      connect: record.connect ?? null,
       outcome: record.outcome ?? null,
       // Read live, so a key saved since (anywhere) says so here and the run offers to go again.
       needsKey:

@@ -54,6 +54,11 @@ export interface McpAuth {
    */
   authHeader(serverId: string): Promise<string | null>;
   signedIn(serverId: string): Promise<boolean>;
+  /**
+   * M11: the server refused its token (HTTP 401). It's refreshed once when it can be; otherwise it's signed out, so the
+   * requirement reads "Not signed in" and a run waits for the user to sign in again. True when a fresh token is ready.
+   */
+  rejected(serverId: string): Promise<boolean>;
   /** True when an unauthenticated MCP `initialize` gets a 401 that points at OAuth metadata (`resource_metadata`). */
   detectSignIn(url: string): Promise<boolean>;
 }
@@ -305,6 +310,16 @@ export function createMcpAuth(deps: McpAuthDeps): McpAuth {
     },
     authHeader: (serverId) => serial(serverId, () => authHeader(serverId)),
     signedIn: async (serverId) => oauthServer(serverId) !== undefined && (await readSignIn(keychain, serverId)) !== null,
+    rejected: (serverId) =>
+      serial(serverId, async () => {
+        const target = oauthServer(serverId);
+        const signIn = target ? await readSignIn(keychain, serverId) : null;
+        if (!target || !signIn) return false;
+        const fresh = signIn.tokens.refresh_token ? await refresh(target.server, { ...signIn, expiresAt: 0 }) : null;
+        if (fresh && fresh !== signIn.tokens.access_token) return true;
+        await forget(serverId);
+        return false;
+      }),
     async detectSignIn(url) {
       try {
         return (await probe(url)) !== undefined;

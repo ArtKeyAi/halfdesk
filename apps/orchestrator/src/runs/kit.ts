@@ -8,6 +8,7 @@ import { openCheckpoints, type Checkpoints } from '../suites/checkpoints';
 import type { ConnectDeps } from '../suites/requirements';
 import type { SuiteEntry } from '../suites/store';
 import type { Records } from '../records';
+import type { ConnectResult } from './connect';
 import type { History } from './history';
 import type { Locks } from './locks';
 
@@ -49,6 +50,8 @@ export interface Live {
   held: boolean;
   /** Something the run needs went missing before a gate (`passGate`): the loop stops and the run fails with this. */
   blocked: string | null;
+  /** M11: the run's wait for the user to connect what it needs (`connect.ts`), shared by every call that needs it. */
+  connecting: Promise<ConnectResult> | null;
   done: Promise<void>;
   /** Files its agents reported editing, relative to the folder: the other runs' notes name them (best-effort). */
   touched: Set<string>;
@@ -79,10 +82,19 @@ export function newLive(): Live {
     closing: false,
     held: false,
     blocked: null,
+    connecting: null,
     done: Promise.resolve(),
     touched: new Set(),
     routes: new Map(),
   };
+}
+
+/** A live run is `waiting` while a gate or a connection (`record.connect`) waits, else `running`. */
+export function syncWaiting(kit: RunKit, record: RunRecord, state: Live): void {
+  const next = state.gates.size > 0 || record.connect ? 'waiting' : 'running';
+  if (record.status === next || (record.status !== 'running' && record.status !== 'waiting')) return;
+  record.status = next;
+  kit.changed(record, true);
 }
 
 /** A run is active while it runs or waits, or while the runner holds it. */

@@ -367,7 +367,7 @@ describe('the run dispatch (M6d)', () => {
     const suite = await call<SuiteDetail>('suites.add', { path: join(base, 'source') });
 
     await expect(call('runs.start', { suiteId: suite.id, inputs: {} })).rejects.toThrow(
-      'Connect what this suite needs first: CANARY_KEY (key, not linked), Brand name (setup field, not filled in).',
+      'Connect what this suite needs first: Brand name (setup field, not filled in).',
     );
 
     await call('keys.set', { name: 'TEST_CANARY', value: 'canary-value-1234', label: null });

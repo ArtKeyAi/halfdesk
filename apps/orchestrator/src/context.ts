@@ -56,6 +56,8 @@ export interface ServiceContext {
   call<M extends MethodName<OrchestratorApi>>(method: M, params: Params<OrchestratorApi, M>, origin?: CallOrigin): Promise<Result<OrchestratorApi, M>>;
   /** The `Authorization` header for a signed-in shared MCP server (refreshed when near expiry); null when there's none. */
   mcpAuthHeader?: (serverId: string) => Promise<string | null>;
+  /** M11: a signed-in server refused its token: refreshed once, else signed out (`McpAuth.rejected`). True when refreshed. */
+  mcpRejected?: (serverId: string) => Promise<boolean>;
   /** M10: the person's own browser (Playwright MCP), for suites that declare `browser:`. Absent in tests that don't need it. */
   browser?: Pick<BrowserService, 'upstream' | 'state' | 'noteFailure'>;
 }

@@ -195,13 +195,13 @@ const own = (seen: Seen) => seen.options.mcpServers?.filter((server) => server.n
 const refusal = (error: unknown) => ({ code: (error as { code?: string }).code, message: (error as Error).message });
 
 describe('what a run needs', () => {
-  it('refuses a start, a dashboard start, a schedule fire and a resume while anything required is missing, naming each item', async () => {
+  it("refuses a start, a dashboard start, a schedule fire and a resume while anything it can't wait for is missing, naming each item", async () => {
     const { service, call, until, runOf, suite, script, connect } = await open();
     const missing = await call('runs.start', { suiteId: suite.id, inputs: {} }).catch(refusal);
     expect(missing).toMatchObject({ code: 'requirements_missing' });
     expect((missing as { message: string }).message).toBe(
-      'Connect what this suite needs first: Notes (MCP server, not connected), Blog (MCP server, not connected), NOTES_LOGIN (key, not linked), ' +
-        'halfdesk-test-tool (tool, not found on this computer), templates/issue.md (file, not in the suite folder), helpers (dependencies, not installed).',
+      // M11: keys and MCP servers aren't in it: those a run waits for (the next test).
+      'Connect what this suite needs first: halfdesk-test-tool (tool, not found on this computer), templates/issue.md (file, not in the suite folder), helpers (dependencies, not installed).',
     );
     // A dashboard's call is refused the same way, with the same code.
     await expect(service.call('runs.start', { suiteId: suite.id, inputs: {} }, { by: 'dashboard' })).rejects.toMatchObject({ code: 'requirements_missing' });
@@ -215,7 +215,7 @@ describe('what a run needs', () => {
     await call('system.resumed', {});
     const failed = await until(() => call<Schedule[]>('schedules.list', {}).then((list) => list[0]!), (item) => item.problem !== null, 'the failed fire');
     expect(failed.lastRunId).toBeNull();
-    expect(failed.problem).toContain('Connect what this suite needs first: Notes (MCP server, not connected)');
+    expect(failed.problem).toContain('Connect what this suite needs first: halfdesk-test-tool (tool, not found on this computer)');
     expect((await call<AttentionItem[]>('attention.list', {})).map((item) => item.id)).toContain(`fireFailed:${schedule.id}`);
     await call('schedules.remove', { scheduleId: schedule.id });
 
@@ -293,22 +293,33 @@ describe('what a run needs', () => {
     await service.closeAll();
   }, 60_000);
 
-  it('stops the run before a gate when a key goes missing meanwhile: no gate is offered or approved', async () => {
+  it('waits for a key that went missing before a gate (M11): no gate is offered until it is back, then the run goes on by itself', async () => {
     const { service, call, until, runOf, suite, script, values, connect } = await open();
     await connect();
     await call('suites.confirmSafety', { suiteId: suite.id });
     let release!: () => void;
     script.holds.set('writer', new Promise<void>((resolve) => (release = resolve)));
-    // Even a run started with approval skipped gets no approval for the gate.
+    // Even a run started with approval skipped gets no approval for the gate while it waits.
     const run = await call<RunInfo>('runs.start', { suiteId: suite.id, workflow: 'release', inputs: {}, skipApproval: true });
     await until(() => runOf(run.id), (item) => item.steps[0]?.status === 'running', 'the writer working');
     values.delete('TEST_LOGIN');
     release();
-    const ended = await until(() => runOf(run.id), (item) => item.status !== 'running' && item.status !== 'waiting', 'the end');
-    expect(ended.status).toBe('failed');
-    expect(ended.error).toBe('Stopped before "Publish a post": the suite needs NOTES_LOGIN (key, TEST_LOGIN isn\'t in the keychain). Connect it, then resume the run.');
-    expect(ended.gates).toEqual([]);
-    expect(script.sessions.map((session) => session.name)).toEqual(['orchestrator', 'writer']);
+    const waiting = await until(() => runOf(run.id), (item) => item.status === 'waiting' && !!item.connect, 'the wait');
+    expect(waiting.connect).toMatchObject({ needs: [{ id: 'key:NOTES_LOGIN', kind: 'key', name: 'NOTES_LOGIN' }], before: 'Publish a post' });
+    expect(waiting.gates).toEqual([]);
+    // What waits for you: the popup and the notification come from this item.
+    const item = (await call<AttentionItem[]>('attention.list', {})).find((entry) => entry.id === `connect:${run.id}`);
+    expect(item).toMatchObject({ kind: 'connect', runId: run.id, connect: [{ id: 'key:NOTES_LOGIN' }] });
+    expect(item?.title).toMatch(/^Needs .+ to continue · Run 1$/);
+
+    // Saved again: no Try again, the gate approves itself (approval skipped) and the publisher runs.
+    await call('keys.set', { name: 'TEST_LOGIN', value: 'login-secret-0123', label: null });
+    const ended = await until(() => runOf(run.id), (entry) => entry.status !== 'running' && entry.status !== 'waiting', 'the end');
+    expect(ended.status).toBe('completed');
+    expect(ended.connect ?? null).toBeNull();
+    expect(ended.gates).toMatchObject([{ stepId: 'agent:publisher', state: 'approved', decidedBy: 'preapproved' }]);
+    expect(script.sessions.map((session) => session.name)).toEqual(['orchestrator', 'writer', 'publisher']);
+    expect((await call<AttentionItem[]>('attention.list', {})).some((entry) => entry.kind === 'connect')).toBe(false);
     await service.closeAll();
   }, 60_000);
 });

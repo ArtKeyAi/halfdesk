@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type { GateRecord, RunRecord } from '@halfdesk/suite';
 import type { GateSpec, InputValues, RequestAnswer, RunRequest } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
-import { missingText, requirementsFor } from '../suites/requirements';
-import { dashboardStarted, type GateDecision, type Live, type RunKit } from './kit';
+import { connectFirst } from './connect';
+import { dashboardStarted, syncWaiting, type GateDecision, type Live, type RunKit } from './kit';
 
 /**
  * Gates (M5b D8, D11, M6d): every gated subagent, action and MCP tool passes through `passGate`, whoever starts it. The
@@ -44,14 +44,6 @@ export function waitForGate(kit: RunKit, record: RunRecord, state: Live, stepId:
   return promise;
 }
 
-/** A live run is `waiting` while any gate waits, else `running`. */
-function syncWaiting(kit: RunKit, record: RunRecord, state: Live): void {
-  const next = state.gates.size > 0 ? 'waiting' : 'running';
-  if (record.status === next || (record.status !== 'running' && record.status !== 'waiting')) return;
-  record.status = next;
-  kit.changed(record, true);
-}
-
 /**
  * `none`: no gate holds. `auto`: approved by the suite's "Approve all future runs" (`autoApprove`, M6d), which counts
  * as an approval everywhere, a dashboard-started run's reserved keys and servers included (`cleared`).
@@ -63,20 +55,14 @@ export const AUTO_APPROVED = 'Approved automatically (your setting)';
 
 const passOf = (gate: GateRecord): GatePass => (gate.state === 'pending' ? 'stopped' : gate.state === 'rejected' ? 'rejected' : gate.decidedBy === 'auto' ? 'auto' : 'approved');
 
-/** Why the run must stop before a gate: something it needs went missing since it started. Null when nothing did. */
-async function missingBeforeGate(kit: RunKit, record: RunRecord, label: string): Promise<string | null> {
-  const checked = await requirementsFor(kit.context, kit.entry(record.suiteId), kit.connect);
-  const missing = checked?.items.filter((item) => item.state === 'missing') ?? [];
-  return missing.length > 0 ? `Stopped before "${label}": the suite needs ${missingText(missing)}. Connect it, then resume the run.` : null;
-}
-
 /**
  * Passes a gate: at once when none holds or it was decided before (an approval survives a restart), else after the
  * user's decision, or at once when the user pre-approved the run or the suite approves automatically (`autoApprove`).
  * `gateId` names the gate in the run (M6d): `agent:<name>` and `mcp:<server>/<tool>` (once per run),
  * `action:<name>#<k>` and `mcp:<server>/<tool>#<k>` (once per call; `nextCallGateId`), or `approval-<n>`. What the
- * run needs is checked again first: when something went missing, the run stops before the gate is offered (or
- * approved), so nothing is approved or spent for something that can't start. Callers refuse changed pinned files first.
+ * run needs is checked again first: when a key or MCP sign-in went missing, the run waits for the user to connect it
+ * before the gate is offered (M11); when anything else did, it stops, so nothing is approved or spent for something
+ * that can't start. Callers refuse changed pinned files first.
  * `onWait` runs only when the gate really waits for the user. `inputs`: an action call's, kept on the gate for its card.
  */
 export async function passGate(
@@ -92,9 +78,11 @@ export async function passGate(
   if (!spec) return 'none';
   const decided = record.gates.find((gate) => gate.stepId === gateId);
   if (decided?.state === 'approved' || decided?.state === 'rejected') return passOf(decided);
-  const blocked = await missingBeforeGate(kit, record, spec.label ?? gateId);
-  if (blocked) {
-    state.blocked = blocked;
+  const label = spec.label ?? gateId;
+  const ready = await connectFirst(kit, record, state, { before: label });
+  if (ready === 'stopped') return 'stopped';
+  if (ready !== 'ready') {
+    state.blocked = `Stopped before "${label}": ${ready.refusal}`;
     state.abort.abort();
     return 'stopped';
   }

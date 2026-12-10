@@ -27,6 +27,7 @@ const titles: Record<AttentionKind, string> = {
   fireFailed: "A schedule couldn't start",
   review: 'Review a chat edit',
   agentAsk: 'Another agent needs your click',
+  connect: 'Connect to continue',
 };
 
 /** One-off notices kept for their click at most; an older one still shows, it just no longer opens anything. */

@@ -1,4 +1,4 @@
-import { isDashboardReview, type AttentionItem, type RunInfo } from '@halfdesk/types';
+import { connectNames, isDashboardReview, type AttentionItem, type RunInfo } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { readRuns } from '../runs/files';
@@ -30,6 +30,7 @@ interface RunLike {
   requests: RunInfo['requests'];
   held?: RunInfo['held'];
   scheduleId?: RunInfo['scheduleId'];
+  connect?: RunInfo['connect'];
 }
 
 const GATE_KINDS: Record<string, string> = { approval: 'Approval', money: 'Spends money', publish: 'Publishes', send: 'Sends', delete: 'Deletes' };
@@ -96,7 +97,13 @@ export function createAttention(context: ServiceContext, now: () => number = Dat
           return { ...base, id, kind: 'request', title: `${what.slice(0, 120)} · Run ${run.number}`, since: since(id) };
         })
       : [];
-    set(`run:${run.id}`, [...gates, ...requests]);
+    // M11: one item while the run waits to connect something, whichever needs are still missing.
+    const id = `connect:${run.id}`;
+    const connect: AttentionItem[] =
+      going && run.connect
+        ? [{ ...base, id, kind: 'connect', title: `Needs ${connectNames(run.connect.needs)} to continue · Run ${run.number}`, since: since(id, run.connect.since), connect: run.connect.needs }]
+        : [];
+    set(`run:${run.id}`, [...connect, ...gates, ...requests]);
   }
 
   function fromSchedules(suiteId: string): void {
@@ -173,7 +180,7 @@ export function createAttention(context: ServiceContext, now: () => number = Dat
       for (const item of suites) names.set(item.id, item.name);
       for (const suiteId of names.keys()) {
         for (const record of readRuns(dataDir, suiteId)) {
-          // Cards live only while their run does; after a restart only gates still wait.
+          // Cards live only while their run does; after a restart only gates still wait (a connection's wait ends with the app).
           if (record.status === 'waiting' && !groups.has(`run:${record.id}`)) fromRun({ ...record, requests: [] });
         }
       }

@@ -4,6 +4,7 @@ import type { BridgeTool } from '../bridge';
 import type { ServiceContext } from '../context';
 import { approvesEverything } from '../runs/approve-all';
 import { dashboardStarted, ORCHESTRATOR_ID, type RunKit } from '../runs/kit';
+import { connectWaitText } from '../runs/connect';
 import { createReentry } from '../runs/reentry';
 import { callAction, prepareAction, runQuick } from './index';
 import { callInRun, type ActionCallResult } from './run';
@@ -107,7 +108,7 @@ export function actionTools(suite: Suite, ctx: ServiceContext, run?: ActionTools
         const inputs = raw as InputValues;
         const start = () => call(inputs).catch((error: unknown): Reply => ({ ok: false, summary: null, error: (error as Error).message }));
         const outcome = await reentry.call(JSON.stringify(inputs), start, waitMs, signal);
-        if (!outcome.done) return { status: 'waiting', message: `Still waiting for the user or for the action. Call ${name} again with the same arguments.` };
+        if (!outcome.done) return { status: 'waiting', message: (run && connectWaitText(run.record)) ?? `Still waiting for the user or for the action. Call ${name} again with the same arguments.` };
         return outcome.value;
       },
     };

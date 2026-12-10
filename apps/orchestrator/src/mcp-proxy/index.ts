@@ -6,13 +6,14 @@ import { BROWSER_SERVER, classifyTool, loadSuite, toolOverride, type EffectiveSa
 import type { AgentId } from '@halfdesk/types';
 import { agentToolName, type BridgeAccess, type BridgeTool, type ToolResult } from '../bridge';
 import type { ServiceContext } from '../context';
+import { connectFirst, connectWaitText } from '../runs/connect';
 import { kitOf, nextCallGateId, noteAction, passGate } from '../runs/gates';
 import { trackCall, type Live, type RunKit } from '../runs/kit';
 import { createReentry } from '../runs/reentry';
 import { suiteLaunch } from '../suites/launch';
 import { effectiveForRun } from '../runs/approve-all';
 import { effectiveFor } from '../suites/safety';
-import { readSetup } from '../suites/setup';
+import { linkedServer, readSetup } from '../suites/setup';
 import { BROWSER_REQUIREMENT, BROWSER_INSTRUCTIONS, HIDDEN_BROWSER_TOOLS, browserTrouble } from './browser';
 import { connectUpstream, toolFailure, type Upstream } from './upstream';
 
@@ -55,6 +56,8 @@ interface Scope {
   flights: ReturnType<typeof createReentry<ToolResult>>;
   /** Per-call gate ids handed out but not on the record yet. */
   taken: Set<string>;
+  /** M11: servers whose sign-in was refused: their next connection reads the token again. */
+  stale: Set<string>;
 }
 
 /** Live runs' scopes, by context and run id. */
@@ -73,7 +76,7 @@ function noteListed(scope: Scope, server: string, tools: McpToolDescription[]): 
 }
 
 function newScope(context: ServiceContext, options: { suiteId: string; suite: Suite; folder: string; effective: EffectiveSafety; run: ProxyRun | null }): Scope {
-  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set() };
+  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set() };
 }
 
 function connect(scope: Scope, server: string): Promise<Upstream> {
@@ -82,7 +85,9 @@ function connect(scope: Scope, server: string): Promise<Upstream> {
     const spec = scope.specs.get(server);
     if (!spec) return Promise.reject(new Error(`The MCP server ${server} isn't available here.`));
     const env: Record<string, string> = scope.suite.declares.hasBin ? { PATH: binPath(scope.folder) } : {};
-    conn = connectUpstream(spec, scope.folder, env).then((upstream) => {
+    conn = freshSpec(scope, server, spec)
+      .then((fresh) => connectUpstream(fresh, scope.folder, env))
+      .then((upstream) => {
       noteListed(scope, server, upstream.tools);
       // Closed while it connected: nobody will use it.
       if (scope.closed) void upstream.close();
@@ -93,6 +98,80 @@ function connect(scope: Scope, server: string): Promise<Upstream> {
     conn.catch(() => scope.conns.get(server) === conn && scope.conns.delete(server));
   }
   return conn;
+}
+
+/** M11: a server whose sign-in was refused gets the token it has now (after the user signed in again). */
+async function freshSpec(scope: Scope, server: string, spec: McpLaunch): Promise<McpLaunch> {
+  if (!scope.stale.has(server) || spec.type !== 'http') return spec;
+  const serverId = linkedServer(readSetup(scope.context.dataDir, scope.suiteId), server);
+  const bearer = serverId ? await scope.context.mcpAuthHeader?.(serverId).catch(() => null) : null;
+  if (!bearer) return spec;
+  scope.stale.delete(server);
+  const headers = Object.fromEntries(Object.entries(spec.headers).filter(([header]) => header.toLowerCase() !== 'authorization'));
+  const fresh: McpLaunch = { ...spec, headers: { ...headers, Authorization: bearer } };
+  scope.specs.set(server, fresh);
+  return fresh;
+}
+
+/** M11: an upstream that refused its sign-in (HTTP 401, an invalid or expired token). */
+const SIGN_IN_REFUSED = /\b401\b|unauthori[sz]ed|invalid[_ ]token/i;
+
+/** M11: the typed "needs sign-in" an agent gets: `_meta["halfdesk/needsSignIn"]` names the server, and the text says to wait. */
+export const NEEDS_SIGN_IN = 'halfdesk/needsSignIn';
+
+/**
+ * M11: the server refused its sign-in. Its token is refreshed once; failing that it's signed out, so a run waits for the
+ * user to sign in again (the popup and the notification) and the next call reconnects with the new token.
+ */
+async function signInRefused(scope: Scope, server: string, tool: string): Promise<ToolResult> {
+  const serverId = linkedServer(readSetup(scope.context.dataDir, scope.suiteId), server);
+  const refreshed = serverId && scope.context.mcpRejected ? await scope.context.mcpRejected(serverId).catch(() => false) : false;
+  scope.stale.add(server);
+  const conn = scope.conns.get(server);
+  scope.conns.delete(server);
+  void conn?.then((upstream) => upstream.close()).catch(() => {});
+  if (refreshed) return toolFailure(`The sign-in to ${server} was renewed. Call ${tool} again with the same arguments.`);
+  const run = scope.run;
+  if (run) void connectFirst(run.kit, run.record, run.state, { before: `${server}: ${tool}` });
+  const text = run
+    ? `${server} needs the user to sign in again. Halfdesk asked them: don't work around it or use another service. Call ${tool} again with the same arguments; it goes on once they've signed in.`
+    : `${server} needs the user to sign in again. Tell them to sign in to it in Halfdesk, then try again.`;
+  return { content: [{ type: 'text', text }], isError: true, _meta: { [NEEDS_SIGN_IN]: { server } } };
+}
+
+/** The upstream's result, or the typed "needs sign-in" when it refused the token. */
+async function signedIn(scope: Scope, server: string, tool: string, result: Promise<ToolResult>): Promise<ToolResult> {
+  const value = await result;
+  return value.isError && SIGN_IN_REFUSED.test(textOf(value)) ? signInRefused(scope, server, tool) : value;
+}
+
+/** A run's connection, or the typed "needs sign-in" when the server refused the token while connecting. */
+async function connectSigned(scope: Scope, server: string, tool: string): Promise<Upstream | ToolResult> {
+  try {
+    return await connect(scope, server);
+  } catch (error) {
+    if (SIGN_IN_REFUSED.test((error as Error).message)) return signInRefused(scope, server, tool);
+    throw error;
+  }
+}
+
+const isResult = (value: Upstream | ToolResult): value is ToolResult => 'content' in value;
+
+/**
+ * M11: a call that comes while the run waits for the user to connect something waits too, up to the bridge's wait;
+ * then it says so (the agent calls again). Null once nothing is waited for.
+ */
+async function connectHold(run: ProxyRun, signal: AbortSignal): Promise<ToolResult | null> {
+  const waiting = run.state.connecting;
+  if (!waiting) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), Math.min(HOLD_MS, run.kit.toolWaitMs))));
+  const aborted = new Promise<'late'>((resolve) => signal.addEventListener('abort', () => resolve('late'), { once: true }));
+  const outcome = await Promise.race([waiting, late, aborted]).finally(() => clearTimeout(timer));
+  if (outcome === 'ready') return null;
+  if (outcome === 'stopped') return toolFailure('The run was stopped.');
+  if (outcome === 'late') return { content: [{ type: 'text', text: connectWaitText(run.record) ?? HELD }] };
+  return toolFailure(outcome.refusal);
 }
 
 async function release(scope: Scope): Promise<void> {
@@ -161,7 +240,9 @@ function gatedCall(scope: Scope, run: ProxyRun, server: string, tool: string, ar
       if (pass === 'rejected') return toolFailure(`The user rejected this call to ${tool}. Don't make it again unless they ask.`);
       if (pass === 'stopped') return toolFailure('The run was stopped.');
       noteAction(kit, record, { gateId, target, spec, pass });
-      return await (await connect(scope, server)).call(tool, args, state.abort.signal);
+      const upstream = await connectSigned(scope, server, tool);
+      if (isResult(upstream)) return upstream;
+      return await signedIn(scope, server, tool, upstream.call(tool, args, state.abort.signal));
     } catch (error) {
       return toolFailure((error as Error).message);
     } finally {
@@ -175,16 +256,19 @@ function gatedCall(scope: Scope, run: ProxyRun, server: string, tool: string, ar
 /** A proxied tool call from an agent: reads pass, gated calls hold up to `HOLD_MS`, and a same call re-attaches. */
 async function proxiedCall(scope: Scope, server: string, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
   if (isBrowser(scope, server)) return browserCall(scope, tool, args, signal);
-  const upstream = await connect(scope, server);
+  const held = scope.run ? await connectHold(scope.run, signal) : null;
+  if (held) return held;
+  const upstream = await connectSigned(scope, server, tool);
+  if (isResult(upstream)) return upstream;
   const cls = classOf(scope, upstream, server, tool);
   if (cls === 'blocked') return toolFailure(TOOL_CHANGED(`${server}/${tool}`));
-  if (cls === 'read') return upstream.call(tool, args, signal);
+  if (cls === 'read') return signedIn(scope, server, tool, upstream.call(tool, args, signal));
   // The chat has no run to hold a gate, so it gets only reads (`serverTools` hides the rest).
   if (!scope.run) return toolFailure(CHAT_READS_ONLY);
   const run = scope.run;
   const key = createHash('sha256').update(`${server}/${tool}\n${stableJson(args)}`).digest('hex');
   const outcome = await scope.flights.call(key, () => gatedCall(scope, run, server, tool, args, cls), Math.min(HOLD_MS, run.kit.toolWaitMs), signal);
-  return outcome.done ? outcome.value : { content: [{ type: 'text', text: HELD }] };
+  return outcome.done ? outcome.value : { content: [{ type: 'text', text: connectWaitText(run.record) ?? HELD }] };
 }
 
 /** What a chat session's proxied servers say about the tools they hide. */

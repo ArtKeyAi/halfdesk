@@ -1,5 +1,5 @@
 import type { RunRecord, StepResult } from '@halfdesk/suite';
-import type { RunMessage } from '@halfdesk/types';
+import { connectNames, type RunMessage } from '@halfdesk/types';
 import { appendMessage, lastWriteAt, readMessages, readResults, readRuns, saveRun } from './files';
 
 /**
@@ -22,7 +22,12 @@ export function createHistory({ dataDir, suiteIds, now }: { dataDir: string; sui
           const left = record.endedAt ?? lastWriteAt(dataDir, suiteId, record.id) ?? now();
           // M6: a run the usage guard held stays `running`; the scheduler continues it. A gate's wait survives too.
           if (record.status === 'running' && !record.held) Object.assign(record, { status: 'stopped', error: 'The app closed during this run.', endedAt: left });
-          else Object.assign(record, { pausedMs: (record.pausedMs ?? 0) + Math.max(0, now() - left), endedAt: null });
+          // M11: a wait to connect something ends with the app; the run can be resumed, and waits again if it must.
+          else if (record.connect) {
+            const error = `The app closed while it waited for ${connectNames(record.connect.needs)}.`;
+            Object.assign(record, { status: 'stopped', error, endedAt: left });
+            delete record.connect;
+          } else Object.assign(record, { pausedMs: (record.pausedMs ?? 0) + Math.max(0, now() - left), endedAt: null });
           saveRun(dataDir, record);
         }
         runs.set(record.id, record);

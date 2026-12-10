@@ -18,6 +18,8 @@ export function createKeys(
   keychain: Keychain,
   keyUses: KeyUses = async () => new Map(),
   now: () => number = Date.now,
+  /** M11: after a save or a delete, so a run waiting for the key looks again (`keys.changed`). */
+  changed: () => void = () => {},
 ): HandlerGroup<'keys.list' | 'keys.set' | 'keys.delete' | 'keys.keychain'> {
   return {
     'keys.list': async () => {
@@ -31,11 +33,13 @@ export function createKeys(
         ...current,
         keys: [...current.keys.filter((key) => key.name !== name), info].sort((a, b) => a.name.localeCompare(b.name)),
       }));
+      changed();
       return info;
     },
     'keys.delete': async ({ name }) => {
       await keychain.delete(name);
       await settings.update((current) => ({ ...current, keys: current.keys.filter((key) => key.name !== name) }));
+      changed();
       return {};
     },
     'keys.keychain': async () => {

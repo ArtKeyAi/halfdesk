@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SuiteId, RunId, ShortId } from './suites';
+import { ConnectNeed, SuiteId, RunId, ShortId } from './suites';
 import type { Contract } from './rpc';
 
 /**
@@ -11,9 +11,11 @@ import type { Contract } from './rpc';
  * - `proposal`: a dashboard's or an agent's schedule, waiting for Turn on or Decline;
  * - `fireFailed`: a schedule that couldn't start its run;
  * - `review`: a chat edit waiting for Keep or Discard;
- * - `agentAsk`: another agent's request that waits for your click (deleting a record).
+ * - `agentAsk`: another agent's request that waits for your click (deleting a record);
+ * - `connect` (M11): a run waiting for you to connect what it needs (a key, an MCP sign-in): the app's popup shows the
+ *   connect card, and the run goes on by itself once it's connected.
  */
-export const AttentionKind = z.enum(['gate', 'request', 'safety', 'proposal', 'fireFailed', 'review', 'agentAsk']);
+export const AttentionKind = z.enum(['gate', 'request', 'safety', 'proposal', 'fireFailed', 'review', 'agentAsk', 'connect']);
 export type AttentionKind = z.infer<typeof AttentionKind>;
 
 export const AttentionItem = z.object({
@@ -33,6 +35,8 @@ export const AttentionItem = z.object({
   review: z.object({ id: ShortId, dashboard: z.boolean() }).nullable().optional(),
   /** An `agentAsk`'s id and its approve button's word ("Delete"), decided in place. */
   ask: z.object({ id: ShortId, verb: z.string() }).nullable().optional(),
+  /** A `connect`'s needs, when the run started waiting (the popup reads what's still missing live). */
+  connect: z.array(ConnectNeed).nullable().optional(),
 });
 export type AttentionItem = z.infer<typeof AttentionItem>;
 

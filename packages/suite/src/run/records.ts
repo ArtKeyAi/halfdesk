@@ -1,5 +1,6 @@
 import {
   AgentId,
+  ConnectWait,
   Feedback,
   GatedAction,
   GateDecider,
@@ -158,6 +159,8 @@ export const RunRecord = z.object({
   scheduleId: ShortId.nullable().optional(),
   /** A scheduled run waiting for the agent's plan limit to reset. `until` is null when the agent gave no reset time. */
   held: z.object({ until: z.number().nullable(), agentId: AgentId, reason: z.string() }).nullable().optional(),
+  /** M11: what the run waits for the user to connect (a key, an MCP sign-in), while it waits. */
+  connect: ConnectWait.nullable().optional(),
   /** The outcome you recorded (`outcomes:` fields). A null field was cleared. */
   outcome: OutcomeValues.nullable().optional(),
   /** Step-card answers given with a message (a deny's reason): kept for the learning loop. */

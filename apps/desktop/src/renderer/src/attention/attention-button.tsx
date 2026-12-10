@@ -1,5 +1,5 @@
 import { AGENT_NAMES, type AttentionItem, type AttentionKind, type RouteNudge } from '@halfdesk/types';
-import { CalendarClock, Check, Eye, FileDiff, MessageCircleQuestion, Plug, ShieldAlert, Stamp, type LucideIcon } from 'lucide-react';
+import { CalendarClock, Check, Eye, FileDiff, KeyRound, MessageCircleQuestion, Plug, ShieldAlert, Stamp, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, cn, formatAgo, formatCount, LoadingButton, Popover, PopoverContent, PopoverTrigger, StatusDot, useInstant } from '@halfdesk/ui';
 import { useModels } from '@/agents/use-models';
@@ -21,6 +21,8 @@ const kinds: Record<AttentionKind, { label: string | null; icon: LucideIcon | nu
   fireFailed: { label: null, icon: null },
   review: { label: 'Chat edit to review', icon: FileDiff },
   agentAsk: { label: 'Another agent asks', icon: Plug },
+  // M11: the title says what ("Needs ElevenLabs to continue · Run 3").
+  connect: { label: null, icon: KeyRound },
 };
 
 /** How long a Move's confirmation stays in the list before it goes. */

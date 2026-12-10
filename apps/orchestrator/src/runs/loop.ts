@@ -2,7 +2,7 @@ import { loadSuite, type RunRecord } from '@halfdesk/suite';
 import { DEFAULT_WORKFLOW } from '@halfdesk/types';
 import { driveAction } from '../actions/run';
 import type { Checkpoints } from '../suites/checkpoints';
-import { checkRequirements, missingRefusal, requirementsInput } from '../suites/requirements';
+import { connectFirst } from './connect';
 import { guarded, holdAtStart } from './hold';
 import { checkpointsOf, newLive, problemText, type Live, type RunKit } from './kit';
 import { driveSolo, soloSpec, soloWork } from './one-step';
@@ -42,9 +42,14 @@ async function drive(kit: RunKit, record: RunRecord, state: Live, prepare?: (che
   const loaded = await loadSuite(item.folder);
   if (!loaded.ok) return kit.finish(record, 'failed', problemText(loaded.problems));
   const suite = loaded.suite;
-  // Every way into the loop (a start, a resume, an approval after a restart) checks what the run needs first.
-  const refusal = missingRefusal(checkRequirements(await requirementsInput(kit.context, item.id, suite, kit.connect)));
-  if (refusal) return kit.finish(record, 'failed', refusal);
+  // Every way into the loop (a start, a resume, an approval after a restart) checks what the run needs first. M11: a key
+  // or a sign-in the user can connect now is waited for; anything else still fails the run.
+  const ready = await connectFirst(kit, record, state);
+  if (ready === 'stopped') {
+    if (!state.closing) kit.finish(record, 'stopped', null);
+    return;
+  }
+  if (ready !== 'ready') return kit.finish(record, 'failed', ready.refusal);
 
   const id = record.workflow ?? DEFAULT_WORKFLOW;
   const workflow = record.kind === 'suite' ? (suite.workflows.find((candidate) => candidate.id === id) ?? null) : null;
