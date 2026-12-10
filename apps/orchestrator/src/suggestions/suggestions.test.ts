@@ -584,6 +584,10 @@ describe("the chat's suggestion tools", () => {
       runStarted: () => {},
       reviewed: () => {},
       jobStarted: () => {},
+      policy: async () => ({ level: 'everything', allowed: [] }),
+      done: async () => {},
+      plan: async () => {},
+      buttons: async () => {},
     });
     const tool = (name: string) => list.find((item) => item.name === name)!;
     return { tool, calls, cards };

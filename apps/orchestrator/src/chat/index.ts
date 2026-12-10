@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseUsageLimit, type AgentSession } from '@halfdesk/agents';
 import { loadSuite, type Suite } from '@halfdesk/suite';
 import type { AgentEvent, AgentId, ChatId, ChatInfo, ChatItem, PermissionMode, SuiteDetail, Suggestion } from '@halfdesk/types';
+import { allowedFor, levelFor } from '../ask';
 import { allowBridgeTools, isBridgeTool, type BridgeAccess, type BridgeTool } from '../bridge';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
@@ -278,11 +279,22 @@ export function createChatService(
       call: (method: Method, params: unknown) => callAs(chat.origin)(method, params),
       fromDashboard: () => chat.origin.fromDashboard === true,
       suiteId: chat.suiteId,
-      async confirm(method: Method, params: unknown, ask: { title: string; detail: string | null }) {
+      async confirm(method: Method, params: unknown, ask: { title: string; detail: string | null }, always = false) {
         const requestId = randomUUID();
         chat.meta.pending[requestId] = { method, params, title: ask.title };
         await saveMeta(chat);
-        add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', at: now() });
+        add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', ...(always ? { always: true } : {}), at: now() });
+      },
+      // M9 (stubs until the M9 chat task lands).
+      policy: async () => ({ level: await levelFor(context, chat.suiteId), allowed: await allowedFor(context, chat.suiteId) }),
+      async done() {
+        throw new Error('Not ready yet.');
+      },
+      async plan() {
+        throw new Error('Not ready yet.');
+      },
+      async buttons() {
+        throw new Error('Not ready yet.');
       },
       async keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }) {
         add(chat, { type: 'keyInput', requestId: randomUUID(), name, label, ...(suite ? { suite } : {}), state: 'pending', at: now() });

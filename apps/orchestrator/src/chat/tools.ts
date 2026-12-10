@@ -24,6 +24,8 @@ import {
   type UpdateStatus,
   type AppSettings,
   type ConnectPreview,
+  type AllowRule,
+  type AskLevel,
   undoState,
 } from '@halfdesk/types';
 import { z } from 'zod';
@@ -460,6 +462,25 @@ async function suiteName(call: Call, suiteId: string): Promise<string> {
   }
 }
 
+/** M9: what decides a call's card: the chat's ask level, its "Allowed without asking", and who started the turn. */
+export interface CardPolicy {
+  level: AskLevel;
+  allowed: readonly AllowRule[];
+  fromDashboard: boolean;
+}
+
+/** M9: a card that remains, and whether it offers "Always allow this". */
+export type Card = ConfirmAsk & { always: boolean };
+
+/**
+ * M9: the card a call needs under the chat's policy, or null when it runs at once. Until the M9 approvals task lands,
+ * every card of today's `confirmFor`, none offering Always allow.
+ */
+export async function cardFor(method: Method, params: unknown, call: Call, policy: CardPolicy): Promise<Card | null> {
+  const ask = await confirmFor(method, params, call, policy.fromDashboard);
+  return ask ? { ...ask, always: false } : null;
+}
+
 /**
  * The confirm card for a call, or null when the call is free. `fromDashboard`: the turn was started by a message a
  * dashboard sent, which aren't the user's words.
@@ -860,8 +881,19 @@ export interface ChatToolHooks {
   fromDashboard?(): boolean;
   /** M6c: the chat's suite (null: the app chat), the context tools' default scope. */
   suiteId?: string | null;
-  /** Adds a pending confirm card for the action. The action runs when the user confirms. */
-  confirm(method: Method, params: unknown, ask: ConfirmAsk): Promise<void>;
+  /** Adds a pending confirm card for the action. The action runs when the user confirms. M9: `always` offers "Always allow this". */
+  confirm(method: Method, params: unknown, ask: ConfirmAsk, always?: boolean): Promise<void>;
+  /** M9: the chat's ask level and its "Allowed without asking" (the suite's list, or the app chat's). */
+  policy(): Promise<{ level: AskLevel; allowed: AllowRule[] }>;
+  /** M9: a "Done" line for something done at once; with `undo`, its Undo calls that method as the user's click. */
+  done(title: string, undo: { method: Method; params: unknown } | null): Promise<void>;
+  /** M9: one card for several steps; Approve all calls exactly these, in order, as the user's click. */
+  plan(title: string, steps: Array<{ title: string; detail: string | null; method: Method; params: unknown }>): Promise<void>;
+  /**
+   * M9: buttons after an answer. A `call` click goes through `cardFor` as the user's click (a risky call still shows its
+   * card); a `say` click sends its text as the user's message.
+   */
+  buttons(buttons: Array<{ label: string; call?: { method: Method; params: unknown }; say?: string }>): Promise<void>;
   /** Adds a secure key card; for a suite's declared key, the card says what it's for and links it to the suite. */
   keyInput(name: string, label: string | null, suite?: { id: string; name: string; why: string | null }): Promise<void>;
   /** A run the chat started, for its one line in the chat. */
