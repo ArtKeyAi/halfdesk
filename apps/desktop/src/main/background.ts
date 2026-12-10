@@ -34,7 +34,7 @@ const warn =
 export function createBackground(deps: {
   request: Orchestrator['request'];
   isWindowActive: () => boolean;
-  showWindow: (suiteId?: SuiteId) => void;
+  showWindow: (suiteId?: SuiteId, page?: 'chat') => void;
   quit: () => void;
 }) {
   const { request, showWindow } = deps;
@@ -57,11 +57,12 @@ export function createBackground(deps: {
   let disposed = false;
 
   /**
-   * M9: a notice's click shows the window on its chat (a suite's chat opens with its suite) and, for a run, the Agents
-   * panel at it, as the waiting list's rows do. The app chat isn't a page main can name, so the window opens as it was.
+   * M9: a notice's click shows the window on its chat (a suite's chat opens with its suite, the app chat on the Chat
+   * page) and, for a run, the Agents panel at it, as the waiting list's rows do.
    */
   const openChat = (chatId: ChatId | null, runId: RunId | null) => {
-    showWindow(chatId && chatId !== 'app' ? chatId : undefined);
+    if (chatId === 'app') showWindow(undefined, 'chat');
+    else showWindow(chatId ?? undefined);
     if (runId) void request('activity.show', { runId }).catch(warn('Opening the run failed'));
   };
 

@@ -111,8 +111,8 @@ export function takeDevPanel(suiteId: SuiteId): boolean {
 }
 
 const SUITE_HASH =/^#suite=([a-z0-9]{8})$/;
-/** A suite's own window asked for Environment ("Open Environment" on a failed run's notice). */
-const PAGE_HASH = /^#page=environment$/;
+/** A suite's own window asked for Environment ("Open Environment" on a failed run's notice), or M9: an app chat notice for Chat. */
+const PAGE_HASH = /^#page=(environment|chat)$/;
 
 /**
  * Main opens the window on a suite with `#suite=<id>` (the tray menu, a notification): on a new window at load,
@@ -128,7 +128,7 @@ export function followSuiteHash(): () => void {
     url.hash = '';
     window.history.replaceState(null, '', url);
     if (match) openSuite(match[1]!);
-    else openAppPage('environment');
+    else openAppPage(page![1] as 'environment' | 'chat');
   };
   read();
   window.addEventListener('hashchange', read);
