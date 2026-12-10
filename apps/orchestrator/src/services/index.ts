@@ -1,4 +1,4 @@
-import { fillTemplate, templateNames, type CatalogService, type KeyCheckResult, type SuiteService } from '@halfdesk/types';
+import { fillTemplate, templateNames, type CatalogService, type DeclaredKey, type KeyCheckResult, type SuiteService } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { boundKey, readSetup } from '../suites/setup';
@@ -32,7 +32,7 @@ function fromTheCard(origin: CallOrigin | undefined): void {
 export function createServices({ context, catalog, entry, connect }: ServicesDeps): HandlerGroup<ServicesMethod> {
   const changed = (suiteId: string) => context.emit({ name: 'services.changed', payload: { suiteId } });
 
-  async function states(suiteId: string): Promise<{ states: ServiceState[]; features: Map<string, string[]> }> {
+  async function states(suiteId: string): Promise<{ states: ServiceState[]; features: Map<string, string[]>; keys: DeclaredKey[] }> {
     const checked = await requirementsFor(context, entry(suiteId), connect);
     if (!checked) throw new Error("The suite doesn't load, so its services can't be read.");
     const onboarding = checked.suite.declares.onboarding;
@@ -40,14 +40,14 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
     for (const feature of onboarding?.features ?? []) {
       for (const name of feature.needs.flat()) features.set(name, [...(features.get(name) ?? []), feature.title]);
     }
-    return { states: serviceStates(onboarding, checked.items, catalog.current()), features };
+    return { states: serviceStates(onboarding, checked.items, catalog.current()), features, keys: checked.suite.declares.keys };
   }
 
-  async function stateOf(suiteId: string, service: string): Promise<{ state: ServiceState; features: Map<string, string[]> }> {
+  async function stateOf(suiteId: string, service: string): Promise<{ state: ServiceState; features: Map<string, string[]>; keys: DeclaredKey[] }> {
     const read = await states(suiteId);
     const state = read.states.find((item) => item.service.id === service);
     if (!state) throw new Error(`This suite has no service "${service}".`);
-    return { state, features: read.features };
+    return { state, features: read.features, keys: read.keys };
   }
 
   /** The stored values of the service's keys this suite is linked to, by field name (never sent back to the app). */
@@ -62,13 +62,13 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
     return values;
   }
 
-  async function view(suiteId: string, state: ServiceState, features: Map<string, string[]>): Promise<SuiteService> {
+  async function view(suiteId: string, state: ServiceState, features: Map<string, string[]>, declared: DeclaredKey[]): Promise<SuiteService> {
     const { service, entry: listed } = state;
     const onboarding = readOnboarding(context.dataDir, suiteId);
     const stored = await storedValues(suiteId, state);
     const mcp = service.mcp && listed?.mcp?.transport === 'http' ? listed.mcp : null;
     const server = mcp ? context.settings.get().mcpServers.find((item) => item.transport.type === 'http' && item.transport.url === mcp.url) : undefined;
-    const fields = keyFields(service.keys, listed);
+    const fields = keyFields(service.keys, listed, declared);
     const template = service.link ?? listed?.key?.link ?? null;
     // A link built on a site address (`{{WORDPRESS_URL}}/wp-admin/…`) needs that address first; it's never secret.
     const plain = Object.fromEntries(fields.filter((field) => !field.secret && stored[field.env]).map((field) => [field.env, stored[field.env]!]));
@@ -110,7 +110,7 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
   return {
     'services.list': async ({ suiteId }) => {
       const read = await states(suiteId);
-      return Promise.all(read.states.map((state) => view(suiteId, state, read.features)));
+      return Promise.all(read.states.map((state) => view(suiteId, state, read.features, read.keys)));
     },
 
     'services.signIn': async ({ suiteId, service }) => {
@@ -129,13 +129,13 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
 
     'services.saveKeys': async ({ suiteId, service, values }, origin?: CallOrigin) => {
       fromTheCard(origin);
-      const { state, features } = await stateOf(suiteId, service);
+      const { state, features, keys } = await stateOf(suiteId, service);
       const unknown = Object.keys(values).filter((name) => !state.service.keys.includes(name));
       if (unknown.length > 0) throw new Error(`${state.title} has no field ${unknown.join(', ')}.`);
       // Checked before it's kept: a refused key never replaces a working one, and a waiting run doesn't go on with it.
       const merged = { ...(await storedValues(suiteId, state)), ...values };
       const result = await check(suiteId, state, merged);
-      if (result.ok === false) return { service: await view(suiteId, state, features), check: result };
+      if (result.ok === false) return { service: await view(suiteId, state, features, keys), check: result };
       for (const [name, value] of Object.entries(values)) await context.call('keys.set', { name, value, label: state.title });
       await context.call('suites.setSetup', { suiteId, keys: Object.fromEntries(Object.keys(values).map((name) => [name, name])) });
       if (readOnboarding(context.dataDir, suiteId).later.includes(service)) {
@@ -143,7 +143,7 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
       }
       changed(suiteId);
       const after = await stateOf(suiteId, service);
-      return { service: await view(suiteId, after.state, after.features), check: result };
+      return { service: await view(suiteId, after.state, after.features, after.keys), check: result };
     },
 
     'services.check': async ({ suiteId, service }) => {
@@ -152,21 +152,22 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
     },
 
     'services.later': async ({ suiteId, service, later }) => {
-      const { state, features } = await stateOf(suiteId, service);
+      const { state, features, keys } = await stateOf(suiteId, service);
       updateOnboarding(context.dataDir, suiteId, (current) => ({
         ...current,
         later: later ? [...new Set([...current.later, service])] : current.later.filter((id) => id !== service),
       }));
       changed(suiteId);
-      return view(suiteId, state, features);
+      return view(suiteId, state, features, keys);
     },
   };
 }
 
-/** The key fields, in the suite's order: the catalog's title and secrecy where it lists the field. */
-function keyFields(names: string[], listed: CatalogService | null) {
+/** The key fields, in the suite's order: the catalog's title and secrecy where it lists the field, else the suite's own. */
+function keyFields(names: string[], listed: CatalogService | null, declared: DeclaredKey[]) {
   return names.map((env) => {
     const field = listed?.key?.fields.find((candidate) => candidate.env === env);
-    return { env, title: field?.title ?? env, secret: field?.secret ?? true, placeholder: field?.placeholder ?? null };
+    const own = declared.find((key) => key.name === env);
+    return { env, title: field?.title ?? own?.title ?? env, secret: field?.secret ?? own?.secret !== false, placeholder: field?.placeholder ?? null };
   });
 }
