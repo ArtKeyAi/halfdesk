@@ -28,25 +28,6 @@ export function playwrightCli(): string {
   return join(dirname(createRequire(import.meta.url).resolve('@playwright/mcp/package.json')), 'cli.js');
 }
 
-/**
- * Runs in the agent's tabs only (Playwright adds it to the tabs its session controls, never the person's other tabs): a
- * link that would open a new tab opens in the same tab. A tab the page opens itself brings a minimized browser to the
- * front, and in the background a session isn't handed it (checked with playwright-core 1.66 and the extension 0.7.0),
- * so the agent would lose the page and the person their quiet window. A page that handles the click itself is left be.
- */
-export const SAME_TAB_LINKS = `// Halfdesk: in an agent's tabs, a link that would open a new tab opens in the same tab.
-window.addEventListener('click', (event) => {
-  if (window.top !== window || event.defaultPrevented || event.button !== 0) return;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
-  if (!link || (link.getAttribute('target') || '').toLowerCase() !== '_blank') return;
-  const url = new URL(link.href, location.href);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-  event.preventDefault();
-  location.assign(url.href);
-});
-`;
-
 export interface BrowserLaunchOptions {
   cli: string;
   /** The program that runs `cli.js` as Node: the app's own binary (`ELECTRON_RUN_AS_NODE`), or Node in tests. */
@@ -71,8 +52,6 @@ export interface BrowserLaunchOptions {
   background: boolean;
   /** Where screenshots without a name go (not the suite folder). */
   outputDir: string;
-  /** `SAME_TAB_LINKS` as a file, for `--init-script`. */
-  initScript: string;
   /** A test instance's browser and throwaway profile folder (`testBrowser`). */
   test?: { executable: string; userData: string } | null;
 }
@@ -101,8 +80,6 @@ export function browserLaunch(options: BrowserLaunchOptions): McpLaunch & { type
     ...(options.vision ? ['--caps', 'vision'] : []),
     '--output-dir',
     options.outputDir,
-    '--init-script',
-    options.initScript,
   ];
   const env: Record<string, string> = {
     ELECTRON_RUN_AS_NODE: '1',

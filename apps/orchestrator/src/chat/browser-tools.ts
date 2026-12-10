@@ -79,7 +79,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_open_store',
       description:
-        "Step 1: opens the page to add Halfdesk's browser extension in the person's browser and profile: its Chrome Web Store page (Add to Chrome), or chrome://extensions to load it while it isn't published (the setup card shows the steps).",
+        "Step 1: opens Halfdesk's browser extension's Chrome Web Store page (Add to Chrome) in the person's browser and profile. While it isn't published this refuses: the setup card shows how to load it from chrome://extensions.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         yours();

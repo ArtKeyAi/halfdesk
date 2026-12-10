@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -18,7 +18,7 @@ import type { HandlerGroup } from '../handlers';
 import type { Settings } from '../settings';
 import { connectUpstream } from '../mcp-proxy/upstream';
 import { registerHost } from './host';
-import { browserLaunch, browserState, playwrightCli, SAME_TAB_LINKS, sessionColor, tokenEntry, tokenOf } from './launch';
+import { browserLaunch, browserState, playwrightCli, sessionColor, tokenEntry, tokenOf } from './launch';
 import { findBrowser, listProfiles, realLocate, testBrowser, type LocateDeps } from './locate';
 import { openPairing, type Pairing } from './pairing';
 
@@ -150,6 +150,17 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       throw error;
     }));
 
+  /**
+   * A new pairing secret after a connection that failed: Playwright opens the connect page with the secret in its URL,
+   * and when the extension isn't there to take it out, that page stays in a tab. The extension asks for the new one
+   * by itself (a token it doesn't know gets one more hello).
+   */
+  async function rotateSecret(): Promise<void> {
+    const made = randomBytes(32).toString('base64url');
+    await context.keychain.set(PAIRING_ENTRY, made);
+    secret = Promise.resolve(made);
+  }
+
   async function suitesUsing(): Promise<BrowserStatus['usedBy']> {
     if (usedBy) return usedBy;
     const list = await context.call('suites.list', {});
@@ -263,8 +274,6 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     }
     const outputDir = join(context.dataDir, 'browser', 'output', options.key);
     mkdirSync(outputDir, { recursive: true });
-    const initScript = join(context.dataDir, 'browser', 'same-tab-links.js');
-    if (!existsSync(initScript) || readFileSync(initScript, 'utf8') !== SAME_TAB_LINKS) writeFileSync(initScript, SAME_TAB_LINKS);
     return browserLaunch({
       cli: playwrightCli(),
       node,
@@ -277,7 +286,6 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       vision: options.vision,
       background: options.background,
       outputDir,
-      initScript,
       test: testBrowser(locate.env),
     });
   }
@@ -297,7 +305,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
         const textOf = (answer: Awaited<ReturnType<typeof upstream.call>>) => answer.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
         const opened = await upstream.call('browser_navigate', { url: 'about:blank' }, AbortSignal.timeout(60_000));
         if (opened.isError) {
-          result = { ok: false, at: Date.now(), error: plain(textOf(opened)) };
+          result = { ok: false, at: Date.now(), error: plain(textOf(opened), choice().browser) };
         } else {
           // The words are a nicety: a tab that opened is a connection that works.
           await upstream.call('browser_evaluate', { function: TEST_WORDS }, AbortSignal.timeout(15_000)).catch(() => null);
@@ -307,8 +315,9 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
         await upstream.close();
       }
     } catch (error) {
-      result = { ok: false, at: Date.now(), error: plain((error as Error).message) };
+      result = { ok: false, at: Date.now(), error: plain((error as Error).message, choice().browser) };
     }
+    if (!result.ok) await rotateSecret().catch((error: unknown) => log(`couldn't renew the pairing secret (${(error as Error).message}).`));
     await save({ lastTest: result, ...(result.ok ? { seen: true } : {}) });
     return changed();
   }
@@ -325,8 +334,10 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       return changed();
     },
     'browser.openStore': async () => {
-      // Until the extension is published: the extensions page, to load it unpacked (Edge opens its own for this URL).
-      openPage(BROWSER_STORE_URL ?? 'chrome://extensions');
+      // Until the extension is published there's no page to open: the browser won't open chrome://extensions from
+      // another program (checked live, it opens a new tab), so the setup shows the address to paste instead.
+      if (!BROWSER_STORE_URL) throw new RpcError('unavailable', "Halfdesk's extension isn't in the Chrome Web Store yet. Load it from chrome://extensions: turn on Developer mode, then Load unpacked.");
+      openPage(BROWSER_STORE_URL);
       return status();
     },
     'browser.openManage': async () => {
@@ -358,7 +369,8 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     status,
     state,
     async noteFailure(error) {
-      await save({ lastTest: { ok: false, at: Date.now(), error: plain(error) } });
+      await rotateSecret().catch((cause: unknown) => log(`couldn't renew the pairing secret (${(cause as Error).message}).`));
+      await save({ lastTest: { ok: false, at: Date.now(), error: plain(error, choice().browser) } });
       await changed();
     },
     // Runs and chats work in the background: the person keeps working while an agent uses their browser.
@@ -392,8 +404,13 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   };
 }
 
+/** Playwright's timeout when the extension didn't take the connect page (it names the token and the profile). */
+const NO_ANSWER = /did not connect within (\d+)s/i;
+
 /** A failure in a sentence: Playwright's first line, without its markdown heading, stack or call log. */
-function plain(text: string): string {
+function plain(text: string, browser: BrowserKind): string {
+  const late = NO_ANSWER.exec(text);
+  if (late) return `Halfdesk’s extension didn’t answer in ${browser === 'msedge' ? 'Microsoft Edge' : 'Google Chrome'} within ${late[1]} seconds. Check that it’s added and turned on.`;
   const line = text.split(/\r?\n/).find((item) => item.trim() && !/^\s*(at\s|#)/.test(item)) ?? 'The browser did not answer.';
   return line
     .replace(/^(Error:\s*)+/, '')

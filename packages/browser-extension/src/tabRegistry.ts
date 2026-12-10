@@ -22,12 +22,17 @@ import { OwnedTab, detachDebuggersOfPreviousServiceWorker } from './ownedTab';
 import type { ChromeListeners } from './chromeListeners';
 import type { ClientSession } from './clientSession';
 
+// How soon after a page opens a tab Chrome makes it active, for giving the focus back.
+const OPENED_MS = 3000;
+
 export class TabRegistry {
   readonly ready = detachDebuggersOfPreviousServiceWorker();
   private _tabs = new Map<number, OwnedTab>();
   private _reservedTabIds = new Set<number>();
   // The active tab of each window and the one before it, to give the focus back (see _onTabCreated).
   private _activeTabs = new Map<number, { current: number, previous?: number }>();
+  // Tabs a page just opened for a background client: Chrome can make one active after onCreated.
+  private _openedByPage = new Map<number, { session: ClientSession, at: number }>();
 
   onTabClaimed?: (tab: chrome.tabs.Tab, session: ClientSession) => void;
   // The client whose tab group this is. Set by the TabGroupManager.
@@ -37,7 +42,12 @@ export class TabRegistry {
     listeners.add(chrome.tabs.onCreated, tab => this._onTabCreated(tab));
     listeners.add(chrome.tabs.onRemoved, tabId => this._onTabRemoved(tabId));
     listeners.add(chrome.tabs.onActivated, ({ tabId, windowId }) => {
-      this._activeTabs.set(windowId, { current: tabId, previous: this._activeTabs.get(windowId)?.current });
+      const previous = this._activeTabs.get(windowId)?.current;
+      this._activeTabs.set(windowId, { current: tabId, previous });
+      const opened = this._openedByPage.get(tabId);
+      this._openedByPage.delete(tabId);
+      if (opened && Date.now() - opened.at < OPENED_MS)
+        this._giveFocusBack(previous, opened.session);
     });
     listeners.onEnabled(() => void this._readActiveTabs());
     listeners.add(chrome.tabs.onUpdated, (tabId, changeInfo, tab) => {
@@ -127,14 +137,22 @@ export class TabRegistry {
       return;
     this.claim(tab, session);
     // A background client works out of sight, but Chrome makes a page's new tab active, in front of the user. Give
-    // the focus back to the tab that had it, unless that was the opener: then the user was looking at the page (and
-    // may have clicked the link). Chrome sends onActivated for the new tab before or after this event.
-    if (session.options.background && tab.active) {
+    // the focus back to the tab that had it, unless that was one of the client's own tabs: then the user was looking
+    // at its page (and may have clicked the link). Not by openerTabId: checked live, Chrome can name the user's tab
+    // that the connect page was opened from. Chrome sends onActivated for the new tab before or after this event.
+    if (!session.options.background)
+      return;
+    if (tab.active) {
       const active = this._activeTabs.get(tab.windowId);
-      const before = active?.current === tab.id ? active?.previous : active?.current;
-      if (before !== undefined && before !== tab.openerTabId)
-        void chrome.tabs.update(before, { active: true }).catch(() => {});
+      this._giveFocusBack(active?.current === tab.id ? active?.previous : active?.current, session);
+    } else {
+      this._openedByPage.set(tab.id!, { session, at: Date.now() });
     }
+  }
+
+  private _giveFocusBack(before: number | undefined, session: ClientSession): void {
+    if (before !== undefined && this.ownerOf(before) !== session)
+      void chrome.tabs.update(before, { active: true }).catch(() => {});
   }
 
   // The listeners were off, so the active tabs that they knew can be old.
@@ -149,6 +167,7 @@ export class TabRegistry {
   }
 
   private _onTabRemoved(tabId: number): void {
+    this._openedByPage.delete(tabId);
     this._reservedTabIds.delete(tabId);
     const tab = this._tabs.get(tabId);
     if (!tab)

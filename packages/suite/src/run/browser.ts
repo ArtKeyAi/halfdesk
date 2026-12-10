@@ -13,7 +13,7 @@ export const BROWSER_REQUIREMENT = `browser:${BROWSER_SERVER}`;
 export const BROWSER_RULES = [
   "The browser is the person's own Chrome or Edge, signed in as them. Work only in the tabs of your own tab group: open new tabs there with `browser_tabs`, and leave their other tabs alone.",
   "Your group keeps its tabs between runs: list them with `browser_tabs` first, reuse what's there and close what you don't need.",
-  "A link that would open a new tab opens in the same tab. To keep a page open beside another, open the other one with `browser_tabs` (action new, with its address).",
+  "A link that opens a new tab opens it in your group: `browser_tabs` lists it and selects it. To open a page beside another yourself, use `browser_tabs` (action new, with its address).",
   'Never read, copy or change cookies, passwords, saved logins, payment details or browsing history, and never sign in, sign out or change account settings unless the task says so.',
   'Use `browser_snapshot` to see a page and act on its elements; a click by position is for what the snapshot doesn\'t show.',
 ];

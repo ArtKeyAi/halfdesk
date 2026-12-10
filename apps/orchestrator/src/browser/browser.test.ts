@@ -13,13 +13,12 @@ describe('M10, M12: the connection code, launch and state', () => {
   });
 
   it("starts Playwright MCP on Halfdesk's extension, with the secret, the id and the program only in its environment", () => {
-    const base = { cli: 'cli.js', node: 'halfdesk.exe', token: 'secret-token-value', extensionId: 'doipelipniampojfeofahkabhklhbfjh', outputDir: 'out', initScript: 'links.js' };
+    const base = { cli: 'cli.js', node: 'halfdesk.exe', token: 'secret-token-value', extensionId: 'doipelipniampojfeofahkabhklhbfjh', outputDir: 'out' };
     const launch = browserLaunch({ ...base, browser: 'msedge', profile: 'Profile 2', executable: 'msedge.exe', session: { name: 'Sales desk', color: 'green' }, vision: true, background: true });
     expect(launch.command).toBe('halfdesk.exe');
     expect(launch.args).toEqual([
       'cli.js', '--extension', '--browser', 'msedge', '--profile-dir-name', 'Profile 2', '--session-name', 'Sales desk',
       '--session-color', 'green', '--resume-session', '--background', '--caps', 'vision', '--output-dir', 'out',
-      '--init-script', 'links.js',
     ]);
     expect(launch.args.join(' ')).not.toContain('secret-token-value');
     expect(launch.env).toEqual({

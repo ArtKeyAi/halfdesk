@@ -70,7 +70,11 @@ export async function pair(): Promise<boolean> {
 
 // The listeners must be added when the service worker starts, so that their events can start it.
 export function listenForPairing(): void {
-  chrome.runtime.onInstalled.addListener(() => void pair());
+  chrome.runtime.onInstalled.addListener(details => {
+    if (details.reason === 'install')
+      void closeStaleConnectPages();
+    void pair();
+  });
   chrome.runtime.onStartup.addListener(() => void pair());
   chrome.alarms.onAlarm.addListener(alarm => {
     if (alarm.name === RETRY_ALARM)
@@ -81,6 +85,14 @@ export function listenForPairing(): void {
     if (!secret)
       void pair();
   });
+}
+
+// A connect page Halfdesk opened before the extension was installed is an error page whose address still holds the
+// token it was given (the app makes a new secret after such a failure). At install time no connection of ours is
+// waiting, so every such tab is stale: close it.
+async function closeStaleConnectPages(): Promise<void> {
+  const tabs = await chrome.tabs.query({ url: chrome.runtime.getURL('connect.html') + '*' }).catch(() => []);
+  await Promise.all(tabs.map(tab => tab.id === undefined ? undefined : chrome.tabs.remove(tab.id).catch(() => {})));
 }
 
 // True when the token is the pairing secret. A token that doesn't match gets one more hello: Halfdesk can have
