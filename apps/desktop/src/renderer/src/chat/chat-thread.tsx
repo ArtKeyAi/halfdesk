@@ -9,7 +9,7 @@ import {
   type AppendMessage,
   type ThreadMessageLike,
 } from '@assistant-ui/react';
-import { AGENT_NAMES, type AgentInfo, type ChatId, type ChatInfo, type ChatItem } from '@halfdesk/types';
+import { AGENT_NAMES, type AgentInfo, type ChatFile, type ChatId, type ChatItem, type ChatRef, type ChatState } from '@halfdesk/types';
 import { ArrowDown, Info, RotateCw, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
 import { Button } from '@halfdesk/ui';
@@ -35,7 +35,8 @@ import {
   type ChatMessage,
 } from './chat-log';
 import { DataPart, Thinking, type PartData } from './chat-parts';
-import { Composer } from './composer';
+import { FileChip, RefChip, refKey } from './composer-chips';
+import { Composer, type OutgoingMessage } from './composer';
 import { aboutFor, ComposerPrefill, forgetAbout } from './composer-prefill';
 import { ChatHeader, type Pending } from './conversations';
 import { MarkdownText } from './markdown';
@@ -52,7 +53,7 @@ export function ChatThread({ chatId, autoFocus = true }: { chatId: ChatId; autoF
 }
 
 /** `generation` grows whenever another conversation opens, which remounts the runtime on a clean thread. */
-type Loaded = { info: Omit<ChatInfo, 'items'>; log: ChatMessage[]; openedAt: number; generation: number };
+type Loaded = { info: ChatState; log: ChatMessage[]; openedAt: number; generation: number };
 
 /** A line above the composer: why something failed, or a neutral note. */
 type Note = { tone: 'failed' | 'neutral'; text: string };
@@ -96,6 +97,11 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
         if (!event.payload.busy) setStopping(false);
       }
       if (event.name === 'chat.switched' && event.payload.chatId === chatId) setReload((value) => value + 1);
+      // M9: the mode, model or ask level changed (here, by a command, the chat's agent or a suite's settings).
+      if (event.name === 'chat.state' && event.payload.id === chatId) {
+        const info = event.payload;
+        setChat((current) => current && { ...current, info });
+      }
     });
     call('chat.open', { chatId }).then(
       ({ items, ...info }) => {
@@ -213,16 +219,23 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
   }, [chatId]);
 
   const send = useCallback(
-    async (text: string) => {
+    async ({ text, refs, attachments }: OutgoingMessage) => {
       setNote(null);
       // M6b: a message Adjust in chat started says which suggestion it's about.
       const about = aboutFor(chatId, text);
-      await call('chat.send', { chatId, text, ...(about ? { about } : {}) });
+      await call('chat.send', {
+        chatId,
+        text,
+        ...(about ? { about } : {}),
+        ...(refs.length ? { refs } : {}),
+        ...(attachments.length ? { attachments } : {}),
+      });
       forgetAbout(chatId);
     },
     [chatId],
   );
   const onSendError = useCallback((text: string) => setNote({ tone: 'failed', text }), []);
+  const updateInfo = useCallback((update: (info: ChatState) => ChatState) => setChat((current) => current && { ...current, info: update(current.info) }), []);
 
   // The new conversation (or the kept one) opens through `chat.open` like any other, once the call is done; the
   // `chat.switched` event that comes with it asks for the same, and only the first changes anything.
@@ -342,9 +355,13 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
           suite={chat.info.suiteId !== null}
           reason={reason}
           note={note}
+          info={{ ...chat.info, agentId }}
+          agent={agent}
+          onInfo={updateInfo}
           onSend={send}
           onSendError={onSendError}
           onStop={stop}
+          onReset={() => void reset()}
         />
       </ChatActionsContext.Provider>
     );
@@ -359,15 +376,32 @@ type RuntimeProps = {
   suite: boolean;
   reason: ReactNode | null;
   note: Note | null;
-  onSend: (text: string) => Promise<void>;
+  info: ChatState;
+  agent: AgentInfo | null;
+  onInfo: (update: (info: ChatState) => ChatState) => void;
+  onSend: (message: OutgoingMessage) => Promise<void>;
   onSendError: (message: string) => void;
   onStop: () => Promise<void>;
+  onReset: () => void;
 };
 
 /** The assistant-ui runtime over our transcript. Remounted when another conversation opens, so it starts clean. */
-function ChatRuntime({ autoFocus, log, busy, stopping, suite, reason, note, onSend, onSendError, onStop }: RuntimeProps) {
+function ChatRuntime({ autoFocus, log, busy, stopping, suite, reason, note, info, agent, onInfo, onSend, onSendError, onStop, onReset }: RuntimeProps) {
   // When the agent isn't working, its last turn can't still be running.
   const messages = useMemo(() => withBusy(log, busy), [log, busy]);
+  // The composer sends with its chips and files; a failure shows above it, and the composer keeps what was typed.
+  const sendMessage = useCallback(
+    async (message: OutgoingMessage) => {
+      try {
+        await onSend(message);
+      } catch (error) {
+        onSendError(`Couldn't send: ${errorMessage(error)}`);
+        throw error;
+      }
+    },
+    [onSend, onSendError],
+  );
+  // assistant-ui's own send (text only) goes the same way, should anything start one.
   const onNew = useCallback(
     async (message: AppendMessage) => {
       const text = message.content
@@ -376,14 +410,13 @@ function ChatRuntime({ autoFocus, log, busy, stopping, suite, reason, note, onSe
         .trim();
       if (!text) return;
       try {
-        await onSend(text);
+        await sendMessage({ text, refs: [], attachments: [] });
       } catch (error) {
         // Not sent: assistant-ui puts the text back in the composer, so nothing typed is lost.
-        onSendError(`Couldn't send: ${errorMessage(error)}`);
         throw new MessageNotSentError(errorMessage(error));
       }
     },
-    [onSend, onSendError],
+    [sendMessage],
   );
 
   const runtime = useExternalStoreRuntime({
@@ -445,6 +478,12 @@ function ChatRuntime({ autoFocus, log, busy, stopping, suite, reason, note, onSe
               stopping={stopping}
               reason={reason}
               placeholder={suite ? 'Ask about this suite, or tell it what to do' : 'Ask the app to do something'}
+              info={info}
+              agent={agent}
+              onInfo={onInfo}
+              onSend={sendMessage}
+              onReset={onReset}
+              onProblem={onSendError}
             />
           </>
         }
@@ -491,23 +530,39 @@ function ChatLayout({ thread, footer, loading }: { thread?: ReactNode; footer?: 
 // ---- Messages ---------------------------------------------------------------------------------------
 
 const USER_CLAMP = 1200;
+const NONE: never[] = [];
 
 function UserMessage() {
   const openedAt = useContext(ChatActionsContext)?.openedAt ?? 0;
   const at = useAuiState((state) => state.message.metadata.custom['at'] as number | undefined) ?? 0;
   const text = useAuiState((state) => state.message.content.map((part) => (part.type === 'text' ? part.text : '')).join(''));
+  // M9: the @mentions and files it went with.
+  const refs = useAuiState((state) => state.message.metadata.custom['refs'] as ChatRef[] | undefined) ?? NONE;
+  const files = useAuiState((state) => state.message.metadata.custom['files'] as ChatFile[] | undefined) ?? NONE;
   const [expanded, setExpanded] = useState(false);
   const long = text.length > USER_CLAMP || text.split('\n').length > 16;
 
   return (
     <MessagePrimitive.Root className={cn('flex flex-col items-end pt-6 first:pt-0', at > openedAt && 'appear')}>
-      <div className="max-w-[85%] rounded-md bg-bg-muted px-3 py-2 text-body whitespace-pre-wrap text-fg select-text [overflow-wrap:anywhere]">
-        <p className={cn(long && !expanded && 'line-clamp-[12]')}>{text}</p>
-      </div>
+      {text && (
+        <div className="max-w-[85%] rounded-md bg-bg-muted px-3 py-2 text-body whitespace-pre-wrap text-fg select-text [overflow-wrap:anywhere]">
+          <p className={cn(long && !expanded && 'line-clamp-[12]')}>{text}</p>
+        </div>
+      )}
       {long && (
         <button type="button" onClick={() => setExpanded((value) => !value)} className="mt-1 text-caption text-fg-secondary underline underline-offset-2 hover:text-fg">
           {expanded ? 'Show less' : 'Show all'}
         </button>
+      )}
+      {(refs.length > 0 || files.length > 0) && (
+        <div aria-label="Sent with the message" role="group" className={cn('flex max-w-[85%] flex-wrap justify-end gap-1.5', text && 'mt-1.5')}>
+          {refs.map((ref) => (
+            <RefChip key={refKey(ref)} value={ref} />
+          ))}
+          {files.map((file, index) => (
+            <FileChip key={`${file.path}:${index}`} file={file} />
+          ))}
+        </div>
       )}
     </MessagePrimitive.Root>
   );
@@ -540,7 +595,13 @@ function AgentMessage() {
 function convertMessage(message: ChatMessage): ThreadMessageLike {
   const createdAt = new Date(message.at);
   if (message.role === 'user') {
-    return { id: message.id, role: 'user', content: [{ type: 'text', text: message.text }], createdAt, metadata: { custom: { at: message.at } } };
+    return {
+      id: message.id,
+      role: 'user',
+      content: [{ type: 'text', text: message.text }],
+      createdAt,
+      metadata: { custom: { at: message.at, refs: message.refs, files: message.files } },
+    };
   }
   const content: Array<Exclude<ThreadMessageLike['content'], string>[number]> = message.parts.map((part) => {
     if (part.type === 'text') return { type: 'text', text: part.text };
@@ -572,7 +633,7 @@ function useAgents(running: boolean): AgentInfo[] | null {
 /** Why the user can't send right now, or null when they can. `firstChecks`: the agents' first check is still going. */
 function composerReason(
   service: ReturnType<typeof useServiceRunning>,
-  info: Omit<ChatInfo, 'items'>,
+  info: ChatState,
   agent: AgentInfo | null,
   firstChecks: boolean,
 ): ReactNode | null {
