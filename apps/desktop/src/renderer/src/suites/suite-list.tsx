@@ -1,5 +1,5 @@
 import type { SuiteDetail, SuiteId, SuiteSummary } from '@halfdesk/types';
-import { Import, Search, TriangleAlert, Workflow } from 'lucide-react';
+import { Check, Import, Search, TriangleAlert, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, EmptyState, formatAgo, Input, Kbd, Notice, Skeleton, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
 import { useMarketUpdate } from '@/market/store';
@@ -11,6 +11,8 @@ import { requestSuiteSettings } from '@/lib/navigate';
 import { useHotkey } from '@/lib/use-hotkey';
 import { useDesktopActions } from './desktop-actions';
 import { modeLabel, suiteMark } from './describe';
+import { InstallRow, ProgressRing } from './install-row';
+import type { Installs } from './use-installs';
 import { StatusMark } from './status-mark';
 import { SuiteIcon, useSuiteImages } from './suite-icon';
 import { SuiteMenu, type SuiteAction } from './suite-menu';
@@ -29,13 +31,14 @@ type ListAction = Exclude<SuiteAction, 'window' | 'shortcut'>;
  * Every suite: its icon, state, name, what it does, when it last ran and its mode, with "Dashboard" before the mode when
  * it was Created. A row opens the suite; its menu (…, or a right-click) has the suite's window, shortcut, export,
  * settings and remove. From six suites a filter (Ctrl+F) sits above them. Imports still open sit above the list;
- * Import (I) is the page's primary action.
+ * Marketplace installs (M11) sit at its end, where their suites will join it. Import (I) is the page's primary action.
  */
 export function SuiteList({
   suites,
   waiting,
   loadError,
   imports,
+  installs,
   now,
   onImport,
   onOpen,
@@ -47,6 +50,7 @@ export function SuiteList({
   loadError: string | null;
   /** The open imports' rows, or nothing. */
   imports: ReactNode;
+  installs: Installs;
   now: number;
   onImport: (instant: boolean) => void;
   onOpen: (suite: SuiteSummary, instant: boolean) => void;
@@ -146,7 +150,7 @@ export function SuiteList({
     );
   }
 
-  if (suites?.length === 0) {
+  if (suites?.length === 0 && installs.tiles.length === 0) {
     return (
       <div className="flex min-h-full flex-col">
         {imports && <div className="px-6 pt-5">{imports}</div>}
@@ -161,9 +165,13 @@ export function SuiteList({
   }
 
   const needle = query.trim().toLocaleLowerCase();
-  const shown = needle
-    ? suites?.filter((suite) => suite.name.toLocaleLowerCase().includes(needle) || (suite.description ?? '').toLocaleLowerCase().includes(needle))
-    : suites;
+  // A suite an install's tile stands for shows once the tile hands over.
+  const shown = suites?.filter(
+    (suite) =>
+      !installs.hidden.has(suite.id) &&
+      (!needle || suite.name.toLocaleLowerCase().includes(needle) || (suite.description ?? '').toLocaleLowerCase().includes(needle)),
+  );
+  const tiles = installs.tiles.filter((info) => !needle || info.install!.name.toLocaleLowerCase().includes(needle));
   const listTop = showFilter ? 'mt-3' : imports ? 'mt-2' : 'mt-4';
 
   return (
@@ -241,7 +249,7 @@ export function SuiteList({
             </li>
           ))}
         </ul>
-      ) : shown.length === 0 ? (
+      ) : shown.length === 0 && tiles.length === 0 ? (
         <div className={`${listTop} flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border pt-6`}>
           <p className="min-w-0 text-body text-fg-secondary [overflow-wrap:anywhere]">No suite’s name or description has “{query.trim()}”.</p>
           <Button
@@ -262,6 +270,7 @@ export function SuiteList({
               suite={suite}
               waiting={waiting.has(suite.id)}
               image={images.get(suite.id) ?? null}
+              fresh={installs.fresh.has(suite.id)}
               now={now}
               menuOpen={menuFor === suite.id}
               failed={failed?.id === suite.id ? failed.text : null}
@@ -269,6 +278,10 @@ export function SuiteList({
               onOpen={onOpen}
               onAction={(action, instant, trigger) => act(suite, action, instant, trigger)}
             />
+          ))}
+          {/* By slug: Try again's new job takes its failed one's place. */}
+          {tiles.map((info) => (
+            <InstallRow key={info.market?.slug ?? info.id} info={info} />
           ))}
         </ul>
       )}
@@ -304,6 +317,7 @@ function SuiteRow({
   suite,
   waiting,
   image,
+  fresh,
   now,
   menuOpen,
   failed,
@@ -314,6 +328,8 @@ function SuiteRow({
   suite: SuiteSummary;
   waiting: boolean;
   image: string | null;
+  /** Just added by a Marketplace install (M11): it reads "Ready" as its tile did, and the tile's ring fades out. */
+  fresh: boolean;
   now: number;
   menuOpen: boolean;
   /** Why the row's last action couldn't start. */
@@ -350,7 +366,10 @@ function SuiteRow({
           className={`grid w-full ${columns} items-center gap-x-6 py-2.5 pr-16 pl-3 text-left`}
         >
           <span className="flex min-w-0 items-center gap-3">
-            <SuiteIcon suite={suite} image={image} />
+            <span className="relative shrink-0">
+              <SuiteIcon suite={suite} image={image} />
+              {fresh && <ProgressRing state="ready" percent={null} className="opacity-0 transition-opacity duration-240 ease-out starting:opacity-100 motion-reduce:duration-120" />}
+            </span>
             <span className="min-w-0">
               <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate text-body font-medium text-fg" title={suite.name}>
@@ -358,10 +377,17 @@ function SuiteRow({
                 </span>
                 {update && <Badge title={`Version ${update.latest} is in the marketplace. Update from the row’s menu or its marketplace page.`}>Update {update.latest}</Badge>}
               </span>
-              {detail && (
-                <span className="block truncate text-caption text-fg-tertiary" title={detail}>
-                  {detail}
+              {fresh ? (
+                <span className="flex min-w-0 items-center gap-1 text-caption text-fg-tertiary">
+                  <Check className="size-3 shrink-0 text-fg-secondary" strokeWidth={2} aria-hidden />
+                  <span className="truncate">Ready</span>
                 </span>
+              ) : (
+                detail && (
+                  <span className="block truncate text-caption text-fg-tertiary" title={detail}>
+                    {detail}
+                  </span>
+                )
               )}
             </span>
           </span>

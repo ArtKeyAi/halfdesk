@@ -81,10 +81,14 @@ async function load(folder: string): Promise<LoadResult> {
 /** What the import service needs from the suites: registering a suite it built, and its source record. */
 export interface SuiteInternals {
   entry(suiteId: string): SuiteEntry;
-  /** Registers a folder already in the suites folder, after its first checkpoint; `source` records where it came from. */
+  /**
+   * Registers a folder already in the suites folder, after its first checkpoint; `source` records where it came from.
+   * `ask`: the suite's own level (M11: a Marketplace install when the app asks for nothing); absent, it follows the app.
+   */
   register(options: {
     folder: string;
     mode: PermissionMode;
+    ask?: AskLevel;
     source: (suiteId: string, checkpoints: Checkpoints) => Promise<SourceRecord>;
   }): Promise<SuiteEntry>;
   setSource(suiteId: string, source: SourceRecord): void;
@@ -421,7 +425,7 @@ export function createSuiteService(
 
   const internals: SuiteInternals = {
     entry: store.get,
-    async register({ folder, mode, source }) {
+    async register({ folder, mode, ask, source }) {
       const id = shortId((candidate) => store.list().some((item) => item.id === candidate));
       const checkpoints = openCheckpoints({ dataDir, suiteId: id, folder });
       try {
@@ -429,7 +433,7 @@ export function createSuiteService(
         const item: SuiteEntry = {
           id,
           folder,
-          settings: { mode, autoApprove: false, agentId: null },
+          settings: { mode, autoApprove: false, agentId: null, ...(ask ? { ask } : {}) },
           addedAt: now(),
           source: await source(id, checkpoints),
         };

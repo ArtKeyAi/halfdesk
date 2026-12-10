@@ -43,6 +43,8 @@ export class TooBigError extends Error {}
 
 interface Options {
   timeoutMs?: number;
+  /** Stops the request (and a download's body) when aborted, as Cancel does. */
+  signal?: AbortSignal;
 }
 
 /** A request's method and path, from a `MARKET_HTTP` entry. */
@@ -65,8 +67,8 @@ export interface MarketClient {
   json<T>(to: Endpoint, schema: z.ZodType<T>, body?: object | FormData, options?: Options): Promise<T>;
   /** A small file's bytes, refused over `maxBytes`. */
   bytes(to: Endpoint, maxBytes: number, options?: Options): Promise<Buffer>;
-  /** Streams a file to `file` (made new), refused and removed over `maxBytes`. */
-  download(to: Endpoint, file: string, maxBytes: number, options?: Options): Promise<void>;
+  /** Streams a file to `file` (made new), refused and removed over `maxBytes`. `onBytes` hears the total so far. */
+  download(to: Endpoint, file: string, maxBytes: number, options?: Options & { onBytes?: (received: number) => void }): Promise<void>;
 }
 
 export function createMarketClient(url: string): MarketClient {
@@ -75,6 +77,7 @@ export function createMarketClient(url: string): MarketClient {
   async function request({ method, path }: Endpoint, body: object | FormData | undefined, options: Options): Promise<Response> {
     const headers: Record<string, string> = { 'user-agent': userAgent, accept: 'application/json' };
     if (body !== undefined && !(body instanceof FormData)) headers['content-type'] = 'application/json';
+    const timeout = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
     let response: Response;
     try {
       response = await fetch(`${url}${path}`, {
@@ -83,9 +86,10 @@ export function createMarketClient(url: string): MarketClient {
         body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
         // Public files may come from the storage a redirect names.
         redirect: 'follow',
-        signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
+        signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
       });
     } catch (error) {
+      if (options.signal?.aborted) throw new Error('The download was stopped.');
       const name = (error as Error).name;
       throw new Error(`Couldn't reach the marketplace: ${name === 'TimeoutError' ? 'it took too long to answer' : (error as Error).message}.`);
     }
@@ -130,6 +134,7 @@ export function createMarketClient(url: string): MarketClient {
       const cap = new Transform({
         transform(chunk: Buffer, _encoding, done) {
           total += chunk.length;
+          options.onBytes?.(total);
           done(total > maxBytes ? new TooBigError('The download is bigger than the marketplace says it is.') : null, chunk);
         },
       });
@@ -137,6 +142,7 @@ export function createMarketClient(url: string): MarketClient {
         await pipeline(Readable.fromWeb(response.body as WebReadableStream), cap, createWriteStream(file, { flags: 'wx' }));
       } catch (error) {
         rmSync(file, { force: true });
+        if (options.signal?.aborted) throw new Error('The download was stopped.');
         const name = (error as Error).name;
         if (name === 'TimeoutError' || name === 'AbortError') throw new Error("Couldn't reach the marketplace: the download took too long.");
         throw error;

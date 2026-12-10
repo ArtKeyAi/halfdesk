@@ -21,6 +21,8 @@ export function averageLabel(average: number): string {
 
 const iconSizes = {
   20: 'size-5 rounded-xs text-[11px]',
+  // The AI Suites list's size (`SuiteIcon`), for an install's tile there.
+  24: 'size-6 rounded-sm text-[13px]',
   32: 'size-8 rounded-sm text-[15px]',
   40: 'size-10 rounded-md text-[17px]',
   56: 'size-14 rounded-lg text-[24px]',

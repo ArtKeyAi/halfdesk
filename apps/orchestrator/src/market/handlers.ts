@@ -13,7 +13,6 @@ import {
   MarketVersion,
   type ImportInfo,
   type MarketInstalled,
-  type MarketOrigin,
   type MarketRateRequest,
   type MarketUpdate,
 } from '@halfdesk/types';
@@ -24,7 +23,7 @@ import { removeTree } from '../remove-tree';
 import { createMarketClient, endpoint, MarketHttpError, NOT_SET_UP, serverUrlOf, type MarketClient } from './client';
 import { trustedKeys } from './keys';
 import { mediaDataUrl } from './media';
-import { compareVersions, downloadPackage, latestRelease, newerVersions } from './packages';
+import { compareVersions, downloadFile, downloadPackage, latestRelease, newerVersions } from './packages';
 import { openMarketStore } from './store';
 import { listSubmissions, refreshReceipts, submitPreview, submitSuite, type SubmitDeps } from './submit';
 
@@ -44,8 +43,8 @@ type MarketMethod =
   | 'market.submit'
   | 'market.submissions';
 
-/** The import service's marketplace entry: a checked package starts the usual review, and each suite's origin. */
-type MarketImports = Pick<ReturnType<typeof createImportService>, 'startMarket' | 'marketOrigin'>;
+/** The import service's marketplace entries: an install's job, an update's review, and each suite's origin. */
+type MarketImports = Pick<ReturnType<typeof createImportService>, 'startInstall' | 'openInstall' | 'startMarket' | 'marketOrigin'>;
 
 export interface MarketOptions {
   /** Where the server URL (`HALFDESK_SERVER_URL`), the test instance and its test keys are read. */
@@ -62,10 +61,10 @@ function onlyYou(origin: CallOrigin | undefined): void {
 }
 
 /**
- * M8: the marketplace (T4a). Browsing reads the server's public API; install and update download a package, check its
- * signature and hash, and hand it to the import review; ratings, media, and Send for review (no admin token and no
- * signing key here: the owner approves on the website). With no server URL in the build, `market.setup` says so and
- * everything else refuses.
+ * M8: the marketplace (T4a). Browsing reads the server's public API; install and update download a package and check
+ * its signature and hash. An install (M11) is a job that sets itself up and adds the suite, with no review; an update
+ * goes to the import's update review. Ratings, media, and Send for review (no admin token and no signing key here: the
+ * owner approves on the website). With no server URL in the build, `market.setup` says so and everything else refuses.
  */
 export function createMarketService(
   context: ServiceContext,
@@ -107,25 +106,22 @@ export function createMarketService(
     }
   }
 
-  /** Hands a checked package to the import; the file goes once the import has read it. */
-  function startImport(file: string, market: MarketOrigin, label: string, updateOf: string | null): ImportInfo {
-    try {
-      const { info, done } = imports.startMarket({ file, market, label, updateOf });
-      void done.finally(() => rmSync(file, { force: true }));
-      return info;
-    } catch (error) {
-      rmSync(file, { force: true });
-      throw error;
-    }
-  }
-
+  /** M11: the install's job, answered at once; it downloads, checks and adds the suite in the background. */
   async function install({ slug }: { slug: string }): Promise<ImportInfo> {
+    const working = imports.openInstall(slug);
+    if (working) return working;
     const page = await suitePage(slug);
     if (page.slug !== slug) throw new Error('The marketplace answered with another suite, so nothing was installed.');
     if ((await installed()).some((item) => item.slug === slug)) throw new Error(`${page.name} is already installed here. Update it to get a newer version.`);
     const release = latestRelease(page.releases);
-    const file = await downloadPackage(need(), { slug, release, reason: 'install', dir: downloads, trusted });
-    return startImport(file, { slug, version: release.version }, `Marketplace · ${page.name}`, null);
+    const client = need();
+    return imports.startInstall({
+      market: { slug, version: release.version },
+      label: `Marketplace · ${page.name}`,
+      name: page.name,
+      icon: page.icon,
+      download: (hooks) => downloadPackage(client, { slug, release, reason: 'install', trusted, ...hooks }),
+    });
   }
 
   async function update({ suiteId }: { suiteId: string }): Promise<ImportInfo> {
@@ -136,8 +132,17 @@ export function createMarketService(
     if (page.slug !== origin.slug) throw new Error('The marketplace answered with another suite, so nothing was updated.');
     const release = latestRelease(page.releases);
     if (compareVersions(release.version, origin.version) <= 0) throw new Error(`${page.name} is up to date (${origin.version}).`);
-    const file = await downloadPackage(need(), { slug: origin.slug, release, reason: 'update', dir: downloads, trusted });
-    return startImport(file, { slug: origin.slug, version: release.version }, `Marketplace · ${page.name}`, suiteId);
+    const file = downloadFile(downloads);
+    await downloadPackage(need(), { slug: origin.slug, release, reason: 'update', file, trusted });
+    // The file goes once the import has read it.
+    try {
+      const { info, done } = imports.startMarket({ file, market: { slug: origin.slug, version: release.version }, label: `Marketplace · ${page.name}`, updateOf: suiteId });
+      void done.finally(() => rmSync(file, { force: true }));
+      return info;
+    } catch (error) {
+      rmSync(file, { force: true });
+      throw error;
+    }
   }
 
   async function rate({ slug, stars, text }: { slug: string; stars: number; text: string }): Promise<MarketRating> {

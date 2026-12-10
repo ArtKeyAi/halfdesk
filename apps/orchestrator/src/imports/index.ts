@@ -26,15 +26,19 @@ import {
   ImportSource,
   MarketOrigin,
   McpTransport,
+  modeForAsk,
   type AgentId,
+  type AskLevel,
   type ImportReview,
+  type MarketInstall,
   type PermissionMode,
   type SuiteDetail,
   type Tier,
 } from '@halfdesk/types';
 import { actionInfo, loadSuite, parseManifest, setTopLevelBlock } from '@halfdesk/suite';
 import { z } from 'zod';
-import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
+import { appLevel } from '../ask';
+import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { UPSTREAM_REF, UndoConflictError, openCheckpoints } from '../suites/checkpoints';
 import type { SuiteInternals } from '../suites';
@@ -172,6 +176,9 @@ export type PullOutcome =
 /** The update applied by itself would change what the user confirms: it waits in the review instead. */
 class HeldError extends Error {}
 
+/** M11: how an install gets its package: downloaded to `file` and checked, reporting the percent, then Checking. */
+export type InstallDownload = (hooks: { file: string; signal: AbortSignal; onPercent: (percent: number) => void; onChecking: () => void }) => Promise<void>;
+
 /** Folders a scratch merge leaves out: dependencies and caches never change what the suite declares. */
 const SCRATCH_SKIPPED = new Set(['node_modules', '.venv', '__pycache__']);
 
@@ -208,7 +215,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     writeJsonAtomic(join(dirOf(job.info.id), 'info.json'), { version: 1, info: job.info, data: job.data } satisfies z.infer<typeof JobFile>);
   }
   function set(job: Job, change: Partial<ImportInfo>): void {
-    job.info = { ...job.info, ...change };
+    job.info = withInstallPhase({ ...job.info, ...change });
     save(job);
     if (!job.quiet) context.emit({ name: 'imports.changed', payload: job.info });
   }
@@ -232,13 +239,17 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
         continue;
       }
       const job: Job = { info: parsed.info, data: parsed.data, abort: new AbortController(), choose: null, running: Promise.resolve(), accepting: false, quiet: false };
-      if (UNFINISHED.has(job.info.status)) {
-        job.info = { ...job.info, status: 'failed', error: 'The app restarted during the import.', endedAt: now() };
+      // An install that was ready had begun adding itself: it has no review to wait in.
+      if (UNFINISHED.has(job.info.status) || (job.info.install && job.info.status === 'ready')) {
+        const error = job.info.install ? 'The app restarted during the install.' : 'The app restarted during the import.';
+        job.info = { ...job.info, status: 'failed', error, endedAt: now() };
         save(job);
       }
       jobs.set(id, job);
     }
   }
+
+  const newJobId = () => shortId((candidate) => jobs.has(candidate) || existsSync(dirOf(candidate)));
 
   function jobOf(importId: string): Job {
     const job = jobs.get(importId);
@@ -246,8 +257,11 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     return job;
   }
 
-  function newJob(source: ImportSource, extra: { updateOf: string | null; label: string; tier: Tier; plugin: string | null; market?: MarketOrigin; dev?: boolean }): Job {
-    const id = shortId((candidate) => jobs.has(candidate) || existsSync(dirOf(candidate)));
+  function newJob(
+    source: ImportSource,
+    extra: { id?: string; updateOf: string | null; label: string; tier: Tier; plugin: string | null; market?: MarketOrigin; install?: MarketInstall; dev?: boolean },
+  ): Job {
+    const id = extra.id ?? newJobId();
     const location = scrubbedSource(source);
     const info: ImportInfo = {
       id,
@@ -267,6 +281,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       usage: null,
       suiteId: null,
       ...(extra.market ? { market: extra.market } : {}),
+      ...(extra.install ? { install: extra.install } : {}),
     };
     const job: Job = {
       info,
@@ -594,22 +609,69 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
   }
 
   /**
-   * M8: a `.dsuite` the marketplace module downloaded and checked (hash and signature), imported as a new suite or as
-   * an update of `updateOf` (merged with the user's changes, the last import's snapshot as the base). `done` settles
-   * when the import stops reading the file, so the caller can delete it.
+   * M8: a `.dsuite` the marketplace module downloaded and checked (hash and signature), imported as an update of
+   * `updateOf`: merged with the user's changes (the last import's snapshot as the base) and shown in the update review.
+   * `done` settles when the import stops reading the file, so the caller can delete it.
    */
-  function startMarket(params: { file: string; market: MarketOrigin; label: string; updateOf: string | null }): { info: ImportInfo; done: Promise<void> } {
+  function startMarket(params: { file: string; market: MarketOrigin; label: string; updateOf: string }): { info: ImportInfo; done: Promise<void> } {
     const source: ImportSource = { type: 'file', path: params.file };
     const problem = localSourceProblem(source);
     if (problem) throw new Error(problem);
-    if (params.updateOf) {
-      const item = suites.entry(params.updateOf);
-      if (!item.source) throw new Error("This suite wasn't imported, so it can't be updated.");
-      checkNoUpdateOpen(item.id);
-    }
+    const item = suites.entry(params.updateOf);
+    if (!item.source) throw new Error("This suite wasn't imported, so it can't be updated.");
+    checkNoUpdateOpen(item.id);
     const job = newJob(source, { updateOf: params.updateOf, label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market });
     launch(job, { wanted: null });
     return { info: job.info, done: job.running };
+  }
+
+  /** M11: the installs of `slug` not added yet: working (or adding itself), or failed. */
+  const installsOf = (slug: string): Job[] =>
+    [...jobs.values()].filter((job) => job.info.install && job.info.market?.slug === slug && job.info.status !== 'accepted' && job.info.status !== 'discarded');
+
+  /** M11: the install of `slug` that is working now, if any. */
+  const openInstall = (slug: string): ImportInfo | null => installsOf(slug).find((job) => job.info.status !== 'failed')?.info ?? null;
+
+  /**
+   * M11: a one-click Marketplace install, with no review: the Suites page shows it as a tile from the start. The job
+   * is listed before the download: `download` fetches the package into the job's folder and checks its hash and
+   * signature (the percent, then Checking); the job reads and builds it as any `.dsuite` (Setting up), then accepts
+   * itself. A stranger's suite asks only for important things: it starts on `risky` in that level's mode, stored on the
+   * suite when the app asks for nothing, so it never starts in full auto. A slug already installing answers with that
+   * job; a failed install of it goes once the new one is listed, so its tile turns into the new one (Try again).
+   */
+  async function startInstall(params: { market: MarketOrigin; label: string; name: string; icon: MarketInstall['icon']; download: InstallDownload }): Promise<ImportInfo> {
+    const working = openInstall(params.market.slug);
+    if (working) return working;
+    const failed = installsOf(params.market.slug);
+    const id = newJobId();
+    const file = join(dirOf(id), 'pkg.dsuite');
+    const install: MarketInstall = { name: params.name, icon: params.icon, phase: 'downloading', percent: 0 };
+    const job = newJob({ type: 'file', path: file }, { id, updateOf: null, label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market, install });
+    job.running = installJob(job, file, params.download).catch((error: unknown) => {
+      // Cancel: `discard` marks it.
+      if (!job.abort.signal.aborted) fail(job, (error as Error).message);
+    });
+    for (const old of failed) await discard({ importId: old.info.id }).catch(() => {});
+    return job.info;
+  }
+
+  async function installJob(job: Job, file: string, download: InstallDownload): Promise<void> {
+    try {
+      await download({
+        file,
+        signal: job.abort.signal,
+        onPercent: (percent) => set(job, { install: { ...job.info.install!, percent } }),
+        onChecking: () => set(job, { install: { ...job.info.install!, phase: 'checking', percent: null } }),
+      });
+      await drive(job, { wanted: null });
+    } finally {
+      rmSync(file, { force: true });
+    }
+    if (job.info.status !== 'ready') return;
+    // The app's level, unless that's "nothing": a stranger's suite then keeps `risky` as its own.
+    const ask: AskLevel | undefined = appLevel(context) === 'nothing' ? 'risky' : undefined;
+    await settle(job, () => acceptNew(job, { mode: modeForAsk(ask ?? appLevel(context)), ask }));
   }
 
   /** M8: the marketplace origin of each suite installed from it. */
@@ -642,17 +704,13 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     return { path, text: text.slice(0, FILE_LIMIT), truncated: text.length > FILE_LIMIT };
   }
 
-  async function accept(
-    params: { importId: string; mode: PermissionMode; name?: string; include?: string[]; leaveOut?: string[]; makeActions?: string[] },
-    origin: CallOrigin = HOST_ORIGIN,
-  ): Promise<SuiteDetail> {
+  async function accept(params: { importId: string; mode: PermissionMode; name?: string; include?: string[]; leaveOut?: string[]; makeActions?: string[] }): Promise<SuiteDetail> {
     const job = jobOf(params.importId);
+    // M11: a Marketplace install has no review and no mode to pick: it adds itself, asking only for important things.
+    if (job.info.install) throw new Error('A Marketplace install adds itself once it’s set up: there’s nothing to accept.');
     if (job.info.status !== 'ready' || !job.info.review) throw new Error('Only a ready import can be accepted.');
     if (job.accepting) throw new Error('This import is already being accepted.');
-    // M8: a suite from the marketplace starts in Manual unless you picked another mode yourself, in the review's own
-    // mode choice (2026-12-10). The chat, a dashboard or another agent can't add a stranger's suite in Auto.
-    const mode = job.data.market && origin.by !== 'host' ? 'manual' : params.mode;
-    const suiteId = await settle(job, () => (job.info.updateOf ? acceptUpdate(job, params) : acceptNew(job, { ...params, mode })));
+    const suiteId = await settle(job, () => (job.info.updateOf ? acceptUpdate(job, params) : acceptNew(job, params)));
     return suites.detail(suiteId);
   }
 
@@ -786,7 +844,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     linkAndClear(dataDir, suiteId, { keys, mcp });
   }
 
-  async function acceptNew(job: Job, params: { mode: PermissionMode; name?: string; include?: string[]; leaveOut?: string[] }): Promise<string> {
+  async function acceptNew(job: Job, params: { mode: PermissionMode; ask?: AskLevel; name?: string; include?: string[]; leaveOut?: string[] }): Promise<string> {
     const prepared = await prepareStage(job, params);
     const { review } = prepared;
     const stage = folders(job.info.id).stage;
@@ -799,6 +857,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       const item = await suites.register({
         folder,
         mode: params.mode,
+        ask: params.ask,
         source: async (_id, checkpoints) => {
           // The snapshot is the build as the source made it; a rename is the user's own edit after it, so an update keeps it.
           const head = (await checkpoints.head()) as string;
@@ -807,6 +866,8 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
         },
       });
       registered = item.id;
+      // An install's tile hands over to the suite's row: it hears the id before the suites list does.
+      if (job.info.install) set(job, { suiteId: item.id });
       if (params.name && params.name !== review.name) {
         await setSuiteName(folder, params.name);
         await openCheckpoints({ dataDir, suiteId: item.id, folder }).checkpoint('Rename');
@@ -978,6 +1039,8 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
   return {
     handlers,
     startMarket,
+    startInstall,
+    openInstall,
     marketOrigin,
     pullIn,
     async closeAll(): Promise<void> {
@@ -997,6 +1060,14 @@ function move(from: string, to: string): void {
     removeTree(from);
   }
   if (!statSync(to).isDirectory()) throw new Error("Couldn't write the suite folder.");
+}
+
+/** M11: once its package is in, an install's phase follows the job: reading and building set it up; accepted, it's ready. */
+function withInstallPhase(info: ImportInfo): ImportInfo {
+  if (!info.install) return info;
+  const settingUp = info.status === 'reading' || info.status === 'building' || info.status === 'ready';
+  const phase = info.status === 'accepted' ? 'ready' : settingUp ? 'settingUp' : info.install.phase;
+  return phase === info.install.phase ? info : { ...info, install: { ...info.install, phase, percent: null } };
 }
 
 const generatedOf = (review: ImportReview) => review.files.filter((file) => file.kind === 'generated').map((file) => file.path);

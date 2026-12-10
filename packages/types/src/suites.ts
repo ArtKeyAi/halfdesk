@@ -351,6 +351,10 @@ export type SourceKind = z.infer<typeof SourceKind>;
 export const MarketOrigin = z.object({ slug: z.string().max(64), version: z.string().max(40) });
 export type MarketOrigin = z.infer<typeof MarketOrigin>;
 
+/** A stored marketplace image (an icon, an avatar or a screenshot), served at `GET /v1/media/<id>`. */
+export const MediaId = z.string().regex(/^[0-9a-f]{32}\.(png|jpg|webp)$/);
+export type MediaId = z.infer<typeof MediaId>;
+
 /** Where an imported suite came from, for "Update from source". */
 export const SuiteSource = z.object({
   kind: SourceKind,

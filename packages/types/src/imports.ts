@@ -8,6 +8,7 @@ import {
   InputField,
   InputValues,
   MarketOrigin,
+  MediaId,
   SuiteId,
   Requirements,
   ShortId,
@@ -228,6 +229,23 @@ export const ImportReview = z.object({
 });
 export type ImportReview = z.infer<typeof ImportReview>;
 
+/**
+ * M11: a one-click Marketplace install's phase, as its tile on the Suites page shows it: the download, the checks
+ * (sha256, signature, every file's hash), then reading, building and adding it, then added.
+ */
+export const InstallPhase = z.enum(['downloading', 'checking', 'settingUp', 'ready']);
+export type InstallPhase = z.infer<typeof InstallPhase>;
+
+export const MarketInstall = z.object({
+  /** The suite's name and icon as its Marketplace listing has them. */
+  name: z.string(),
+  icon: MediaId.nullable(),
+  phase: InstallPhase,
+  /** The download's whole percent while downloading; null in the other phases. */
+  percent: z.number().int().min(0).max(100).nullable(),
+});
+export type MarketInstall = z.infer<typeof MarketInstall>;
+
 export const ImportInfo = z.object({
   id: ImportId,
   source: ImportSource,
@@ -250,13 +268,15 @@ export const ImportInfo = z.object({
   error: z.string().nullable(),
   review: ImportReview.nullable(),
   usage: Usage.nullable(),
-  /** The suite, once accepted. */
+  /** The suite, once accepted. A Marketplace install sets it as the suite joins the app, a moment before. */
   suiteId: SuiteId.nullable(),
-  /**
-   * M8: an install or update from the marketplace, its signature and hashes already checked. A new one is added in
-   * Manual unless the user picks another mode in the review themselves; from the chat or another caller, always Manual.
-   */
+  /** M8: an install or update from the marketplace, its signature and hashes checked before it's read. */
   market: MarketOrigin.nullable().optional(),
+  /**
+   * M11: set for a one-click Marketplace install, which has no review: it adds itself once ready, asking only for
+   * important things. Updates keep their review.
+   */
+  install: MarketInstall.nullable().optional(),
 });
 export type ImportInfo = z.infer<typeof ImportInfo>;
 

@@ -21,6 +21,7 @@ import {
   type SubmitPreview,
 } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
+import type { DemoInstall } from './imports';
 
 /**
  * Development only: the marketplace (M8), in memory. Every answer goes through the contract's own schema, so the UI is
@@ -71,8 +72,6 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
   const myRatings = new Map<string, { stars: number; text: string }>(mode === 'demo' ? [['seo-studio', { stars: 5, text: 'Keeps our blog on schedule without me chasing it.' }]] : []);
   const reviews = new Map<string, MarketReview[]>();
   for (const suite of suites.values()) reviews.set(suite.slug, reviewsFor(suite, worst, now));
-  /** Installs started here, so an accepted review counts as installed. */
-  const installing = new Map<string, string>();
   let homeLoads = 0;
 
   // Sent for review from here, as the orchestrator keeps them (one per suite, the last one).
@@ -134,13 +133,14 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
       return suite && newer(suite.version, record.version) ? [{ suiteId: record.suiteId, slug, version: record.version, latest: suite.version }] : [];
     });
 
-  // An accepted review: an install counts as installed at the listed version, and an update brings the suite up to it.
+  // An install added (M11) counts as installed at the listed version, and an accepted update brings the suite up to it.
   context.tap((event) => {
     if (event.name !== 'imports.changed' || event.payload.status !== 'accepted' || !event.payload.suiteId) return;
     const suiteId = event.payload.suiteId;
-    const slug = installing.get(event.payload.id) ?? [...installed].find(([, record]) => record.suiteId === suiteId && event.payload.updateOf === suiteId)?.[0];
+    const slug = event.payload.install
+      ? event.payload.market?.slug
+      : [...installed].find(([, record]) => record.suiteId === suiteId && event.payload.updateOf === suiteId)?.[0];
     if (!slug) return;
-    installing.delete(event.payload.id);
     installed.set(slug, { suiteId, version: suiteOf(slug).version });
     context.emit({ name: 'market.updates', payload: updates() });
   });
@@ -228,22 +228,17 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
     'market.install': async ({ slug }: { slug: string }) => {
       needsServer();
       const suite = suiteOf(slug);
-      await sleep(worst ? 2200 : 1200);
-      if (worst && slug === 'q3-board-pack') {
-        throw new Error(
-          `This package is signed by a key this app doesn’t trust (${suite.releases[0]!.signature.keyId}), so nothing was installed.`,
-        );
-      }
-      if (worst && slug === 'contract-review-ar') {
-        throw new Error('Couldn’t reach the marketplace: getaddrinfo ENOTFOUND market.halfdesk.example.');
-      }
+      await sleep(worst ? 600 : 250);
       if (installed.has(slug)) throw new Error(`${suite.name} is already installed here. Update it to get a newer version.`);
-      // From here it's the import of a .dsuite file, with its hash check and review.
-      const info = (await context.request('imports.start', {
-        source: { type: 'file', path: `C:\\Users\\you\\AppData\\Roaming\\Halfdesk\\market\\${slug}-${suite.version}.dsuite` },
-      })) as ImportInfo;
-      installing.set(info.id, slug);
-      return checked('market.install', info);
+      // M11: the install's own job, with its phases (the imports demo runs it, so the suite joins with its name).
+      const fails: DemoInstall['fails'] =
+        worst && slug === 'q3-board-pack'
+          ? { at: 'checking', error: `This package is signed by a key this app doesn’t trust (${suite.releases[0]!.signature.keyId}), so nothing was installed.` }
+          : worst && slug === 'contract-review-ar'
+            ? { at: 'downloading', error: 'Couldn’t reach the marketplace: getaddrinfo ENOTFOUND market.halfdesk.example.' }
+            : null;
+      const request: DemoInstall = { market: { slug, version: suite.version }, name: suite.name, icon: suite.icon, fails };
+      return checked('market.install', await context.request('demo.install', request));
     },
     'market.updates': async () => {
       await sleep(200);

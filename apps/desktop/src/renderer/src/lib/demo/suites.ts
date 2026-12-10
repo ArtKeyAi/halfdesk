@@ -502,7 +502,8 @@ export function suitesDemo(context: DemoContext): Record<string, Handler> {
       added += 1;
       const entry = sampleEntry(`smpl${String(added).padStart(4, '0')}`, folder);
       entry.code = `a${String(added).padStart(3, '0')}`;
-      entries.unshift(entry);
+      // As the orchestrator does: a new suite joins the list's end (where a Marketplace install's tile waits, M11).
+      entries.push(entry);
       emitSuites(true);
       return detailOf(entry);
     },

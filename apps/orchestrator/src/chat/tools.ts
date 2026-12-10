@@ -206,7 +206,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
     description:
       "Saves a file to the user's computer: the app shows its Save dialog with name suggested, and writes from (a file of the suite folder, such as reports/q3.csv) or text there, wherever the user chooses. Returns the path. status cancelled: the user closed the dialog; waiting: it's still up. Sending a file anywhere else (email, upload) stays behind the suite's gates.",
   },
-  // M8: the marketplace. Installing opens the import review; nothing is added until the user accepts it there.
+  // M8: the marketplace. An install (M11) sets itself up in the background; an update opens the update review.
   { method: 'market.setup', description: 'Says whether this build has a marketplace server (serverUrl).' },
   { method: 'market.home', description: "The marketplace's home: featured, official, newest and popular suites, and the categories." },
   { method: 'market.search', description: 'Searches the marketplace: q (words), category, publisher, badge (official or verified), sort (popular, rating, new, name), cursor for the next page.' },
@@ -216,7 +216,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'market.install',
     description:
-      "Installs a marketplace suite by slug: downloads it, checks its signature and every file's hash, then opens the import review. Nothing is added until the user accepts the review (imports_accept); it starts in Manual.",
+      "Installs a marketplace suite by slug, in the background: downloads it, checks its signature and every file's hash, sets it up and adds it to the user's suites, with no review to accept. Answers once it's added (accepted, with its suiteId) or failed (the reason; calling it again tries again). The suite checks with the user only for important things: before it sends, publishes, spends money or deletes. What it can do is on its marketplace page (market_suite).",
   },
   { method: 'market.updates', description: 'Lists installed marketplace suites that have a newer version (refresh: check the server now).' },
   { method: 'market.update', description: "Updates an installed marketplace suite: downloads the newer version and opens the update review, which merges it with the user's own changes." },
@@ -443,6 +443,7 @@ export async function waitForEdit(call: Call, job: EditJob, waitMs: number): Pro
   return current.reviewId ? { job: view, message: REVIEW_REPLY } : { job: view };
 }
 const SETTLED = new Set(['choosing', 'ready', 'failed', 'upToDate', 'accepted', 'discarded']);
+const INSTALL_SETTLED = new Set(['failed', 'accepted', 'discarded']);
 
 /** A deleting action or a safety change: the user clicks Confirm in the chat before the app runs it. */
 export interface ConfirmAsk {
@@ -531,9 +532,7 @@ async function raisesSuite(call: Call, values: Record<string, unknown>): Promise
  */
 async function importKind(call: Call, values: Record<string, unknown>): Promise<CardKind> {
   const info = (await call('imports.get', { importId: values['importId'] })) as ImportInfo;
-  // A new marketplace suite added from the chat starts in Manual whatever was asked (imports.accept).
-  const mode = info.market && !info.updateOf ? 'manual' : values['mode'];
-  if (mode !== 'manual') return SAFETY;
+  if (values['mode'] !== 'manual') return SAFETY;
   const review = info.review;
   if (review?.keys.some((key) => key.stored)) return { risk: 'keys' };
   const runsCommand =
@@ -943,9 +942,7 @@ async function acceptCard(call: Call, importId: string, mode: PermissionMode, ma
   if (unbound.length > 0) shown.push(`Needs keys set up later: ${unbound.join(', ')}`);
   const made = review.scripts.filter((script) => script.newAction && makeActions.includes(script.path));
   if (made.length > 0) shown.push(`Makes actions: ${made.map((script) => `${script.newAction!.name} (${script.path})`).join(', ')}`);
-  // A new marketplace suite added from the chat starts in Manual whatever was asked (imports.accept).
-  if (mode !== 'manual' && info.market && !info.updateOf) shown.push('Mode: manual (a marketplace suite added from the chat starts in Manual; change it in the suite later)');
-  else if (mode !== 'manual') shown.push(`Mode: ${mode}`);
+  if (mode !== 'manual') shown.push(`Mode: ${mode}`);
   if (review.merge) {
     const { updated, added, removed, clashes } = review.merge;
     shown.unshift(`Update: ${updated.length} updated, ${added.length} added, ${removed.length} removed, ${clashes.length} clashes (your version stays).`);
@@ -965,6 +962,7 @@ export function importForChat(info: ImportInfo) {
     suiteId: info.suiteId,
     error: info.error,
     progress: info.progress.slice(-5),
+    ...(info.install ? { install: { phase: info.install.phase, percent: info.install.percent } } : {}),
     ...(info.status === 'choosing' ? { choices: info.choices } : {}),
     review: review && {
       name: review.name,
@@ -992,16 +990,21 @@ export function importForChat(info: ImportInfo) {
   };
 }
 
-/** Waits for an import to need the user (a review, a choice) or to end, up to `IMPORT_WAIT_MS`. */
+/**
+ * Waits for an import to need the user (a review, a choice) or to end, up to `IMPORT_WAIT_MS`. A Marketplace install
+ * (M11) needs nobody: it ends added or failed.
+ */
 export async function waitForImport(call: Call, info: ImportInfo, waitMs: number): Promise<unknown> {
+  const settled = info.install ? INSTALL_SETTLED : SETTLED;
   const deadline = Date.now() + waitMs;
   let current = info;
-  while (!SETTLED.has(current.status) && Date.now() < deadline) {
+  while (!settled.has(current.status) && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(0, deadline - Date.now()))));
     current = (await call('imports.get', { importId: info.id })) as ImportInfo;
   }
   const view = importForChat(current);
-  return SETTLED.has(current.status) ? view : { ...view, message: 'Still importing. Call imports_get with this importId to follow it.' };
+  if (settled.has(current.status)) return view;
+  return { ...view, message: `Still ${info.install ? 'installing' : 'importing'}. Call imports_get with this importId to follow it.` };
 }
 
 const AGENT_RESULTS = new Set<Method>(['agents.list', 'agents.scan', 'agents.setDefault', 'agents.connect', 'agents.setTiers']);

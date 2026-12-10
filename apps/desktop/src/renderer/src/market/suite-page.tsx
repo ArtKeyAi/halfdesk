@@ -18,7 +18,7 @@ import {
   TooltipTrigger,
 } from '@halfdesk/ui';
 import { call, errorMessage, useDataMode } from '@/lib/data';
-import { openSuite } from '@/lib/navigate';
+import { openAppPage, openSuite } from '@/lib/navigate';
 import { useHotkey } from '@/lib/use-hotkey';
 import { showMarketImport } from './actions';
 import { Capabilities } from './capabilities';
@@ -209,7 +209,7 @@ export function SuitePage({ slug, onName, onOpenPublisher }: { slug: string; onN
                     </span>
                   </TooltipTrigger>
                   <TooltipContent side="bottom" className="max-w-[280px]">
-                    The key that signed {latest.version}. Halfdesk checks the signature and every file’s hash before the review opens.
+                    The key that signed {latest.version}. Halfdesk checks the signature and every file’s hash before anything reads it.
                   </TooltipContent>
                 </Tooltip>
               </Detail>
@@ -223,7 +223,8 @@ export function SuitePage({ slug, onName, onOpenPublisher }: { slug: string; onN
 
 /**
  * The page's one primary: Install (I) for a suite not here, Update (U) when a newer version is listed, else a
- * secondary Open. The import's own review comes next, on the AI Suites page, so nothing is added from here.
+ * secondary Open. Install goes straight to the AI Suites page (M11), where the suite's tile shows it downloading,
+ * checking and setting up; an update opens its review there, which merges it with the user's own changes.
  */
 function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onError: (error: string | null) => void; onStart: () => void }) {
   const { suite, installed } = page;
@@ -240,7 +241,8 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
     request.then(
       (info) => {
         setBusy(false);
-        showMarketImport(info);
+        if (installed) showMarketImport(info);
+        else openAppPage('suites');
       },
       (cause: unknown) => {
         setBusy(false);
@@ -264,20 +266,22 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
           </LoadingButton>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="end" className="flex items-center gap-2">
-          {installed ? 'Review what changed, then merge it with your own edits' : 'Download, check its signature, then review it'} <Kbd variant="inverse">{key}</Kbd>
+          {installed ? 'Review what changed, then merge it with your own edits' : 'Download it, check its signature and add it to your AI Suites'}{' '}
+          <Kbd variant="inverse">{key}</Kbd>
         </TooltipContent>
       </Tooltip>
     );
-    caption = busy ? (
-      <span className="inline-flex items-center gap-1.5">
-        <Spinner />
-        Downloading {version} and checking its signature…
-      </span>
-    ) : installed ? (
-      `Installed: ${installed.version}. Your own changes are kept.`
-    ) : (
-      'You review it before it’s added. It starts in Manual.'
-    );
+    caption =
+      busy && installed ? (
+        <span className="inline-flex items-center gap-1.5">
+          <Spinner />
+          Downloading {version} and checking its signature…
+        </span>
+      ) : installed ? (
+        `Installed: ${installed.version}. Your own changes are kept.`
+      ) : (
+        'It’s added to your AI Suites and checks with you before it sends, publishes, spends money or deletes.'
+      );
   } else {
     action = (
       <Button onClick={() => openSuite(installed.suiteId)}>
@@ -296,7 +300,7 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
   return (
     <div className="flex max-w-full shrink-0 flex-col items-start gap-1.5 pl-18 @min-[800px]:items-end @min-[800px]:pl-0">
       {action}
-      <p aria-live="polite" className="text-caption text-fg-tertiary @min-[800px]:text-right">
+      <p aria-live="polite" className="max-w-[300px] text-caption text-balance text-fg-tertiary @min-[800px]:text-right">
         {caption}
       </p>
     </div>

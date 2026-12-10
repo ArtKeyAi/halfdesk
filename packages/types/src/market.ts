@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ImportInfo } from './imports';
-import { GateKind, SuiteId } from './suites';
+import { GateKind, MediaId, SuiteId } from './suites';
 import { Tier } from './agents';
 import type { Contract } from './rpc';
 
@@ -26,10 +26,6 @@ export const MarketVersion = z.string().regex(/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5
 export type MarketVersion = z.infer<typeof MarketVersion>;
 
 export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-
-/** A stored image (an icon, an avatar or a screenshot), served at `GET /v1/media/<id>`. */
-export const MediaId = z.string().regex(/^[0-9a-f]{32}\.(png|jpg|webp)$/);
-export type MediaId = z.infer<typeof MediaId>;
 
 export const MarketCategory = z.enum([
   'ecommerce',
@@ -358,8 +354,9 @@ export const marketApi = {
   /** A stored image, as a data URL the renderer can show (its CSP allows `data:` images only). */
   'market.media': { params: z.object({ id: MediaId }), result: z.object({ dataUrl: z.string() }) },
   /**
-   * Downloads the latest version, checks its signature and every file's hash, then starts the import review (as a
-   * `.dsuite` file would). Nothing is added until the user accepts the review; the suite starts in Manual.
+   * M11: starts a one-click install and answers at once with its job (`install` set): it downloads the latest version,
+   * checks its signature and every file's hash, sets it up and adds it, with no review. It asks only for important
+   * things. A slug already installing answers with that job; one whose install failed starts again (Try again).
    */
   'market.install': { params: z.object({ slug: MarketSlug }), result: ImportInfo },
   /** Installed marketplace suites with a newer version listed (from the public index, compared here). */

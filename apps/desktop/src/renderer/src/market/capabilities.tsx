@@ -123,7 +123,7 @@ function summary({ gates, keys, domains, browser }: MarketPermissions): string {
           ? ` It reaches ${siteWords} and uses none of your keys.`
           : ' It uses none of your keys.';
   const browses = browser ? ' It works in your own browser, signed in as you.' : '';
-  return `${asks}${uses}${browses} It starts in Manual, so every action it takes waits for you until you choose otherwise.`;
+  return `${asks}${uses}${browses} Once added, it checks with you before it sends, publishes, spends money or deletes.`;
 }
 
 function list(words: string[]): string {

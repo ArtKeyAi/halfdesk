@@ -21,10 +21,21 @@ import type {
   ReviewMcpNeed,
   ReviewOutsideFile,
   ReviewScript,
+  MarketInstall,
+  MarketOrigin,
+  PermissionMode,
   Tier,
   WorkflowInfo,
 } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
+
+/** M11: what the marketplace demo asks for (`demo.install`), and where its install fails, if anywhere. */
+export interface DemoInstall {
+  market: MarketOrigin;
+  name: string;
+  icon: MarketInstall['icon'];
+  fails: { at: 'downloading' | 'checking'; error: string } | null;
+}
 
 /**
  * Development only: imports, setup and update from source, in memory (M4 task 7). Builds the suites demo itself, so
@@ -42,6 +53,7 @@ import type { DemoContext, Handler } from './backend';
  *   reason a file was left out; accepting it hands the suite to the Connect demo (`lib/demo/onboarding.ts`);
  * - anything else: the rich plugin review (4 agents, 2 hooks, a stdio MCP server, a paid voice-over action).
  * Update from source: Weekly newsletter merges with a clash; Social posts is up to date.
+ * M11: the marketplace demo's Install runs here (`demo.install`), so its suite joins under its listing's name.
  */
 
 type Method =
@@ -269,6 +281,97 @@ export function importsDemo(
     }
   }
 
+  /**
+   * M11: a one-click Marketplace install, as the orchestrator runs it: listed at once, then the download's percent,
+   * Checking, Setting up (reading and building the `.dsuite`), and it adds itself in Accept edits. A slug already
+   * installing answers with that job; a failed one goes once the new one is listed (Try again).
+   */
+  async function install({ market, name, icon, fails }: DemoInstall): Promise<ImportInfo> {
+    const ofSlug = jobs.filter((job) => job.info.install && job.info.market?.slug === market.slug && !['accepted', 'discarded'].includes(job.info.status));
+    const working = ofSlug.find((job) => job.info.status !== 'failed');
+    if (working) return structuredClone(working.info);
+    const source: ImportSource = { type: 'file', path: `C:\\Users\\you\\AppData\\Roaming\\Halfdesk\\imports\\${market.slug}\\pkg.dsuite` };
+    const job = newJob(source, 'dsuite', { label: `Marketplace · ${name}`, market, install: { name, icon, phase: 'downloading', percent: 0 } });
+    void driveInstall(job, fails);
+    for (const old of ofSlug) set(old, { status: 'discarded' });
+    return structuredClone(job.info);
+  }
+
+  async function driveInstall(job: Job, fails: DemoInstall['fails']) {
+    const slow = worst ? 2.2 : 1;
+    const phase = (change: Partial<MarketInstall>) => ({ install: { ...job.info.install!, ...change } });
+    const failWith = (error: string) => set(job, { status: 'failed', endedAt: Date.now(), error });
+    try {
+      publish(job);
+      for (let percent = 0; percent < 100; ) {
+        await pause(job, 180 * slow);
+        percent = Math.min(100, percent + 6 + ((percent * 7) % 9));
+        if (fails?.at === 'downloading' && percent > 40) return failWith(fails.error);
+        set(job, phase({ percent }));
+      }
+      set(job, phase({ phase: 'checking', percent: null }));
+      await pause(job, 1000 * slow);
+      if (fails?.at === 'checking') return failWith(fails.error);
+      say(job, 'Every file matches its hash in halfdesk-suite.json.');
+      set(job, { status: 'reading', kind: 'suite', ...phase({ phase: 'settingUp' }) });
+      await pause(job, 800 * slow);
+      set(job, { status: 'building' });
+      await pause(job, 900 * slow);
+      set(job, { status: 'ready', review: reviewFor(job, false) });
+      await acceptJob(job, { mode: 'acceptEdits', name: job.info.install!.name });
+    } catch (error) {
+      if (!(error instanceof Stopped)) failWith((error as Error).message);
+    }
+  }
+
+  /** Accepts a ready job: the suite joins the suites demo with its overlay, or the update is laid over it. */
+  async function acceptJob(job: Job, { mode, name, leaveOut }: { mode: PermissionMode; name?: string; leaveOut?: string[] }): Promise<SuiteDetail> {
+    const review = job.info.review;
+    if (job.info.status !== 'ready' || !review) throw new Error('Only a ready import can be accepted.');
+    // The worst case's blog review accepts, so its Connect can be checked; the investor update still fails.
+    if (worst && !review.mcpNeeds) {
+      throw new Error(
+        "Couldn't write the suite folder: EPERM: operation not permitted, rename 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\Halfdesk\\.staging\\imp00001' -> 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\Halfdesk\\wisniewska-kowalczyk-quarterly-investor-update'. Another program (often an antivirus scan or a synced folder) has a file open. Close it and accept again.",
+      );
+    }
+    let suiteId: string;
+    if (job.info.updateOf) {
+      suiteId = job.info.updateOf;
+      const overlay = overlays.get(suiteId);
+      if (!overlay?.source) throw new Error('That suite was removed from Halfdesk.');
+      const { previous: _previous, ...before } = overlay;
+      overlay.previous = structuredClone(before);
+      overlay.source = { ...overlay.source, updatedAt: Date.now(), canUndoUpdate: true, ref: 'f0e1d2c' };
+      overlay.declares = { ...overlay.declares, ...declaresOf(review, leaveOut) };
+    } else {
+      const slug = (name ?? review.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'imported';
+      // The worst case's suites demo refuses every new folder, so its blog lands on a seeded suite instead.
+      suiteId = worst ? 'wfil0000' : (await callBase('suites.add', { path: `C:\\Users\\you\\Downloads\\${slug}` })).id;
+      // An install's tile hands over to the suite's row: it hears the id with the list (M11).
+      if (job.info.install) set(job, { suiteId });
+      overlays.set(suiteId, {
+        name: name ?? review.name,
+        description: review.description,
+        declares: declaresOf(review, leaveOut),
+        source: {
+          kind: review.kind,
+          label: job.info.label,
+          ref: job.info.source.type === 'github' ? 'a41c9e2' : null,
+          plugin: job.info.label.includes(' · ') ? job.info.label.split(' · ').at(-1)! : null,
+          importedAt: Date.now(),
+          updatedAt: null,
+          canUndoUpdate: false,
+        },
+        values: Object.fromEntries(review.setup.flatMap((f) => (f.default === null ? [] : [[f.id, f.default]]))),
+        bindings: {},
+        previous: null,
+      });
+    }
+    await callBase('suites.update', { suiteId, mode });
+    set(job, { status: 'accepted', suiteId, endedAt: Date.now(), ...(job.info.install ? { install: { ...job.info.install, phase: 'ready' as const, percent: null } } : {}) });
+    return patchDetail(await callBase('suites.get', { suiteId }));
+  }
+
   function reviewFor(job: Job, worstCase: boolean): ImportReview {
     switch (job.scenario) {
       case 'suite':
@@ -413,48 +516,8 @@ export function importsDemo(
     'imports.accept': async ({ importId, mode, name, leaveOut }) => {
       await sleep(600);
       const job = jobOf(importId);
-      const review = job.info.review;
-      if (job.info.status !== 'ready' || !review) throw new Error('Only a ready import can be accepted.');
-      // The worst case's blog review accepts, so its Connect can be checked; the investor update still fails.
-      if (worst && !review.mcpNeeds) {
-        throw new Error(
-          "Couldn't write the suite folder: EPERM: operation not permitted, rename 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\Halfdesk\\.staging\\imp00001' -> 'C:\\Users\\Aleksandra Wiśniewska-Kowalczyk\\Halfdesk\\wisniewska-kowalczyk-quarterly-investor-update'. Another program (often an antivirus scan or a synced folder) has a file open. Close it and accept again.",
-        );
-      }
-      let suiteId: string;
-      if (job.info.updateOf) {
-        suiteId = job.info.updateOf;
-        const overlay = overlays.get(suiteId);
-        if (!overlay?.source) throw new Error('That suite was removed from Halfdesk.');
-        const { previous: _previous, ...before } = overlay;
-        overlay.previous = structuredClone(before);
-        overlay.source = { ...overlay.source, updatedAt: Date.now(), canUndoUpdate: true, ref: 'f0e1d2c' };
-        overlay.declares = { ...overlay.declares, ...declaresOf(review, leaveOut) };
-      } else {
-        const slug = (name ?? review.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'imported';
-        // The worst case's suites demo refuses every new folder, so its blog lands on a seeded suite instead.
-        suiteId = worst ? 'wfil0000' : (await callBase('suites.add', { path: `C:\\Users\\you\\Downloads\\${slug}` })).id;
-        overlays.set(suiteId, {
-          name: name ?? review.name,
-          description: review.description,
-          declares: declaresOf(review, leaveOut),
-          source: {
-            kind: review.kind,
-            label: job.info.label,
-            ref: job.info.source.type === 'github' ? 'a41c9e2' : null,
-            plugin: job.info.label.includes(' · ') ? job.info.label.split(' · ').at(-1)! : null,
-            importedAt: Date.now(),
-            updatedAt: null,
-            canUndoUpdate: false,
-          },
-          values: Object.fromEntries(review.setup.flatMap((f) => (f.default === null ? [] : [[f.id, f.default]]))),
-          bindings: {},
-          previous: null,
-        });
-      }
-      await callBase('suites.update', { suiteId, mode });
-      set(job, { status: 'accepted', suiteId });
-      return patchDetail(await callBase('suites.get', { suiteId }));
+      if (job.info.install) throw new Error('A Marketplace install adds itself once it’s set up: there’s nothing to accept.');
+      return acceptJob(job, { mode, name, leaveOut });
     },
     'imports.discard': async ({ importId }) => {
       await sleep(250);
@@ -504,7 +567,7 @@ export function importsDemo(
     },
   };
 
-  return { ...base, ...(handlers as unknown as Record<string, Handler>) };
+  return { ...base, ...(handlers as unknown as Record<string, Handler>), 'demo.install': install as Handler };
 }
 
 // ---- Sources ----

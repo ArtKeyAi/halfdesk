@@ -43,6 +43,8 @@ function fakeServer() {
     home: null as unknown,
     media: new Map<string, Buffer>(),
     submissions: new Map<string, { form: FormData; auth: string | undefined; receipt: SubmissionReceipt | null }>(),
+    /** Packages (`slug@version`) sent only half way, the response left open: a download in progress. */
+    held: new Set<string>(),
   };
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -63,6 +65,7 @@ function fakeServer() {
           const data = state.packages.get(`${match[1]}@${match[2]}`);
           if (!data) return json(404, { error: 'No such package.' });
           res.writeHead(200, { 'content-type': 'application/octet-stream' });
+          if (state.held.has(`${match[1]}@${match[2]}`)) return void res.write(data.subarray(0, data.length >> 1));
           return res.end(data);
         }
         if (req.method === 'GET' && (match = /^\/v1\/suites\/([^/]+)$/.exec(url.pathname))) {
@@ -98,7 +101,11 @@ function fakeServer() {
     seen,
     state,
     start: () => new Promise<string>((resolve) => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`))),
-    stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    stop: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
   };
 }
 
@@ -166,15 +173,21 @@ function open(env: NodeJS.ProcessEnv, keychain: Keychain = memoryKeychain(), nam
     if (!response?.ok) throw new Error(response ? response.error.message : 'no response');
     return response.result as T;
   }
+  /** An import's end, or its review; an install (M11) has no review, so it ends added or failed. */
   async function settled(importId: string): Promise<ImportInfo> {
     for (let i = 0; i < 1500; i++) {
       const info = await call<ImportInfo>('imports.get', { importId });
-      if (!['fetching', 'reading', 'importing', 'building'].includes(info.status)) return info;
+      if (!['fetching', 'reading', 'importing', 'building'].includes(info.status) && !(info.install && info.status === 'ready')) return info;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     throw new Error('The import never settled.');
   }
-  return { service, call, settled, events };
+  /** The phases an install's tile went through, in order, each once. */
+  const phases = (importId: string) =>
+    events
+      .flatMap((event) => (event.name === 'imports.changed' && (event.payload as ImportInfo).id === importId ? [(event.payload as ImportInfo).install?.phase] : []))
+      .filter((phase, index, all) => phase !== all[index - 1]);
+  return { service, call, settled, phases, events };
 }
 
 /** The sample suite at a version, with `change` applied, packed the way Export packs it. */
@@ -260,57 +273,98 @@ describe('market', () => {
     await service.closeAll();
   });
 
-  it('refuses a wrong hash, a bad or unknown signature, a test key outside a test instance, and an answer off the schema; installs only when all pass', { timeout: 60_000 }, async () => {
+  it('fails an install on a wrong hash, a bad or unknown signature or a test key outside a test instance, tries again in a new job, refuses an answer off the schema at once; installs only when all pass', { timeout: 60_000 }, async () => {
     const key = createSigningKey();
     const stranger = createSigningKey();
     const pkg = await makePackage('1.0.0');
-    const { call, settled, service } = open(testEnv(key));
+    const { call, settled, phases, service } = open(testEnv(key));
     const imports = () => call<ImportInfo[]>('imports.list', {});
+    const install = async (slug: string) => settled((await call<ImportInfo>('market.install', { slug })).id);
 
-    // A package changed on the server after it was signed.
+    // A package changed on the server after it was signed: the job fails while checking.
     const changed = Buffer.from(pkg);
     changed[changed.length - 30] = changed[changed.length - 30]! ^ 0xff;
     list('sample', '1.0.0', pkg, key, {}, changed);
-    await expect(call('market.install', { slug: 'sample' })).rejects.toThrow("This package doesn't match its listing (its hash differs), so nothing was installed.");
-    // Signed for another version, or by a key the app doesn't know.
+    const first = await install('sample');
+    expect(first).toMatchObject({ status: 'failed', error: "This package doesn't match its listing (its hash differs), so nothing was installed.", install: { phase: 'checking' } });
+    // Try again is a new job, and the failed one goes. Signed for another version, or by a key the app doesn't know.
     list('sample', '1.0.0', pkg, key, { signature: signPackage({ slug: 'sample', version: '1.0.1', sha256: sha256(pkg) }, key.privateKey) });
-    await expect(call('market.install', { slug: 'sample' })).rejects.toThrow("This package's signature doesn't check, so nothing was installed.");
+    const second = await install('sample');
+    expect(second).toMatchObject({ status: 'failed', error: "This package's signature doesn't check, so nothing was installed." });
+    expect(second.id).not.toBe(first.id);
     list('sample', '1.0.0', pkg, stranger);
-    await expect(call('market.install', { slug: 'sample' })).rejects.toThrow("This package is signed by a key this app doesn't trust, so nothing was installed.");
-    // An answer that isn't the contract's.
+    const third = await install('sample');
+    expect(third).toMatchObject({ status: 'failed', error: "This package is signed by a key this app doesn't trust, so nothing was installed.", install: { phase: 'downloading' } });
+    expect((await imports()).map((info) => info.id)).toEqual([third.id]);
+    // An answer that isn't the contract's is refused before any job.
     server.state.pages.set('sample', { slug: 'sample', name: 'Sample suite' });
     await expect(call('market.install', { slug: 'sample' })).rejects.toThrow("The marketplace sent an answer this version of Halfdesk can't read.");
     server.state.home = { featured: 'nope' };
     await expect(call('market.home', {})).rejects.toThrow("can't read");
-    expect(await imports()).toEqual([]);
     expect(server.seen.filter((request) => request.url.includes('/package')).length).toBe(2);
-    const downloads = join(base, 'app', 'data', 'market', 'downloads');
-    expect(existsSync(downloads) ? readdirSync(downloads) : []).toEqual([]);
+    // No package is left on disk.
+    const importsDir = join(base, 'app', 'data', 'imports');
+    expect(readdirSync(importsDir).filter((id) => existsSync(join(importsDir, id, 'pkg.dsuite')))).toEqual([]);
 
     // The same test key outside a test instance is trusted by nothing.
     list('sample', '1.0.0', pkg, key);
     const plain = open(testEnv(key, { HALFDESK_TEST_INSTANCE: undefined }), memoryKeychain(), 'plain');
-    await expect(plain.call('market.install', { slug: 'sample' })).rejects.toThrow("signed by a key this app doesn't trust");
-    expect(await plain.call<ImportInfo[]>('imports.list', {})).toEqual([]);
+    const refused = await plain.settled((await plain.call<ImportInfo>('market.install', { slug: 'sample' })).id);
+    expect(refused).toMatchObject({ status: 'failed', error: expect.stringContaining("signed by a key this app doesn't trust") });
     await plain.service.closeAll();
 
-    // Everything checks: the import review, with no agent. From the chat (any caller but you) it's added in Manual
-    // whatever was asked.
+    // Everything checks: the job goes through its phases and adds the suite itself, with no review and no agent. The
+    // app asks for risky things only (the default), so the suite follows it, in Accept edits.
     const started = await call<ImportInfo>('market.install', { slug: 'sample' });
-    expect(started).toMatchObject({ market: { slug: 'sample', version: '1.0.0' }, source: { type: 'file' } });
-    const ready = await settled(started.id);
-    expect(ready.error).toBeNull();
-    expect(ready).toMatchObject({ status: 'ready', kind: 'suite', agentId: null, label: 'Marketplace · Sample suite' });
-    const suite = (await service.call('imports.accept', { importId: ready.id, mode: 'auto' }, { by: 'chat' })) as SuiteDetail;
-    expect(suite.settings.mode).toBe('manual');
+    expect(started).toMatchObject({
+      status: 'fetching',
+      market: { slug: 'sample', version: '1.0.0' },
+      install: { name: 'Sample suite', icon: null, phase: 'downloading', percent: 0 },
+    });
+    // Asked again while it works, it answers with the same job.
+    expect((await call<ImportInfo>('market.install', { slug: 'sample' })).id).toBe(started.id);
+    const added = await settled(started.id);
+    expect(added.error).toBeNull();
+    expect(added).toMatchObject({ status: 'accepted', kind: 'suite', agentId: null, label: 'Marketplace · Sample suite', install: { phase: 'ready' } });
+    expect(phases(started.id)).toEqual(['downloading', 'checking', 'settingUp', 'ready']);
+    const suite = await call<SuiteDetail>('suites.get', { suiteId: added.suiteId });
+    expect(suite.settings.mode).toBe('acceptEdits');
+    expect(suite.settings.ask).toBeUndefined();
     expect(suite.source?.market).toEqual({ slug: 'sample', version: '1.0.0' });
     expect(server.seen.some((request) => request.url === '/v1/suites/sample/1.0.0/package?reason=install')).toBe(true);
+    expect(existsSync(join(importsDir, started.id, 'pkg.dsuite'))).toBe(false);
     await expect(call('market.install', { slug: 'sample' })).rejects.toThrow('already installed');
+    // There's nothing to accept: nobody picks an install's mode.
+    await expect(service.call('imports.accept', { importId: started.id, mode: 'auto' }, { by: 'chat' })).rejects.toThrow('adds itself');
+    await service.closeAll();
+  });
 
-    // Your own pick in the review's mode choice counts (2026-12-10).
-    list('sample-two', '1.0.0', pkg, key);
-    const yours = await settled((await call<ImportInfo>('market.install', { slug: 'sample-two' })).id);
-    expect((await call<SuiteDetail>('imports.accept', { importId: yours.id, mode: 'auto' })).settings.mode).toBe('auto');
+  it('starts a suite on "risky" when the app asks for nothing, from the chat too, and stops a download on Cancel', { timeout: 60_000 }, async () => {
+    const key = createSigningKey();
+    const pkg = await makePackage('1.0.0');
+    list('sample', '1.0.0', pkg, key);
+    const { call, settled, service, events } = open(testEnv(key));
+    await call('ask.set', { level: 'nothing' });
+    const started = (await service.call('market.install', { slug: 'sample' }, { by: 'chat' })) as ImportInfo;
+    const added = await settled(started.id);
+    expect(added.status).toBe('accepted');
+    const suite = await call<SuiteDetail>('suites.get', { suiteId: added.suiteId });
+    expect(suite.settings).toMatchObject({ ask: 'risky', mode: 'acceptEdits' });
+
+    // Cancel while it downloads: the download stops, and the job and its files go.
+    list('other', '1.0.0', pkg, key);
+    server.state.held.add('other@1.0.0');
+    const downloading = await call<ImportInfo>('market.install', { slug: 'other' });
+    const received = () => events.some((event) => event.name === 'imports.changed' && (event.payload as ImportInfo).id === downloading.id && ((event.payload as ImportInfo).install?.percent ?? 0) > 0);
+    for (let i = 0; i < 500 && !received(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(received()).toBe(true);
+    await call('imports.discard', { importId: downloading.id });
+    const statuses = events.flatMap((event) => (event.name === 'imports.changed' && (event.payload as ImportInfo).id === downloading.id ? [(event.payload as ImportInfo).status] : []));
+    expect(statuses.at(-1)).toBe('discarded');
+    expect(statuses).not.toContain('failed');
+    await expect(call('imports.get', { importId: downloading.id })).rejects.toThrow('no longer in the app');
+    expect(existsSync(join(base, 'app', 'data', 'imports', downloading.id))).toBe(false);
+    expect((await call<{ id: string }[]>('suites.list', {})).length).toBe(1);
     await service.closeAll();
   });
 
@@ -322,7 +376,7 @@ describe('market', () => {
     expect(await call<MarketUpdate[]>('market.updates', { refresh: true })).toEqual([]);
     expect(server.seen.some((request) => request.url.startsWith('/v1/index'))).toBe(false);
     const first = await settled((await call<ImportInfo>('market.install', { slug: 'sample' })).id);
-    const suite = await call<SuiteDetail>('imports.accept', { importId: first.id, mode: 'manual' });
+    const suite = await call<SuiteDetail>('suites.get', { suiteId: first.suiteId });
     await expect(call('market.rate', { slug: 'other', stars: 5, text: '' })).rejects.toThrow('Only a suite installed here from the marketplace can be rated.');
 
     // The user's own edit, then 1.0.1 changes another file.

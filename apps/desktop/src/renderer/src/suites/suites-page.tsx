@@ -18,6 +18,7 @@ import { whenLeaving } from '@/lib/leave-guard';
 import { LegacyNotice } from './legacy-notice';
 import { SuiteList } from './suite-list';
 import { SuiteView } from './suite-view';
+import { useInstalls } from './use-installs';
 
 /** The Suites page: the list, a suite's chat with its action panel (M3 task 6), and imports with their review (M4). */
 export function SuitesPage() {
@@ -38,6 +39,7 @@ function Suites() {
   // Coming back from a suite by clicking fades the list in; from the keyboard it appears at once.
   const [listInstant, setListInstant] = useState(true);
   const imports = useImports();
+  const installs = useInstalls(imports, suites);
   const { flow, dialog, setDialogOpen, reviewing, closeReview } = useImportFlowState();
   const now = useMinuteClock();
 
@@ -63,7 +65,7 @@ function Suites() {
   const flowRef = useRef(flow);
   flowRef.current = flow;
   useEffect(() => onImportRequest((instant) => flowRef.current.open(instant)), []);
-  // M8: a marketplace install or update shows here, in the same dialog and review as any import.
+  // M8: a marketplace update shows here, in the same dialog and review as any import (an install has its tile: M11).
   useEffect(
     () => onImportFollow((info) => (info.status === 'ready' ? flowRef.current.review(info.id) : flowRef.current.follow(info, false))),
     [],
@@ -124,7 +126,8 @@ function Suites() {
     return <ServiceDown service={service}>Your suites run through it. Restart it to see them again.</ServiceDown>;
   }
 
-  const openImports = (imports ?? []).filter((info) => isOpen(info.status));
+  // A Marketplace install is a tile in the list instead (M11).
+  const openImports = (imports ?? []).filter((info) => isOpen(info.status) && !info.install);
   const page = reviewing ? (
     <ReviewPage key={reviewing} importId={reviewing} onBack={leaveReview} onAccepted={accepted} />
   ) : open ? (
@@ -144,6 +147,7 @@ function Suites() {
           waiting={waiting}
           loadError={loadError}
           imports={openImports.length > 0 ? <ImportRows imports={openImports} suites={suites} now={now} onOpen={openImport} /> : null}
+          installs={installs}
           now={now}
           onImport={(instant) => flow.open(instant)}
           onOpen={(suite, instant) => setOpen({ id: suite.id, initial: null, instant })}

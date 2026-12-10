@@ -822,15 +822,15 @@ The Marketplace page (Ctrl+7) is a store inside a tool: calm, dense and greyscal
 - **The featured strip** is the one place with cards: 300px tiles with a 16:10 cover (the suite's first screenshot, else its 56px icon on `bg-subtle` at the same size), in one row that scrolls sideways with snap, the ghost arrows, a trackpad or Tab. A cover is asked for once its tile is near view.
 - **Search and browse:** the same grid under a filter row (category select, All, Official or Verified, sort), 24 at a time with "Show more" and "N of M". While a new search answers, the old results stay at half opacity, so the grid never empties under the pointer. No match says so in one line, with "Clear search and filters".
 - **A suite's page** opens over the home like a stack: the top bar shows back (Escape), "Marketplace" and the name, and back restores the scroll position.
-  - **Header:** the 56px icon, the name at title size, the tagline, the publisher (a link to their page), badge and category on one line, where a long publisher name truncates; at the right the one primary (under 800px of room it sits under the publisher line, on the name's edge): Install (I), or "Update to x.y.z" (U) when a newer version is listed, else a secondary Open suite with "Installed · x.y.z" under it. The caption under the button says what happens next ("You review it before it's added. It starts in Manual."), and while it works, "Downloading x.y.z and checking its signature…". A refusal is a failed notice under the header, in the server's own words.
+  - **Header:** the 56px icon, the name at title size, the tagline, the publisher (a link to their page), badge and category on one line, where a long publisher name truncates; at the right the one primary (under 800px of room it sits under the publisher line, on the name's edge): Install (I), or "Update to x.y.z" (U) when a newer version is listed, else a secondary Open suite with "Installed · x.y.z" under it. The caption under the button says what happens next (Install: "It's added to your AI Suites and checks with you before it sends, publishes, spends money or deletes."; Update: "Installed: x.y.z. Your own changes are kept."), and while an update downloads, "Downloading x.y.z and checking its signature…". A refusal before anything starts (already installed, the server unreachable) is a failed notice under the header, in the server's own words.
   - **Facts:** one row split by 1px rules (rating, installs, version with "Updated …", category), tabular figures, the label in caption under the value. Not big numbers.
   - **Screenshots:** 288px 16:10 thumbnails that scroll sideways, a caption under each. The lightbox is a dialog that grows from the thumbnail it was opened from (its transform origin sits there), steps with ← and → (the image cross-fades in 150ms), and appears at once from the keyboard.
   - **Body:** the description (Markdown through the chat's renderer: no raw HTML, `https` links only, no images loaded), then "What it can do", ratings and reviews, and releases. From 880px of room, a 260px sticky column beside it holds the publisher card and the details (version, updated, size, licence, source, credits, signing key).
-  - **"What it can do" is the trust section:** one plain sentence first ("It asks before it publishes or sends anything. It uses 2 of your keys and reaches 2 sites. It starts in Manual…"), and that it was read from the suite's files, not the publisher's words. Then a 200px label column (icon, title, one caption of what it means) beside the items: Asks you first (each gate's kind in words and what it does), keys (name in mono and purpose), sites, MCP servers, actions, what it needs on the computer, and the model. Lists fold after six with "Show all N". No colour: nothing waits yet.
+  - **"What it can do" is the trust section:** one plain sentence first ("It asks before it publishes or sends anything. It uses 2 of your keys and reaches 2 sites. Once added, it checks with you before it sends, publishes, spends money or deletes."), and that it was read from the suite's files, not the publisher's words. Then a 200px label column (icon, title, one caption of what it means) beside the items: Asks you first (each gate's kind in words and what it does), keys (name in mono and purpose), sites, MCP servers, actions, what it needs on the computer, and the model. Lists fold after six with "Show all N". No colour: nothing waits yet.
   - **Reviews:** the average at title size with its stars and count; when installed, a bordered rating form (five star radios with arrow keys, an optional review, a secondary Rate, and "Rating again replaces your rating"); then the reviews, ten at a time, each folded to six lines. The app has no Hide: the owner moderates on the website's admin page.
   - **Releases:** newest first with "Latest" and "Installed" badges, date and size, and the changelog; folded after three.
 - **A publisher's page:** a 56px square avatar (their initial on `bg-emphasis` without one), the name at title size with the badge and its word, handle, suite count and join date, the bio, GitHub and website links, then their suites in the grid.
-- **Install and update reuse the import review.** The orchestrator downloads and checks the package, then the import opens on the AI Suites page in the same progress dialog and review as any import, where the mode is picked (Manual for a new suite). The marketplace never adds anything itself.
+- **Update reuses the import review.** The orchestrator downloads and checks the package, then the update opens on the AI Suites page in the same progress dialog and review as any import, which merges it with the user's own changes. **Install has no review** (M11): it goes straight to the AI Suites page as a tile ("Installing from the Marketplace" below). What it can do was on its page before Install.
 - **Updates show in three quiet places:** the suite's page (its primary), "Update available · x.y.z" in the suite's More menu (the list row's and a dashboard's), and a neutral "Update x.y.z" badge beside the name on the AI Suites list. Started from a menu, its progress and any refusal float as a notice at the bottom left.
 - **Send for review** (2026-12-06; the app has no owner publishing, no admin token and no signing key) is "Send for review…" in the same menus, in any build with a server, with the last submission's status as a caption at the item's right, and a secondary "Send for review" beside the Marketplace's search that opens a menu of your suites. It's a 640px dialog:
   - the title's caption says the Halfdesk team checks every suite before it's listed; under it, a suite sent before shows its status line;
@@ -882,6 +882,26 @@ stopped connecting ("Set up browser"), and Settings → Browser.
   secondary) once a token is saved, and "Used by".
 - **Import review and Marketplace:** "Your browser" section and the risk line "Uses your browser, with your logins";
   on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
+
+### Installing from the Marketplace (added in M11)
+Install on a suite's Marketplace page goes straight to the AI Suites page: no dialog, no review and no mode to pick.
+The suite starts on "only for important things" (it checks before it sends, publishes, spends money or deletes).
+- **The tile is the suite's row to be,** at the list's end, where the suite joins: the same columns, its listing icon
+  (24px) inside a progress ring, its name, and the phase as its caption: "Downloading 42%" (tabular figures),
+  "Checking", "Setting up", then a check and "Ready". It isn't a button: nothing opens yet. A filter matches its name.
+- **The ring** is 34px, drawn 5px outside the icon so the row lays out as if it weren't there: a 1.5px `bg-emphasis`
+  track and an `fg-tertiary` arc. Downloading fills the arc to the percent from the top (240ms ease-out per update);
+  Checking and Setting up turn a quarter arc at constant speed (the whole ring turns, a transform); Ready closes it.
+  Grey throughout: amber would say the user is needed, and nothing waits on them.
+- **Cancel** is a ghost button at the row's right, shown on hover or keyboard focus, as the row menu's … is.
+- **A failure** turns the ring red, the row's one red thing; the caption becomes the reason in `fg-secondary`, one line,
+  with the rest in a tooltip; Try again (secondary) and Dismiss (ghost) sit at the right. Try again's new install
+  takes the tile's place.
+- **The handover:** once added, the tile shows Ready for 700ms, then the suite's row takes its place: same position,
+  same name and the same "Ready" caption with its check, while the ring fades out (240ms). The caption becomes the
+  description 3 seconds after it was added.
+- **Motion:** the tile fades in where it joins (`.appear`). Under reduced motion nothing turns: the quarter arc hides,
+  the percent fills without easing, and the caption carries the phase in words.
 
 ### Browser surfaces
 These are part of the design, not leftovers:

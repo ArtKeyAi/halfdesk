@@ -11,8 +11,8 @@ import { useMarketSetup, useMarketUpdate, useSubmission } from './store';
 import { SubmitDialog } from './submit-dialog';
 
 /**
- * An install or update the orchestrator has downloaded and checked: its import shows on the Suites page, in the same
- * progress dialog and review as any import, so the user picks the mode there (Manual for a new suite).
+ * An update the orchestrator has downloaded and checked: its import shows on the Suites page, in the same progress
+ * dialog and review as any import, where it merges with the user's own changes. (An install has no review: M11.)
  */
 export function showMarketImport(info: ImportInfo): void {
   requestImportFollow(info);
