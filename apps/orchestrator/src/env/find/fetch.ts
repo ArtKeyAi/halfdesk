@@ -167,6 +167,8 @@ export interface FetchedPage {
   url: string;
   text: string;
   truncated: boolean;
+  /** M11: an HTML page's own source, for reading its head (the setup chat's profile card). */
+  html?: string;
 }
 
 const TEXT_TYPE = /^(text\/[\w.+-]+|application\/(json|xml|xhtml\+xml|x-yaml|yaml|[\w.-]+\+(json|xml)))$/;
@@ -219,7 +221,7 @@ export async function fetchPage(raw: string, deps: FetchDeps, outer?: AbortSigna
     const body = new TextDecoder().decode(Buffer.concat(parts));
     const text = type.includes('html') ? htmlToText(body, url) : body.trim();
     const truncated = text.length > FETCH_LIMITS.textChars;
-    return { url, text: truncated ? text.slice(0, FETCH_LIMITS.textChars) : text, truncated };
+    return { url, text: truncated ? text.slice(0, FETCH_LIMITS.textChars) : text, truncated, ...(type.includes('html') ? { html: body } : {}) };
   }
 }
 

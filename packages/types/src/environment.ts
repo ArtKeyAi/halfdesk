@@ -33,6 +33,15 @@ export const CompanyBasics = z.object({
   country: z.string().max(100),
   currency: z.string().max(10),
   language: z.string().max(100),
+  // M11: the rest of the shared "About you" profile (`profile:` parts voice, audience and brand), reused by every suite.
+  /** Voice: the tone, and words to use or avoid. */
+  voice: z.string().max(2000).optional(),
+  /** Who they serve. */
+  audience: z.string().max(2000).optional(),
+  /** An https image of their logo. */
+  logo: z.string().max(1000).optional(),
+  /** Brand colours, as hex. */
+  colors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).max(6).optional(),
 });
 export type CompanyBasics = z.infer<typeof CompanyBasics>;
 

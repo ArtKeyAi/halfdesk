@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { KeyName } from './environment';
+import { CompanyBasics, KeyName } from './environment';
 import type { Contract } from './rpc';
-import { ServiceId } from './setup';
-import { SuiteId } from './suites';
+import { FirstWin, ProfilePart, ServiceId, SetupQuestion } from './setup';
+import { InputValue, SuiteId } from './suites';
 
 /**
  * M11: the services a suite connects to, as the connect card shows them: the suite's `services:` merged with the
@@ -67,6 +67,87 @@ export type KeyCheckResult = z.infer<typeof KeyCheckResult>;
 
 const service = z.object({ suiteId: SuiteId, service: ServiceId });
 
+// ---- The setup chat (M11): one shared flow for every suite, from `declares.onboarding` ----------------------------
+
+/** `done`: answered; `later`: skipped for now (it's left on the checklist); `todo`: not reached yet. */
+export const SetupStepState = z.enum(['todo', 'done', 'later']);
+export type SetupStepState = z.infer<typeof SetupStepState>;
+
+/**
+ * The setup chat's steps, in order, only those the suite declares: the shared profile, the features, connecting what
+ * the picked features need, each question, and the optional first result. Ids: `profile`, `features`, `connect`,
+ * `q:<saves>`, `firstWin`.
+ */
+export const SetupStep = z.discriminatedUnion('kind', [
+  /** `known`: the About you profile already has what it needs (from another suite), so one tap confirms it. */
+  z.object({ kind: z.literal('profile'), id: z.literal('profile'), state: SetupStepState, parts: z.array(ProfilePart), known: z.boolean() }),
+  z.object({ kind: z.literal('features'), id: z.literal('features'), state: SetupStepState }),
+  /** The services the picked features need, by id. */
+  z.object({ kind: z.literal('connect'), id: z.literal('connect'), state: SetupStepState, services: z.array(ServiceId) }),
+  z.object({ kind: z.literal('question'), id: z.string(), state: SetupStepState, question: SetupQuestion, answer: InputValue.nullable() }),
+  z.object({ kind: z.literal('firstWin'), id: z.literal('firstWin'), state: SetupStepState, firstWin: FirstWin }),
+]);
+export type SetupStep = z.infer<typeof SetupStep>;
+
+export const SetupFeature = z.object({
+  id: z.string(),
+  title: z.string(),
+  unlocks: z.string().nullable(),
+  recommended: z.boolean(),
+  /** Picked: the person's choice, or the recommended ones until they choose. */
+  on: z.boolean(),
+  /** Its services, by id, connected or not (any one of a group meets it). */
+  services: z.array(ServiceId),
+});
+export type SetupFeature = z.infer<typeof SetupFeature>;
+
+/** One thing left, for the dashboard's "Setup · N things left" checklist; each opens its connect card or question. */
+export const SetupLeft = z.object({
+  id: z.string(),
+  kind: z.enum(['profile', 'service', 'question']),
+  title: z.string(),
+  /** A service's id (`kind: service`). */
+  service: ServiceId.nullable(),
+  /** Set to Later. */
+  later: z.boolean(),
+});
+export type SetupLeft = z.infer<typeof SetupLeft>;
+
+export const SetupState = z.object({
+  suiteId: SuiteId,
+  /** False when the suite declares no setup (no `profile`, `features`, `services` or `setup.questions`). */
+  has: z.boolean(),
+  steps: z.array(SetupStep),
+  features: z.array(SetupFeature),
+  /** The step to ask next; null when every step is answered or set to Later. */
+  next: z.string().nullable(),
+  /** "3 of 5 · about 1 minute left". */
+  progress: z.object({ done: z.number().int(), total: z.number().int(), minutesLeft: z.number().int() }),
+  /** "Skip setup": the dashboard shows; the checklist and Continue setup still offer what's left. */
+  skipped: z.boolean(),
+  /** The setup chat hasn't been opened yet: the suite's first open shows it. */
+  fresh: z.boolean(),
+  left: z.array(SetupLeft),
+  /** The dashboard's checklist was dismissed. */
+  dismissed: z.boolean(),
+});
+export type SetupState = z.infer<typeof SetupState>;
+
+/** What reading a website found, for the profile card (Looks good / Edit). Empty strings: not found. */
+export const SiteProfile = z.object({
+  name: z.string(),
+  website: z.string(),
+  description: z.string(),
+  language: z.string(),
+  /** An https image: the site's touch icon, logo or share image. */
+  logo: z.string(),
+  /** Hex colours, most used first. */
+  colors: z.array(z.string()),
+});
+export type SiteProfile = z.infer<typeof SiteProfile>;
+
+const step = z.object({ suiteId: SuiteId, step: z.string().min(1).max(120) });
+
 export const servicesApi = {
   /** The suite's services, merged with the catalog, each with how it's connected now. */
   'services.list': { params: z.object({ suiteId: SuiteId }), result: z.array(SuiteService) },
@@ -87,5 +168,24 @@ export const servicesApi = {
   'services.check': { params: service, result: KeyCheckResult },
   /** "Later" in setup or the popup: it's asked again when it's needed. False takes it back. */
   'services.later': { params: service.extend({ later: z.boolean() }), result: SuiteService },
+
+  /** The suite's setup chat and checklist: its steps, what's next, progress and what's left. */
+  'setup.get': { params: z.object({ suiteId: SuiteId }), result: SetupState },
+  /**
+   * Answers a step: `features` takes the picked ids, a question its value; `profile`, `connect` and `firstWin` take
+   * none (the profile is saved with `company.set`, services through the connect card, the first result is a run).
+   */
+  'setup.answer': {
+    params: step.extend({ features: z.array(z.string()).optional(), value: InputValue.optional() }),
+    result: SetupState,
+  },
+  /** Later on a step: it's skipped for now and stays on the checklist. */
+  'setup.later': { params: step, result: SetupState },
+  /** "Skip setup" (true), or Continue setup (false). */
+  'setup.skip': { params: z.object({ suiteId: SuiteId, skipped: z.boolean() }), result: SetupState },
+  /** Hides (or shows again) the dashboard's checklist. */
+  'setup.dismiss': { params: z.object({ suiteId: SuiteId, dismissed: z.boolean() }), result: SetupState },
+  /** Reads a website (https, public hosts only) for the profile card: its name, what it does, logo and colours. */
+  'setup.readSite': { params: z.object({ url: z.string().min(3).max(500) }), result: SiteProfile },
 } satisfies Contract;
 export type ServicesApi = typeof servicesApi;

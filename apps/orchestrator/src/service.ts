@@ -53,6 +53,9 @@ import { serverUrlOf } from './market/client';
 import { openCatalog } from './services/catalog';
 import { createServices } from './services';
 import { createServicesHelper } from './services/helper';
+import { createSetup } from './services/setup';
+import { serviceStates } from './services/state';
+import { requirementsFor } from './suites/requirements';
 import { createUpdatesHandlers } from './updates/handlers';
 import { createAppSettingsHandlers } from './app-settings';
 import { cleanupLegacy, legacyNotice } from './suites/legacy';
@@ -210,6 +213,16 @@ export function createService({
   const serviceConnect = { signedIn: (id: string) => mcpAuth.signedIn(id), authHeader: (id: string) => mcpAuth.authHeader(id) };
   const serviceHandlers = createServices({ context, catalog, entry: internals.entry, connect: serviceConnect });
   context.servicesHelper = createServicesHelper({ context, entry: internals.entry, connect: serviceConnect });
+  // M11: the shared setup chat and the dashboard's checklist.
+  const setupHandlers = createSetup({
+    context,
+    async read(suiteId) {
+      const checked = await requirementsFor(context, internals.entry(suiteId), serviceConnect);
+      if (!checked) throw new Error("The suite doesn't load, so its setup can't be read.");
+      const onboarding = checked.suite.declares.onboarding;
+      return { onboarding, services: serviceStates(onboarding, checked.items, catalog.current()) };
+    },
+  });
   // M8: the marketplace hands checked packages to the import review.
   const { closeAll: closeMarket, ...marketHandlers } = createMarketService(context, imports, marketOptions);
   const connect: ReturnType<typeof createConnect> | null = createConnect({ context, suites: internals });
@@ -295,6 +308,7 @@ export function createService({
     // M8: the marketplace (T4a) and the chat's way to the app's own updates (T3).
     ...marketHandlers,
     ...serviceHandlers,
+    ...setupHandlers,
     ...createUpdatesHandlers(context),
     // The app's own settings (start at login, the theme): the chat asks main.
     ...createAppSettingsHandlers({ emit: context.emit }),
