@@ -254,7 +254,7 @@ export const orchestratorApi = {
   'ask.get': { params: none, result: AskState },
   /** From the app or a slash command; from the chat's agent behind a confirm card when it asks less. Never a dashboard or another agent. */
   'ask.set': { params: z.object({ level: AskLevel }), result: AskState },
-  /** Removes a rule from "Allowed without asking": the app chat's (suiteId null) or a suite's. */
+  /** Takes a rule off the "Allowed without asking" list: the app chat's (suiteId null) or a suite's. */
   'ask.forget': { params: z.object({ suiteId: SuiteId.nullable(), ruleId: z.string().min(1) }), result: AskState },
 
   /** Asks the suite's chat agent to write a `suite.yaml` for a suite that has none ("Optimize into steps"). */
