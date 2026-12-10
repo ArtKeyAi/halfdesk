@@ -53,15 +53,20 @@ export interface RequirementsInput {
   browser?: BrowserState | null;
 }
 
-/** M10: what's left of the browser setup, in words; null once a token is saved (tested or not). */
+/**
+ * M10, M12: what's left of the browser setup, in words; null once it counts as connected: the extension paired or a
+ * code is saved (`test`, not tried yet), or the last test or connection worked (`ready`). A run waits for the rest.
+ */
 const BROWSER_DETAIL: Record<BrowserState, string | null> = {
   'no-browser': 'Chrome or Edge isn\'t on this computer',
-  install: 'The Playwright extension isn\'t installed',
-  connect: 'Not connected yet',
+  install: 'Halfdesk\'s browser extension isn\'t installed',
   test: null,
   ready: null,
   failed: 'The last connection failed',
 };
+
+/** M12: the browser counts as connected (setup's connect step, a run's wait). */
+export const browserConnected = (state: BrowserState | null | undefined): boolean => !!state && BROWSER_DETAIL[state] === null;
 
 const fix = (action: RequirementFix['action'], label: string, target: string | null = null): RequirementFix => ({ action, label, target });
 const SKIP = fix('skip', 'Run without it');

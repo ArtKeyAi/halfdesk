@@ -1,6 +1,6 @@
 import { BROWSER_REQUIREMENT, BROWSER_RULES } from '@halfdesk/suite';
 
-/** M10: the proxy's side of the person's own browser (Playwright MCP through its extension). */
+/** M10: the proxy's side of the person's own browser (Playwright MCP through Halfdesk's extension). */
 
 export { BROWSER_REQUIREMENT };
 
@@ -16,10 +16,13 @@ export const BROWSER_INSTRUCTIONS = [
   "Sending, buying, publishing and deleting in the browser need the person's approval first: the suite's gated action, `ask_approval` in a run, or a yes in the chat.",
 ].join(' ');
 
-/** Playwright's ways of saying the extension isn't reachable, which a new token or a test fixes. */
-const TROUBLE = [/extension did not connect/i, /extension not found in/i, /extension not connected/i, /extension disconnected before/i, /executable not found/i];
+/**
+ * Playwright's ways of saying the extension can't be reached (turned off, not installed, the browser closed), which
+ * the extension's next hello, a connection code or a test fixes.
+ */
+const TROUBLE = [/extension did not connect/i, /extension not found in/i, /extension not connected/i, /extension disconnected/i, /executable not found/i];
 
-/** The failure's first line when it means the browser isn't connected; null for any other tool error. */
+/** The failure's first line when it means the browser isn't connected (a run then waits for it); null for any other tool error. */
 export function browserTrouble(text: string): string | null {
   if (!TROUBLE.some((pattern) => pattern.test(text))) return null;
   return text.split(/\r?\n/).find((line) => line.trim() && TROUBLE.some((pattern) => pattern.test(line)))?.replace(/^(Error:\s*)+/, '').trim() ?? text.trim();

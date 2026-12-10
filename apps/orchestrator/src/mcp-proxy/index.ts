@@ -82,11 +82,9 @@ function newScope(context: ServiceContext, options: { suiteId: string; suite: Su
 function connect(scope: Scope, server: string): Promise<Upstream> {
   let conn = scope.conns.get(server);
   if (!conn) {
-    const spec = scope.specs.get(server);
-    if (!spec) return Promise.reject(new Error(`The MCP server ${server} isn't available here.`));
     const env: Record<string, string> = scope.suite.declares.hasBin ? { PATH: binPath(scope.folder) } : {};
-    conn = freshSpec(scope, server, spec)
-      .then((fresh) => connectUpstream(fresh, scope.folder, env))
+    conn = launchOf(scope, server)
+      .then((spec) => connectUpstream(spec, scope.folder, env))
       .then((upstream) => {
       noteListed(scope, server, upstream.tools);
       // Closed while it connected: nobody will use it.
@@ -98,6 +96,24 @@ function connect(scope: Scope, server: string): Promise<Upstream> {
     conn.catch(() => scope.conns.get(server) === conn && scope.conns.delete(server));
   }
   return conn;
+}
+
+/** What a new connection to the server starts: the browser's launch as it is now, or the session's spec. */
+async function launchOf(scope: Scope, server: string): Promise<McpLaunch> {
+  if (isBrowser(scope, server)) return browserSpec(scope);
+  const spec = scope.specs.get(server);
+  if (!spec) throw new Error(`The MCP server ${server} isn't available here.`);
+  return freshSpec(scope, server, spec);
+}
+
+/**
+ * M12: the person's browser, launched as it's set up now. Read again for each new connection (the first, or the next
+ * after the extension couldn't be reached), so a run that waited for the browser goes on with its new pairing or code.
+ */
+async function browserSpec(scope: Scope): Promise<McpLaunch> {
+  const launch = await scope.context.browser?.upstream({ suiteId: scope.suiteId, suiteName: scope.suite.name, vision: scope.effective.browser === 'vision' });
+  if (!launch) throw new Error("The person's browser isn't set up in Halfdesk yet: browser_setup shows them the setup card.");
+  return launch;
 }
 
 /** M11: a server whose sign-in was refused gets the token it has now (after the user signed in again). */
@@ -159,10 +175,9 @@ const isResult = (value: Upstream | ToolResult): value is ToolResult => 'content
 
 /**
  * M11: a call that comes while the run waits for the user to connect something waits too, up to the bridge's wait;
- * then it says so (the agent calls again). Null once nothing is waited for.
+ * then it says so (the agent calls again). Null once nothing is waited for. `waiting`: a wait this call just started.
  */
-async function connectHold(run: ProxyRun, signal: AbortSignal): Promise<ToolResult | null> {
-  const waiting = run.state.connecting;
+async function connectHold(run: ProxyRun, signal: AbortSignal, waiting = run.state.connecting): Promise<ToolResult | null> {
   if (!waiting) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), Math.min(HOLD_MS, run.kit.toolWaitMs))));
@@ -275,14 +290,37 @@ async function proxiedCall(scope: Scope, server: string, tool: string, args: Rec
 export const CHAT_READS_ONLY =
   "In a chat, only this server's read-only tools are here. Tools that change something run in a workflow or an action, where the app asks first.";
 
-/** M10: a browser call. A failure to reach the extension marks the setup failed, so Connect and the run card show it. */
+/** M10: a browser call. M11: one that comes while the run waits for a connection waits too. */
 async function browserCall(scope: Scope, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
   if (HIDDEN_BROWSER_TOOLS.has(tool)) return toolFailure(`${tool} isn't available: it could read the person's cookies or saved data.`);
+  const held = scope.run ? await connectHold(scope.run, signal) : null;
+  if (held) return held;
   const result = await (await connect(scope, BROWSER_SERVER)).call(tool, args, signal);
   const trouble = result.isError ? browserTrouble(textOf(result)) : null;
-  if (!trouble) return result;
-  void scope.context.browser?.noteFailure(trouble).catch(() => {});
-  return toolFailure(`${trouble}\nHalfdesk: the person's browser isn't connected. Stop using the browser in this run and say so in your result; they can set it up again in Halfdesk (Settings → Browser).`);
+  return trouble ? browserLost(scope, tool, trouble, signal) : result;
+}
+
+/**
+ * M12: the extension couldn't be reached. The setup shows it failed (Connect, the run card), the next call starts a
+ * fresh Playwright MCP with the launch as it is then, and a run waits for the person to connect their browser
+ * (`connectFirst`, like a refused sign-in): this call waits like any call while the run waits, then says to call again.
+ * A chat's agent is told to show the setup card.
+ */
+async function browserLost(scope: Scope, tool: string, trouble: string, signal: AbortSignal): Promise<ToolResult> {
+  const conn = scope.conns.get(BROWSER_SERVER);
+  scope.conns.delete(BROWSER_SERVER);
+  void conn?.then((upstream) => upstream.close()).catch(() => {});
+  // Noted first, so the run's wait sees the browser isn't connected.
+  await scope.context.browser?.noteFailure(trouble).catch(() => {});
+  const run = scope.run;
+  if (!run) {
+    return toolFailure(
+      `${trouble}\nHalfdesk: the person's browser isn't connected. Call browser_setup to show them the setup card, and wait for them to finish it before you use the browser again.`,
+    );
+  }
+  const waiting = connectFirst(run.kit, run.record, run.state, { before: `${BROWSER_SERVER}: ${tool}` });
+  const held = await connectHold(run, signal, waiting);
+  return held ?? toolFailure(`${trouble}\nHalfdesk: call ${tool} again with the same arguments.`);
 }
 
 async function serverTools(scope: Scope, server: string): Promise<BridgeTool[]> {
@@ -331,8 +369,8 @@ export interface ProxyOptions {
  */
 export async function openProxy(context: ServiceContext, options: ProxyOptions): Promise<McpProxy> {
   const { suiteId, suite, folder, label, run } = options;
-  const upstreams = [...options.upstreams, ...(await browserUpstream(context, options))];
-  if (upstreams.length === 0) return { servers: [], owns: () => false, close: async () => {} };
+  const names = [...options.upstreams.map((upstream) => upstream.name), ...((await browserOffered(context, options)) ? [BROWSER_SERVER] : [])];
+  if (names.length === 0) return { servers: [], owns: () => false, close: async () => {} };
   let scope: Scope | undefined;
   if (run) {
     let scopes = runScopes.get(context);
@@ -347,22 +385,22 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
   }
   const own = scope;
   own.refs += 1;
-  for (const upstream of upstreams) if (!own.specs.has(upstream.name)) own.specs.set(upstream.name, upstream);
+  for (const upstream of options.upstreams) if (!own.specs.has(upstream.name)) own.specs.set(upstream.name, upstream);
   const bridge = await context.bridge();
-  const accesses: BridgeAccess[] = upstreams.map((upstream) =>
+  const accesses: BridgeAccess[] = names.map((name) =>
     bridge.open({
-      label: `${label}:${upstream.name}`,
-      name: upstream.name,
+      label: `${label}:${name}`,
+      name,
       tools: [],
-      load: () => serverTools(own, upstream.name),
-      ...(isBrowser(own, upstream.name) ? { instructions: BROWSER_INSTRUCTIONS } : run ? {} : { instructions: CHAT_READS_ONLY }),
+      load: () => serverTools(own, name),
+      ...(isBrowser(own, name) ? { instructions: BROWSER_INSTRUCTIONS } : run ? {} : { instructions: CHAT_READS_ONLY }),
     }),
   );
   let closed = false;
   return {
     servers: accesses.map((access) => access.launch),
     owns(agentId, toolName) {
-      return upstreams.some((upstream) => (listedTools(context, suiteId)[upstream.name] ?? []).some((tool) => agentToolName(agentId, tool.name, upstream.name) === toolName));
+      return names.some((name) => (listedTools(context, suiteId)[name] ?? []).some((tool) => agentToolName(agentId, tool.name, name) === toolName));
     },
     async close() {
       if (closed) return;
@@ -374,17 +412,16 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
 }
 
 /**
- * M10: the person's own browser for a suite that declares `browser:` and whose pinned settings allow it, unless the
- * person chose "Run without it" or hasn't saved the extension's token (then a run doesn't start: it's a requirement).
+ * M10: whether the session gets the person's own browser: the suite declares `browser:` and its pinned settings allow
+ * it, unless the person chose "Run without it". M12: its launch is read when it connects (`browserSpec`), so a run
+ * that waited for the browser (a requirement it can connect on the spot) has it once it's connected.
  */
-async function browserUpstream(context: ServiceContext, options: ProxyOptions): Promise<McpLaunch[]> {
+async function browserOffered(context: ServiceContext, options: ProxyOptions): Promise<boolean> {
   const { suiteId, suite, run } = options;
-  if (!suite.declares.browser || !context.browser) return [];
-  if (readSetup(context.dataDir, suiteId).skip?.includes(BROWSER_REQUIREMENT)) return [];
+  if (!suite.declares.browser || !context.browser) return false;
+  if (readSetup(context.dataDir, suiteId).skip?.includes(BROWSER_REQUIREMENT)) return false;
   const effective = options.effective ?? (run ? await effectiveForRun(run.kit, run.record, suite) : await effectiveFor(context.dataDir, suiteId, suite));
-  if (!effective.browser) return [];
-  const launch = await context.browser.upstream({ suiteId, suiteName: suite.name, vision: effective.browser === 'vision' });
-  return launch ? [launch] : [];
+  return !!effective.browser;
 }
 
 /**

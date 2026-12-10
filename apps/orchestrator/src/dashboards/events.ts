@@ -67,6 +67,8 @@ export function createFrames(context: ServiceContext, secrets: SecretsCache) {
           return;
         case 'keys.changed':
         case 'mcp.changed':
+        // M12: the browser connected or not: "Connect your browser" comes and goes on the checklist.
+        case 'browser.changed':
           void context
             .call('suites.list', {})
             .then((suites) => suites.forEach((suite) => send(suite.id, { type: 'changed', what: 'setup' })))

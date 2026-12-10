@@ -410,7 +410,10 @@ export function createDevHost(options: DevHostOptions) {
 
 export type DevHost = ReturnType<typeof createDevHost>;
 
-/** M11: the setup a first open shows, with no progress yet and a service connected when keys.env has all its keys. */
+/**
+ * M11: the setup a first open shows, with no progress yet and a service connected when keys.env has all its keys. M12:
+ * the browser shows as not connected yet (the dev server doesn't drive one).
+ */
 function devSetup(loaded: Suite, real: ReadonlySet<string>): SetupState {
   const onboarding = loaded.declares.onboarding;
   const services = (onboarding?.services ?? []).map((service) => {
@@ -420,5 +423,5 @@ function devSetup(loaded: Suite, real: ReadonlySet<string>): SetupState {
   });
   const store = { later: [], done: [], laterSteps: [], answers: {}, features: null, opened: false, skipped: false, dismissed: false };
   const profile = { name: '', website: '', description: '', country: '', currency: '', language: '' };
-  return setupState({ suiteId: DEV_SUITE_ID, onboarding, services, store, profile });
+  return setupState({ suiteId: DEV_SUITE_ID, onboarding, services, store, profile, browser: loaded.declares.browser ? { connected: false } : null });
 }

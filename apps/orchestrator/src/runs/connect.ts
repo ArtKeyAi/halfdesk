@@ -6,23 +6,27 @@ import { missingRefusal, requirementsFor } from '../suites/requirements';
 import { syncWaiting, type Live, type RunKit } from './kit';
 
 /**
- * M11 just in time: a run that needs something the user can connect on the spot (a service, a key, an MCP sign-in)
- * waits for it instead of failing. The run reads "Waiting for ElevenLabs", the app shows the connect card in a popup
- * with a notification (`attention`'s `connect` item), and once it's connected the run goes on by itself. Anything else
- * that's missing (a tool, a file) still fails the run, as before.
+ * M11 just in time: a run that needs something the user can connect on the spot (a service, a key, an MCP sign-in, and
+ * M12 the person's browser) waits for it instead of failing. The run reads "Waiting for ElevenLabs", the app shows the
+ * connect card in a popup with a notification (`attention`'s `connect` item), and once it's connected the run goes on
+ * by itself. Anything else that's missing (a tool, a file) still fails the run, as before.
  */
 
 export type ConnectResult = 'ready' | 'stopped' | { refusal: string };
 
 /** What the connect card fixes on the spot. */
-export const connectable = (item: Pick<RequirementItem, 'kind'>): boolean => item.kind === 'key' || item.kind === 'mcp';
+export const connectable = (item: Pick<RequirementItem, 'kind'>): boolean => item.kind === 'key' || item.kind === 'mcp' || item.kind === 'browser';
 
 /** How often a wait looks again without an event (a key added from another app, a sign-in that expired). */
 const RECHECK_MS = 15_000;
 /** The events after which a wait looks again at what's connected. */
 const RECHECK_ON = new Set(['suites.changed', 'mcp.changed', 'keys.changed', 'browser.changed', 'services.changed']);
 
-const needOf = (item: RequirementItem): ConnectNeed => ({ id: item.id, kind: item.kind === 'key' ? 'key' : 'mcp', name: item.name, title: item.title, why: item.why });
+/** M12: the browser's title reads in a sentence: "Waiting for your browser", "Studio needs your browser to continue". */
+const needOf = (item: RequirementItem): ConnectNeed =>
+  item.kind === 'browser'
+    ? { id: item.id, kind: 'browser', name: item.name, title: 'your browser', why: item.why }
+    : { id: item.id, kind: item.kind === 'key' ? 'key' : 'mcp', name: item.name, title: item.title, why: item.why };
 
 /**
  * What the run is missing now: the requirements it can't go without, plus `also` (an action's `needs`: services or keys,
@@ -137,5 +141,9 @@ function waitFor(kit: RunKit, record: RunRecord, state: Live, needs: ConnectNeed
  */
 export function connectWaitText(record: Pick<RunRecord, 'connect'>): string | null {
   if (!record.connect) return null;
-  return `Waiting for the user to connect ${connectNames(record.connect.needs)}: Halfdesk asked them. Don't work around it or use another service. Call again with the same arguments; it goes on once it's connected.`;
+  const { needs } = record.connect;
+  // The agent hears about the person's browser, not its own.
+  const names = connectNames(needs.map((need) => (need.kind === 'browser' ? { title: 'their browser' } : need)));
+  const other = needs.every((need) => need.kind === 'browser') ? 'another way' : 'another service';
+  return `Waiting for the user to connect ${names}: Halfdesk asked them. Don't work around it or use ${other}. Call again with the same arguments; it goes on once it's connected.`;
 }

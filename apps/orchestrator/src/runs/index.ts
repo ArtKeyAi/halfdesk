@@ -183,7 +183,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
 
   /**
    * The suite, once it loads and has what it needs: setup, tools, files and dependencies. M11: a missing key or MCP
-   * sign-in doesn't refuse the start; the run waits for the user to connect it (`connect.ts`).
+   * sign-in (M12: or the person's browser) doesn't refuse the start; the run waits for the user to connect it (`connect.ts`).
    */
   async function loadRunnable(item: SuiteEntry): Promise<Suite> {
     const loaded = await loadSuite(item.folder);

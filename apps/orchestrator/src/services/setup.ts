@@ -1,6 +1,7 @@
 import type { InputValue, SetupState, SuiteOnboarding } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
+import { browserConnected } from '../suites/requirements';
 import { setupState, type ServiceState } from './state';
 import { readSite } from './site';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
@@ -17,9 +18,12 @@ type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' |
 
 export interface SetupDeps {
   context: ServiceContext;
-  /** The suite's onboarding and its services' states, read now. */
-  read(suiteId: string): Promise<{ onboarding: SuiteOnboarding | undefined; services: ServiceState[] }>;
+  /** The suite's onboarding and its services' states, read now, and (M12) whether it declares `browser:`. */
+  read(suiteId: string): Promise<{ onboarding: SuiteOnboarding | undefined; services: ServiceState[]; browser: boolean }>;
 }
+
+/** M12: Later on the setup chat's browser card puts the browser on the checklist, as a service's Later does. */
+const BROWSER_STEP = 'browser';
 
 /** Answers and choices come from the person: the setup chat in the app, or a dashboard's checklist (dismiss only). */
 function fromThePerson(origin: CallOrigin | undefined): void {
@@ -28,8 +32,16 @@ function fromThePerson(origin: CallOrigin | undefined): void {
 
 export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMethod> {
   async function state(suiteId: string): Promise<SetupState> {
-    const { onboarding, services } = await read(suiteId);
-    return setupState({ suiteId, onboarding, services, store: readOnboarding(context.dataDir, suiteId), profile: context.settings.get().company });
+    const { onboarding, services, browser } = await read(suiteId);
+    const connected = browser && context.browser ? browserConnected((await context.browser.state()).state) : false;
+    return setupState({
+      suiteId,
+      onboarding,
+      services,
+      store: readOnboarding(context.dataDir, suiteId),
+      profile: context.settings.get().company,
+      browser: browser ? { connected } : null,
+    });
   }
   async function change(suiteId: string, apply: (current: OnboardingFile) => OnboardingFile): Promise<SetupState> {
     updateOnboarding(context.dataDir, suiteId, (current) => ({ ...apply(current), opened: true }));
@@ -76,6 +88,7 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
 
     'setup.later': async ({ suiteId, step }, origin?: CallOrigin) => {
       fromThePerson(origin);
+      if (step === BROWSER_STEP) return change(suiteId, (current) => ({ ...current, later: adding(current.later, BROWSER_STEP) }));
       return change(suiteId, (current) => ({ ...current, laterSteps: adding(current.laterSteps, step) }));
     },
 

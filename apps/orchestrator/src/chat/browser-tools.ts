@@ -4,10 +4,12 @@ import { inputSchema, type BridgeTool } from '../bridge';
 import { askFirst, type ChatToolHooks } from './tools';
 
 /**
- * M10: the chat's side of Settings → Browser, the person's own browser for suites with `browser:`. Status, the setup
- * card (the stepper, with the secure token field: the token never passes through the chat), opening the extension's
- * pages, the test, and the browser and profile in use. Switching the profile (whose logins agents act with) and
- * forgetting the token follow the chat's ask level (M9's `askFirst`). A turn a dashboard's message started does none.
+ * M10, M12: the chat's side of Settings → Browser, the person's own browser for suites with `browser:`. Status, the
+ * setup card (the stepper: install Halfdesk's extension, which pairs with the app by itself, then test it), opening the
+ * extension's pages, the test, and the browser and profile in use. Nothing is copied: the connection code is only a
+ * fallback the person pastes into the card's own field in the app, never the chat (no tool here takes one). Switching
+ * the profile (whose logins agents act with) and forgetting the code follow the chat's ask level (M9's `askFirst`). A
+ * turn a dashboard's message started does none.
  */
 
 export const ONLY_YOU_BROWSER = "Only you set up the browser: a dashboard's message can't. Ask in your own words, or use Settings → Browser.";
@@ -26,15 +28,15 @@ const ProfileParams = z.object({
 
 const browserName = (browser: string) => (browser === 'msedge' ? 'Microsoft Edge' : 'Google Chrome');
 
-/** What the agent gets: the state and what to do next, never the token. */
+/** What the agent gets: the state and what to do next, never a code. */
 function forChat(status: BrowserStatus) {
   const next: Record<BrowserStatus['state'], string> = {
     'no-browser': `${browserName(status.browser)} isn't on this computer: pick the other browser (browser_set_profile) or install it.`,
-    install: 'Step 1: install the Playwright extension (browser_setup shows the card; browser_open_store opens its store page).',
-    connect: "Step 2: paste the extension's token into the secure field on the setup card (browser_setup). Never ask for it in the chat.",
-    test: 'Step 3: test it (browser_test).',
+    install:
+      "Step 1: install Halfdesk's browser extension; it pairs with Halfdesk by itself, nothing to copy (browser_setup shows the card; browser_open_store opens the page to add it).",
+    test: 'Connected: suites can use the browser. Step 2: test it (browser_test) to see a tab open in its group.',
     ready: 'Ready: suites can use the browser.',
-    failed: 'The last test failed: show the setup card (browser_setup) to reconnect.',
+    failed: "The last connection failed: show the setup card (browser_setup) so the person can check the extension is on, then test it (browser_test).",
   };
   return { ...status, browserName: browserName(status.browser), next: next[status.state] };
 }
@@ -54,7 +56,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_status',
       description:
-        "Where the person's browser stands for suites that use it (browser: in suite.yaml): which browser and profile, whether the Playwright extension is installed, whether its token is saved (never the token itself), the last test, the setup state (no-browser, install, connect, test, ready, failed), what to do next, and the suites that use it.",
+        "Where the person's browser stands for suites that use it (browser: in suite.yaml): which browser and profile, whether Halfdesk's extension is installed and paired, whether a fallback connection code is saved (never the code itself), the last test, the setup state (no-browser, install, test, ready, failed), what to do next, and the suites that use it.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         return forChat(await status());
@@ -63,7 +65,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_setup',
       description:
-        "Shows the browser setup card in the chat: 1. install the Playwright extension, 2. connect it once (the person pastes its token into the card's secure field: it goes straight to the keychain, never through the chat), 3. test it. Call it when the person asks to set up or reconnect their browser, or when a browser tool says the browser isn't connected.",
+        "Shows the browser setup card in the chat: 1. install Halfdesk's browser extension (it pairs with Halfdesk by itself: nothing to copy), 2. test it. Call it when the person asks to set up or reconnect their browser, or when a browser tool says the browser isn't connected; then wait for them to finish it before you use the browser again. Never ask for a code in the chat.",
       inputSchema: inputSchema(SuiteParams),
       async run(args) {
         const { suite } = parse(SuiteParams, 'browser_setup', args);
@@ -76,7 +78,8 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     },
     {
       name: 'browser_open_store',
-      description: "Opens the Playwright extension's Chrome Web Store page in the person's browser and profile, so they can click Add to Chrome (step 1).",
+      description:
+        "Step 1: opens the page to add Halfdesk's browser extension in the person's browser and profile: its Chrome Web Store page (Add to Chrome), or chrome://extensions to load it while it isn't published (the setup card shows the steps).",
       inputSchema: inputSchema(z.object({})),
       async run() {
         yours();
@@ -86,7 +89,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_open_manage',
       description:
-        "Opens the extension's Manage clients page in the person's browser, which shows its token (step 2). They copy it into the secure field on the setup card (browser_setup), never into the chat.",
+        "The fallback, only when the extension doesn't pair by itself (a policy blocks it): opens the extension's own page in the person's browser, which shows its connection code. They paste it into the setup card's \"Use a connection code instead\" field in Halfdesk (browser_setup), never into the chat.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         yours();
@@ -95,7 +98,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     },
     {
       name: 'browser_test',
-      description: "Tests the connection (step 3): opens one tab in the suite's tab group in the person's browser. Answers with the result.",
+      description: "Tests the connection (step 2): opens one tab in the suite's tab group in the person's browser. Answers with the result.",
       inputSchema: inputSchema(SuiteParams),
       async run(args) {
         const { suite } = parse(SuiteParams, 'browser_test', args);
@@ -115,7 +118,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_set_profile',
       description:
-        "Changes which browser and profile suites drive (its logins are the ones the agents act with). Depending on the person's ask level it runs at once (with Undo) or waits for their click on a card. Each profile has its own extension and token, so setup may start again.",
+        "Changes which browser and profile suites drive (its logins are the ones the agents act with). Depending on the person's ask level it runs at once (with Undo) or waits for their click on a card. The extension must be installed in that profile too, so setup may start again.",
       inputSchema: inputSchema(ProfileParams),
       async run(args) {
         const params = parse(ProfileParams, 'browser_set_profile', args);
@@ -137,7 +140,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_forget',
       description:
-        "Removes the extension's token from the keychain, so suites can't use the browser until it's connected again. Depending on the person's ask level it runs at once or waits for their click on a card.",
+        "Removes the saved connection code (the fallback) from the keychain. An extension that pairs by itself stays connected. Depending on the person's ask level it runs at once or waits for their click on a card.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         yours();
@@ -145,7 +148,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
           hooks,
           'browser.forget',
           {},
-          { title: 'Disconnect your browser', detail: "Removes the extension's token from your keychain. Suites that use your browser stop until you connect it again." },
+          { title: 'Forget the connection code', detail: 'Removes the connection code from your keychain. If the extension pairs by itself, suites keep using your browser.' },
           () => null,
           'keys',
         );

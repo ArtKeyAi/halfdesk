@@ -34,7 +34,7 @@ const profile = (fields: Partial<CompanyBasics> = {}): CompanyBasics => ({ name:
 
 describe('the setup chat (M11)', () => {
   it('asks the steps in order, with the recommended features on, and counts progress and what is left', () => {
-    const state = setupState({ suiteId: 'abcdefgh', onboarding, services: services([]), store: store(), profile: profile() });
+    const state = setupState({ suiteId: 'abcdefgh', onboarding, services: services([]), store: store(), profile: profile(), browser: null });
     expect(state.steps.map((step) => `${step.id}:${step.state}`)).toEqual(['profile:todo', 'features:todo', 'connect:todo', 'q:postsPerWeek:todo', 'firstWin:todo']);
     expect(state.features.map((feature) => [feature.id, feature.on])).toEqual([['publish', true], ['voice', false]]);
     expect(state.steps.find((step) => step.kind === 'connect')).toMatchObject({ services: ['wordpress', 'ghost'] });
@@ -49,6 +49,7 @@ describe('the setup chat (M11)', () => {
       services: services(['wordpress', 'ghost']),
       store: store({ done: ['features'], features: ['publish'], laterSteps: ['q:postsPerWeek'], opened: true }),
       profile: profile({ name: 'Acme', description: 'Shoes for runners', voice: 'Warm and brief' }),
+      browser: null,
     });
     expect(state.steps.map((step) => `${step.id}:${step.state}`)).toEqual(['profile:todo', 'features:done', 'connect:done', 'q:postsPerWeek:later', 'firstWin:todo']);
     // Known from another suite: one tap confirms it.
@@ -58,6 +59,37 @@ describe('the setup chat (M11)', () => {
       { id: 'profile', later: false },
       { id: 'q:postsPerWeek', later: true },
     ]);
+  });
+});
+
+describe('the browser in the setup chat (M12)', () => {
+  const question = onboarding.questions[0]!;
+
+  it('shows the browser card in the connect step even with no services, done once connected, and keeps it on the checklist until then', () => {
+    const only: SuiteOnboarding = { profile: [], features: [], services: [], questions: [question], firstWin: null };
+    const input = { suiteId: 'abcdefgh', onboarding: only, services: [], store: store({ later: ['browser'] }), profile: profile() };
+    const waiting = setupState({ ...input, browser: { connected: false } });
+    expect(waiting.steps.map((step) => `${step.id}:${step.state}`)).toEqual(['connect:todo', 'q:postsPerWeek:todo']);
+    expect(waiting.steps[0]).toMatchObject({ kind: 'connect', services: [], browser: true });
+    // Later on its card keeps it on the checklist, marked so.
+    expect(waiting.left.at(-1)).toEqual({ id: 'browser', kind: 'browser', title: 'Connect your browser', service: null, later: true });
+    const connected = setupState({ ...input, browser: { connected: true } });
+    expect(connected.steps[0]).toMatchObject({ kind: 'connect', state: 'done', browser: true });
+    expect(connected.left.map((item) => item.id)).toEqual(['q:postsPerWeek']);
+  });
+
+  it('asks for the browser only in a setup, and with features only when a picked one needs it', () => {
+    const base = { suiteId: 'abcdefgh', services: services(['wordpress', 'ghost']), profile: profile(), browser: { connected: false } };
+    // No setup declared: the browser is connected when a run first needs it, or in Settings.
+    expect(setupState({ ...base, onboarding: undefined, services: [], store: store() })).toMatchObject({ has: false, steps: [], left: [] });
+    const orders = { id: 'orders', title: 'Read your orders', unlocks: null, needs: [['browser']], recommended: false };
+    const withOrders: SuiteOnboarding = { ...onboarding, features: [...onboarding.features, orders] };
+    const unpicked = setupState({ ...base, onboarding: withOrders, store: store() });
+    expect(unpicked.steps.find((step) => step.kind === 'connect')).toMatchObject({ state: 'done', browser: false });
+    expect(unpicked.left.map((item) => item.id)).not.toContain('browser');
+    const picked = setupState({ ...base, onboarding: withOrders, store: store({ features: ['publish', 'orders'] }) });
+    expect(picked.steps.find((step) => step.kind === 'connect')).toMatchObject({ state: 'todo', services: ['wordpress', 'ghost'], browser: true });
+    expect(picked.left.map((item) => item.id)).toContain('browser');
   });
 });
 

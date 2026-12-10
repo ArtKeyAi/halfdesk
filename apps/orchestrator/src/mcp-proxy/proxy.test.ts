@@ -4,14 +4,15 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentAdapter, AgentSession, McpLaunch, SessionOptions } from '@halfdesk/agents';
-import { effectiveSafety, loadSuite, safetySettings } from '@halfdesk/suite';
-import type { AgentEvent, CapabilityInfo, RequestAnswer, RunInfo, SuiteDetail } from '@halfdesk/types';
+import { effectiveSafety, loadSuite, safetySettings, type RunRecord } from '@halfdesk/suite';
+import type { AgentEvent, BrowserState, CapabilityInfo, RequestAnswer, RunInfo, SuiteDetail } from '@halfdesk/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBridge } from '../bridge';
 import type { ServiceContext } from '../context';
 import type { Keychain } from '../keychain';
+import { newLive, type RunKit } from '../runs/kit';
 import { createService } from '../service';
 import { defaultSettings, type SettingsStore } from '../settings';
 import { suiteLaunch } from '../suites/launch';
@@ -372,9 +373,11 @@ describe('a chat session', () => {
       effective: effectiveSafety(null, safetySettings(browserSuite)),
     });
     try {
-      expect(asked).toEqual([{ suiteId: suite.id, suiteName: browserSuite.name, vision: false }]);
       expect(proxy.servers.map((server) => server.name)).toEqual(['browser']);
+      // M12: its launch is read when it first connects, so it's the one set up then.
+      expect(asked).toEqual([]);
       const { client, call } = await proxied(proxy.servers[0]!);
+      expect(asked).toEqual([{ suiteId: suite.id, suiteName: browserSuite.name, vision: false }]);
       expect(client.getInstructions()).toBe(BROWSER_INSTRUCTIONS);
       expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['search_accounts', 'get_deal', 'update_deal']);
       // A write reaches the server (which says it has no sink) instead of the chat's "read-only tools only".
@@ -388,6 +391,92 @@ describe('a chat session', () => {
     } finally {
       await proxy.close();
       await bridge.stop();
+    }
+  });
+});
+
+describe("the person's browser, just in time (M12)", () => {
+  it("makes a run wait when the extension can't be reached and go on once it's connected, with a fresh launch; a chat is told to show the setup card", async () => {
+    const { suite, context } = await open({ sessions: [] }, FILES({}, ['browser: { why: Reads the orders page }']));
+    const loaded = await loadSuite(suite.folder);
+    if (!loaded.ok) throw new Error('The suite should load.');
+    // A stand-in for Playwright MCP, whose tool fails as Playwright does while the extension can't be reached.
+    let reachable = false;
+    const remote = await createBridge();
+    const navigate = {
+      name: 'browser_navigate',
+      description: 'Opens a page.',
+      inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+      run: async (args: Record<string, unknown>) => {
+        if (!reachable) throw new Error('Playwright extension did not connect within 5s after opening the connect page.');
+        return `Opened ${String(args['url'])}`;
+      },
+    };
+    const fake = remote.open({ label: 'fake-browser', name: 'browser', tools: [navigate] });
+    const listeners = new Set<(event: { name: string }) => void>();
+    let state: BrowserState = 'ready';
+    const asked: unknown[] = [];
+    const noted: string[] = [];
+    const bridge = await createBridge();
+    const withBrowser = {
+      ...context,
+      bridge: async () => bridge,
+      on: (listener: (event: { name: string }) => void) => (listeners.add(listener), () => listeners.delete(listener)),
+      browser: {
+        upstream: async (options: unknown) => (asked.push(options), fake.launch),
+        state: async () => ({ state }),
+        noteFailure: async (error: string) => {
+          noted.push(error);
+          state = 'failed';
+        },
+      },
+    } as unknown as ServiceContext;
+    const record = { id: 'run-browser', suiteId: suite.id, status: 'running' } as unknown as RunRecord;
+    const live = newLive();
+    const kit = { context: withBrowser, dataDir: context.dataDir, now: () => 1_000, entry: () => ({ id: suite.id, folder: suite.folder }), connect: {}, changed: () => {}, toolWaitMs: 1_500 } as unknown as RunKit;
+    const options = { suiteId: suite.id, suite: loaded.suite, folder: realpathSync.native(suite.folder), upstreams: [], effective: effectiveSafety(null, safetySettings(loaded.suite)) };
+    const proxy = await openProxy(withBrowser, { ...options, label: 'run:browser', run: { kit, record, state: live } });
+    const url = 'https://shop.example.test/orders';
+    try {
+      const { client, call } = await proxied(proxy.servers[0]!);
+      const lost = await call('browser_navigate', { url });
+      expect(noted).toEqual(['Playwright extension did not connect within 5s after opening the connect page.']);
+      expect(record.connect).toEqual({
+        needs: [{ id: 'browser:browser', kind: 'browser', name: 'browser', title: 'your browser', why: 'Reads the orders page' }],
+        since: 1_000,
+        before: 'browser: browser_navigate',
+      });
+      expect(record.status).toBe('waiting');
+      // The call waited for the bridge's wait, then says to call again.
+      expect(lost.text).toBe(
+        "Waiting for the user to connect their browser: Halfdesk asked them. Don't work around it or use another way. Call again with the same arguments; it goes on once it's connected.",
+      );
+
+      // The extension says hello again: the wait ends by itself, and the next call starts a fresh Playwright MCP.
+      reachable = true;
+      state = 'test';
+      for (const listener of listeners) listener({ name: 'browser.changed' });
+      await live.connecting;
+      expect(record.connect).toBeUndefined();
+      expect(record.status).toBe('running');
+      expect(await call('browser_navigate', { url })).toEqual({ text: `Opened ${url}`, isError: false });
+      expect(asked).toHaveLength(2);
+      await client.close();
+
+      // A chat has no run to wait in: its agent shows the person the setup card.
+      reachable = false;
+      const chat = await openProxy(withBrowser, { ...options, label: 'chat:browser' });
+      const tools = await proxied(chat.servers[0]!);
+      const told = await tools.call('browser_navigate', { url });
+      expect(told.isError).toBe(true);
+      expect(told.text).toContain('Call browser_setup to show them the setup card');
+      await tools.client.close();
+      await chat.close();
+    } finally {
+      await proxy.close();
+      await bridge.stop();
+      fake.close();
+      await remote.stop();
     }
   });
 });

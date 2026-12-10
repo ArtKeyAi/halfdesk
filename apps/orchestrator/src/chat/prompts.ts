@@ -60,7 +60,7 @@ export function preamble(
 function browserSection(declares: SuiteDetail['declares']): string | null {
   const lines = browserLines(declares.browser, { chat: true });
   if (lines.length === 0) return null;
-  return `## Your browser\n\n${[...lines, "If the browser tools are missing or say the browser isn't connected, call browser_setup: it shows the person the steps. Never ask for the extension's token in the chat."].join('\n')}`;
+  return `## Your browser\n\n${[...lines, "If the browser tools are missing or say the browser isn't connected, call browser_setup: it shows the person the steps (they install Halfdesk's extension and it connects by itself). Never ask for a connection code in the chat."].join('\n')}`;
 }
 
 /** The app's words, as its Welcome page defines them, so "what's a gate?" gets the app's own answer. */

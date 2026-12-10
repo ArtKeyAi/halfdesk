@@ -1,4 +1,5 @@
 import {
+  BROWSER_NEED,
   catalogService,
   type CatalogService,
   type CompanyBasics,
@@ -84,10 +85,17 @@ export interface SetupInput {
   services: ServiceState[];
   store: SetupProgress;
   profile: CompanyBasics;
+  /** M12: the person's browser, for a suite that declares `browser:`; null when it doesn't. */
+  browser: { connected: boolean } | null;
 }
 
-/** The setup chat's state (pure, for tests). */
-export function setupState({ suiteId, onboarding, services, store, profile }: SetupInput): SetupState {
+/**
+ * The setup chat's state (pure, for tests). M12: the connect step shows the browser's card next to the services' when
+ * the suite has a setup and declares `browser:` (with features: when a picked one needs the browser, or none names it).
+ * A suite with `browser:` and no setup (`has` false) gets no setup chat for it: its browser is connected when a run
+ * first needs it (the run waits) or in Settings → Browser.
+ */
+export function setupState({ suiteId, onboarding, services, store, profile, browser }: SetupInput): SetupState {
   const has = !!onboarding && (onboarding.profile.length > 0 || onboarding.features.length > 0 || onboarding.services.length > 0 || onboarding.questions.length > 0);
   const serviceIds = new Set(services.map((state) => state.service.id));
   const stateOf = (id: string): SetupStep['state'] => (store.done.includes(id) ? 'done' : store.laterSteps.includes(id) ? 'later' : 'todo');
@@ -103,16 +111,19 @@ export function setupState({ suiteId, onboarding, services, store, profile }: Se
   // With features, the picked ones' services; without, every service the suite has.
   const wanted = features.length > 0 ? [...new Set(features.filter((feature) => feature.on).flatMap((feature) => feature.services))] : [...serviceIds];
   const connected = (id: string) => services.find((state) => state.service.id === id)?.via != null;
+  const needsBrowser = (onboarding?.features ?? []).filter((feature) => feature.needs.flat().includes(BROWSER_NEED)).map((feature) => feature.id);
+  const browserWanted = has && browser !== null && (needsBrowser.length === 0 || features.some((feature) => feature.on && needsBrowser.includes(feature.id)));
+  const browserLeft = browserWanted && !browser?.connected;
 
   const steps: SetupStep[] = [];
   if (has && onboarding!.profile.length > 0) {
     steps.push({ kind: 'profile', id: 'profile', state: stateOf('profile'), parts: onboarding!.profile, known: onboarding!.profile.every((part) => KNOWN[part](profile)) });
   }
   if (features.length > 0) steps.push({ kind: 'features', id: 'features', state: stateOf('features') });
-  if (wanted.length > 0) {
+  if (wanted.length > 0 || browserWanted) {
     // Already connected (by another suite, or before this setup) counts as done.
-    const state = wanted.every(connected) ? 'done' : stateOf('connect');
-    steps.push({ kind: 'connect', id: 'connect', state, services: wanted });
+    const state = wanted.every(connected) && !browserLeft ? 'done' : stateOf('connect');
+    steps.push({ kind: 'connect', id: 'connect', state, services: wanted, browser: browserWanted });
   }
   for (const question of onboarding?.questions ?? []) {
     const id = `q:${question.saves}`;
@@ -131,6 +142,7 @@ export function setupState({ suiteId, onboarding, services, store, profile }: Se
     const state = services.find((item) => item.service.id === id)!;
     left.push({ id: `service:${id}`, kind: 'service', title: `Connect ${state.title}`, service: id, later: store.later.includes(id) });
   }
+  if (browserLeft) left.push({ id: 'browser', kind: 'browser', title: 'Connect your browser', service: null, later: store.later.includes('browser') });
 
   return {
     suiteId,
