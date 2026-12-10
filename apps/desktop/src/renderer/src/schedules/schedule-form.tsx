@@ -54,6 +54,7 @@ import { call, errorMessage } from '@/lib/data';
 import { leadField, modeLabel, recordValue } from '@/suites/describe';
 import { fillFromRow, initialDraft, summarize, toValues, validate, type Draft } from '@/suites/inputs';
 import { InputsForm } from '@/suites/inputs-form';
+import { useAsk } from '@/settings/ask';
 import { dayName, defaultWhen, fromCron, presets, toCron, whenError, type Preset, type When } from './cron';
 import { formatFire } from './describe';
 
@@ -248,8 +249,11 @@ function FormBody({ draft, onClose, onSaved }: { draft: ScheduleDraft; onClose: 
     if (row) fill(key, row);
   };
   const name = title ?? targetName;
+  const appAsk = useAsk().ask;
   // With nobody there, a run in Manual or Accept edits stops at the agents' prompts until you answer (QA, 2026-11-30).
-  const asks = suite && picked ? scheduleAsks(suite.settings.mode, { kind: picked.kind }, all) : null;
+  // M9: under the ask level Nothing (the suite's, else the app's) runs go in Auto, so nothing stops them.
+  const fullAuto = (suite?.settings.ask ?? appAsk?.level) === 'nothing';
+  const asks = suite && picked && !fullAuto ? scheduleAsks(suite.settings.mode, { kind: picked.kind }, all) : null;
   const cron = toCron(when);
   const preset = whenError(when);
   const preview = usePreview(preset ? '' : cron, editing?.timezone ?? zone);

@@ -47,6 +47,7 @@ import { runCommand, type CommandChat } from './commands';
 import { forAgent, saveAttachments } from './files';
 import { refNotes } from './refs';
 import { cardFor, chatTools, type Call, type ChatToolHooks, type ConfirmAsk, type Method } from './tools';
+import { actionRule } from './policy';
 
 /** The chats: one per suite, plus the app chat (M3 task 5). */
 
@@ -687,7 +688,8 @@ export function createChatService(
     const chosen = always && offered === true;
     add(chat, { ...item, state: 'confirmed', ...(chosen ? { always: true } : {}), at: now() });
     if (chosen) {
-      await remember(context, chat.suiteId, { kind: 'action', name: action.method, prefix: null, label: action.title }).catch((error: unknown) =>
+      // The rule covers every call of this kind, so it's named by the kind ("Deleting keys"), not this card's title.
+      await remember(context, chat.suiteId, actionRule(action.method as Method)).catch((error: unknown) =>
         notice(chat, 'error', `Couldn't remember "Always allow" for this: ${(error as Error).message}`),
       );
     }
