@@ -314,7 +314,13 @@ export function dashboardsDemo(context: DemoContext, previous: Record<string, Ha
         return ask(method, params);
       case 'approvals.show':
       case 'connect.show':
+      case 'setup.open':
         throw new Error(`${method} is answered by the app, not the orchestrator.`);
+      // M11: the demo suites declare no setup, so the checklist has nothing to show.
+      case 'setup.get':
+        return { suiteId, has: false, steps: [], features: [], next: null, progress: { done: 0, total: 0, minutesLeft: 0 }, skipped: false, fresh: false, left: [], dismissed: false };
+      case 'setup.dismiss':
+        return {};
       case 'runs.estimate':
         return ask('runs.estimate');
       case 'runs.undo':

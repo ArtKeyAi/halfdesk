@@ -38,6 +38,7 @@ export const HOST_SDK_METHODS = [
   'files.reveal',
   'approvals.show',
   'connect.show',
+  'setup.open',
   'files.import',
   'files.importDropped',
   'files.export',

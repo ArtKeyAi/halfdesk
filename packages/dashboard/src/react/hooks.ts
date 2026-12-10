@@ -13,6 +13,7 @@ import type {
   RunId,
   RunInfo,
   Schedule,
+  SetupState,
   StepEstimate,
   WorkflowInfo,
 } from '@halfdesk/types';
@@ -205,6 +206,22 @@ export function useRecordHistory(
 export function useParameters(): Resource<SuiteParameters> {
   const { call } = useDashboard();
   return useResource('parameters', () => call('parameters.get', {}), ['parameters']);
+}
+
+/**
+ * M11: the suite's setup, as the app's shared setup chat runs it: its steps and progress (`progress`, "3 of 5"), what's
+ * left (`left`: services to connect, questions, the profile) and whether its checklist was dismissed. Live: it reads
+ * again when a service is connected or a step is answered anywhere. `<SetupChecklist/>` shows it; `openSetup` opens
+ * the app's setup chat (at one item when given), where keys go in.
+ */
+export function useSetup(): Resource<SetupState> & { open: (item?: string) => Promise<void>; dismiss: (dismissed?: boolean) => Promise<void> } {
+  const { call } = useDashboard();
+  const resource = useResource('setup', () => call('setup.get', {}), ['setup', 'suite']);
+  return {
+    ...resource,
+    open: (item) => call('setup.open', item ? { item } : {}).then(() => undefined),
+    dismiss: (dismissed = true) => call('setup.dismiss', { dismissed }).then(() => undefined),
+  };
 }
 
 /** The app's edits to this suite (Create, dashboard changes, parameter saves), newest first. */

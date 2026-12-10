@@ -43,6 +43,8 @@ export { DocumentView } from './blocks/document-view';
 export { ActionButton } from './blocks/action-button';
 export { ActionForm } from './blocks/action-form';
 export { RunPanel } from './blocks/run-panel';
+// M11: what's left of the suite's setup.
+export { SetupChecklist } from './blocks/setup-checklist';
 
 // Records
 export { ALWAYS_ASK_KINDS, inputsFromRecord, isAlwaysAskKind, seriesFromHistory, type HistoryPoint } from './records';

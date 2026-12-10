@@ -17,6 +17,7 @@ import {
   WorkflowInfo,
 } from './suites';
 import { ActionInfo, ActionResult } from './actions';
+import { SetupState } from './services';
 import { BundleDetail, BundleItem, DashboardFile, DocumentInfo } from './bundles';
 import { CollectionInfo, CollectionName, RecordFields, RecordId, recordsApi, RecordWhere } from './records';
 import { Schedule, ScheduleId, ScheduleTarget } from './schedules';
@@ -247,6 +248,15 @@ export const dashboardSdk = {
    * user pastes it in the app's own field, never in the dashboard. Handled by the host.
    */
   'connect.show': { params: z.object({ key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/).optional() }), result: none },
+  /** M11: the suite's setup: the shared setup chat's steps, its progress and what's left (`useSetup`, `<SetupChecklist/>`). */
+  'setup.get': { params: none, result: SetupState },
+  /**
+   * M11: opens the app's setup chat, at one thing left (`SetupLeft.id`: its connect card or its question) when `item`
+   * names one. Keys go in only there. Handled by the host.
+   */
+  'setup.open': { params: z.object({ item: z.string().min(1).max(120).optional() }), result: none },
+  /** M11: hides the checklist (true), or shows it again. It never answers setup. */
+  'setup.dismiss': { params: z.object({ dismissed: z.boolean() }), result: none },
   'runs.decide': {
     params: z.object({ runId: RunId, stepId: z.string(), decision: z.enum(['approve', 'reject']), comment: z.string().max(4000).optional() }),
     result: RunInfo,
@@ -403,7 +413,7 @@ export const DashboardFrameEvent = z.discriminatedUnion('type', [
   /** A step's agent streamed something (for live stages). */
   z.object({ type: z.literal('step'), runId: RunId, stepId: z.string(), event: AgentEvent }),
   /** Something the dashboard reads changed: fetch it again. */
-  z.object({ type: z.literal('changed'), what: z.enum(['suite', 'parameters', 'changes', 'files', 'schedules', 'rules']) }),
+  z.object({ type: z.literal('changed'), what: z.enum(['suite', 'parameters', 'changes', 'files', 'schedules', 'rules', 'setup']) }),
   z.object({ type: z.literal('chat'), item: ChatItem }),
   z.object({ type: z.literal('chatBusy'), busy: z.boolean() }),
   z.object({ type: z.literal('job'), job: EditJob.nullable() }),

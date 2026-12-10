@@ -1,4 +1,4 @@
-import { Building2, KeyRound, Server, Wrench } from 'lucide-react';
+import { KeyRound, Server, UserRound, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import { ServiceDown } from '@/components/ui/service-down';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@halfdesk/ui';
@@ -14,7 +14,7 @@ type Section = 'keys' | 'company' | 'mcp' | 'tools';
 // Kept for the session, so coming back to Environment opens the section the user left.
 let lastSection: Section = 'keys';
 
-/** The Environment page (M2 task 13): what every suite shares. Keys, company basics, MCP servers and tools. */
+/** The Environment page (M2 task 13): what every suite shares. Keys, About you (M11), MCP servers and tools. */
 export function EnvironmentPage() {
   return (
     <DataScope>
@@ -37,7 +37,7 @@ function Environment() {
   if (!service.running) {
     return (
       <ServiceDown service={service}>
-        Keys, company basics, MCP servers and tools are kept by it. Restart it to see them again.
+        Keys, About you, MCP servers and tools are kept by it. Restart it to see them again.
       </ServiceDown>
     );
   }
@@ -50,8 +50,8 @@ function Environment() {
           Keys
         </TabsTrigger>
         <TabsTrigger value="company">
-          <Building2 strokeWidth={1.75} aria-hidden />
-          Company
+          <UserRound strokeWidth={1.75} aria-hidden />
+          About you
         </TabsTrigger>
         <TabsTrigger value="mcp">
           <Server strokeWidth={1.75} aria-hidden />

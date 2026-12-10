@@ -33,8 +33,9 @@ import {
   workflowInfo,
   type CollectionSpec,
   type Suite,
+  setupState,
 } from '@halfdesk/suite';
-import { dashboardSdk, FileAccept, type DashboardFrameEvent, type DevLogInput, type ImportedFile, type InputValues, type RecordLink } from '@halfdesk/types';
+import { BUNDLED_CATALOG, catalogService, dashboardSdk, FileAccept, type DashboardFrameEvent, type DevLogInput, type ImportedFile, type InputValues, type RecordLink, type SetupState } from '@halfdesk/types';
 import { z } from 'zod';
 import { executeAction, prepareAction, safetyOf, type ActionOutcome, type PreparedAction } from './actions';
 import type { DevKeys } from './keys';
@@ -117,6 +118,7 @@ export function createDevHost(options: DevHostOptions) {
       inputs: loaded.inputs,
       parameters: loaded.declares.parameters,
       keys: declared,
+      services: (loaded.declares.onboarding?.services ?? []).map((service) => service.id),
       domains: loaded.declares.domains.map((domain) => domain.host),
       actions: loaded.actions.map(({ name, inputs }) => ({ name, inputs })),
       bundles: loaded.bundles.map((bundle) => bundle.name),
@@ -208,6 +210,13 @@ export function createDevHost(options: DevHostOptions) {
         return {};
       // The app's Connect, where the user pastes a key: the dev page has none (keys come from keys.env).
       case 'connect.show':
+        return {};
+      // M11: the setup as a first open shows it, with services connected by key from keys.env. The dev page's /setup
+      // previews the chat itself; opening it and dismissing the checklist show in the calls log only.
+      case 'setup.get':
+        return devSetup(loaded, new Set(keys().real));
+      case 'setup.open':
+      case 'setup.dismiss':
         return {};
       case 'runs.decide':
         return runs.decide(checked.params.runId, checked.params.stepId, checked.params.decision, checked.params.comment, 'dashboard');
@@ -400,3 +409,16 @@ export function createDevHost(options: DevHostOptions) {
 }
 
 export type DevHost = ReturnType<typeof createDevHost>;
+
+/** M11: the setup a first open shows, with no progress yet and a service connected when keys.env has all its keys. */
+function devSetup(loaded: Suite, real: ReadonlySet<string>): SetupState {
+  const onboarding = loaded.declares.onboarding;
+  const services = (onboarding?.services ?? []).map((service) => {
+    const entry = catalogService(BUNDLED_CATALOG, service.id);
+    const via = service.keys.length > 0 && service.keys.every((name) => real.has(name)) ? ('key' as const) : null;
+    return { service, entry, title: service.title ?? entry?.title ?? service.id, via };
+  });
+  const store = { later: [], done: [], laterSteps: [], answers: {}, features: null, opened: false, skipped: false, dismissed: false };
+  const profile = { name: '', website: '', description: '', country: '', currency: '', language: '' };
+  return setupState({ suiteId: DEV_SUITE_ID, onboarding, services, store, profile });
+}

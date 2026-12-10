@@ -1,6 +1,6 @@
 import type { CompanyBasics, SuiteOnboarding } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
-import { setupState } from './setup';
+import { setupState } from './state';
 import { profileOf } from './site';
 import type { ServiceState } from './state';
 import type { OnboardingFile } from './store';

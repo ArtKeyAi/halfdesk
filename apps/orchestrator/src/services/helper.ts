@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { RunRecord } from '@halfdesk/suite';
-import { BUNDLED_CATALOG, SERVICES_TOKEN_ENV, SERVICES_URL_ENV, type ServiceConnection, type ServiceError } from '@halfdesk/types';
+import { BUNDLED_CATALOG, SERVICES_TOKEN_ENV, SERVICES_URL_ENV, type ServiceConnection, type ServiceError, type ServiceWaiting } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import { callUpstreamTool } from '../mcp-proxy';
 import { connectFirst } from '../runs/connect';
@@ -18,7 +18,8 @@ import { readOnboarding } from './store';
  * service over loopback HTTP and gets whichever way the person connected it: MCP (its tools, called through the proxy
  * with the run's gates) or the key. While the service isn't connected, a request in a run waits: the run waits as it
  * does for any connection (the popup, the notification), the script's timeout is paused, and the request answers once
- * it's connected. `?wait=0`, a quick action (it has no run) or a service set to Later answer 409 at once.
+ * it's connected, or after about a minute with 202 "still waiting" (the script sends it again, and it joins the same
+ * wait). `?wait=0`, a quick action (it has no run) or a service set to Later answer 409 at once.
  */
 
 export interface HelperGrant {
@@ -45,6 +46,10 @@ export interface ServicesHelper {
 }
 
 const BODY_MAX = 1024 * 1024;
+/** How long one request waits for the person before it answers 202 (no HTTP client gives up first). */
+export const HELPER_WAIT_MS = 55_000;
+
+class StillWaiting extends Error {}
 
 class Refusal extends Error {
   constructor(readonly body: ServiceError) {
@@ -52,7 +57,17 @@ class Refusal extends Error {
   }
 }
 
-export function createServicesHelper({ context, entry, connect }: { context: ServiceContext; entry(suiteId: string): SuiteEntry; connect: ConnectDeps }): ServicesHelper {
+export function createServicesHelper({
+  context,
+  entry,
+  connect,
+  waitMs = HELPER_WAIT_MS,
+}: {
+  context: ServiceContext;
+  entry(suiteId: string): SuiteEntry;
+  connect: ConnectDeps;
+  waitMs?: number;
+}): ServicesHelper {
   const grants = new Map<string, HelperGrant & { clock: { pause(): void; resume(): void } | null }>();
   let listening: Promise<string> | null = null;
   const server = createServer((request, response) => void answer(request, response));
@@ -78,7 +93,11 @@ export function createServicesHelper({ context, entry, connect }: { context: Ser
     const later = readOnboarding(context.dataDir, grant.suiteId).later.includes(service);
     if (!wait || !grant.run || later) throw notConnected(`${state.title} isn't connected${later ? ' (the person chose Later)' : ''}. Go on without it, or stop and say so.`);
     const { kit, record, state: live } = grant.run;
-    const ready = await connectFirst(kit, record, live, { before: grant.before, also: [service] });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), waitMs)));
+    // A second request joins the run's same wait (`connectFirst` shares it).
+    const ready = await Promise.race([connectFirst(kit, record, live, { before: grant.before, also: [service] }), late]).finally(() => clearTimeout(timer));
+    if (ready === 'late') throw new StillWaiting();
     if (ready === 'stopped') throw notConnected('The run was stopped.');
     if (ready !== 'ready') throw notConnected(ready.refusal);
     const after = await stateOf(grant, service);
@@ -129,6 +148,7 @@ export function createServicesHelper({ context, entry, connect }: { context: Ser
       }
       return send(404, { error: 'Use GET /<service> or POST /<service>/tools/<tool>.' });
     } catch (error) {
+      if (error instanceof StillWaiting) return send(202, { status: 'waiting', service: service ?? '' } satisfies ServiceWaiting);
       if (error instanceof Refusal) return send(409, error.body);
       return send(400, { error: (error as Error).message });
     } finally {

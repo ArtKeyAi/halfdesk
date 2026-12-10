@@ -29,6 +29,8 @@ export interface FrameHost {
    * opens Connect (Setup), on that key when one is named.
    */
   openConnect?: (key?: string) => void;
+  /** M11: the frame asked for the setup chat (`setup.open`), at one thing left when `item` names it. */
+  openSetup?: (item?: string) => void;
 }
 
 /** How long a frame may take to say it rendered before the host shows it anyway. */
@@ -479,6 +481,11 @@ async function answerHere(suiteId: SuiteId, method: HostSdkMethod, params: unkno
       const { key } = params as SdkParams<'connect.show'>;
       // Only a key the suite declares opens its row; anything else opens Connect at the first missing row.
       host.openConnect?.(key);
+      return {};
+    }
+    case 'setup.open': {
+      const { item } = params as SdkParams<'setup.open'>;
+      host.openSetup?.(item);
       return {};
     }
     case 'files.open':

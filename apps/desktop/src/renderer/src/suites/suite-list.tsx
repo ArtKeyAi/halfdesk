@@ -1,7 +1,9 @@
+import { ContinueSetup, hasSetupLeft } from '@/setup/continue-setup';
+import { useSetupState } from '@/setup/setup-state';
 import type { SuiteDetail, SuiteId, SuiteSummary } from '@halfdesk/types';
 import { Check, Import, Search, TriangleAlert, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, EmptyState, formatAgo, Input, Kbd, Notice, Skeleton, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
+import { Badge, Button, cn, EmptyState, formatAgo, Input, Kbd, Notice, Skeleton, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
 import { useMarketUpdate } from '@/market/store';
 import { Term } from '@/components/term';
 import { ExportDialog } from '@/dashboards/export-dialog';
@@ -344,6 +346,9 @@ function SuiteRow({
   // M8: a newer version in the marketplace, said quietly beside the name.
   const update = useMarketUpdate(suite.id);
   const mark = suiteMark(suite, waiting);
+  // M11: setup left to offer: Continue setup sits at the row's end, before its menu.
+  const { setup } = useSetupState(suite.id);
+  const setupLeft = hasSetupLeft(setup) ? setup : null;
   const problem = suite.problems[0];
   const detail = problem
     ? `${problem.file}${problem.line !== null ? `:${problem.line}` : ''} · ${problem.message}`
@@ -363,7 +368,7 @@ function SuiteRow({
           data-suite-row={suite.id}
           // A click from the keyboard (Enter or Space) has no pointer detail: it opens without animation.
           onClick={(event) => onOpen(suite, event.detail === 0)}
-          className={`grid w-full ${columns} items-center gap-x-6 py-2.5 pr-16 pl-3 text-left`}
+          className={cn(`grid w-full ${columns} items-center gap-x-6 py-2.5 pl-3 text-left`, setupLeft ? 'pr-48' : 'pr-16')}
         >
           <span className="flex min-w-0 items-center gap-3">
             <span className="relative shrink-0">
@@ -405,6 +410,7 @@ function SuiteRow({
             </span>
           </span>
         </button>
+        {setupLeft && <ContinueSetup suiteId={suite.id} setup={setupLeft} open className="absolute top-1/2 right-12 -translate-y-1/2" />}
         <SuiteMenu
           suiteId={suite.id}
           name={suite.name}

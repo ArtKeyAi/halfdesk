@@ -903,6 +903,36 @@ The suite starts on "only for important things" (it checks before it sends, publ
 - **Motion:** the tile fades in where it joins (`.appear`). Under reduced motion nothing turns: the quarter arc hides,
   the percent fills without easing, and the caption carries the phase in words.
 
+### Setup and connecting (added in M11)
+Setup is a short chat, never a form wall, and every service is one card. Same words and pieces everywhere.
+- **The connect card:** the service's mark (its initial on a quiet `bg-subtle` tile: the window loads no outside images),
+  its name in body-medium and one caption line (what it's for, "Free plan works"), Later at its right. Not connected:
+  "Sign in with <service>" first when it has an official MCP server, "Use an API key instead" as an underlined caption
+  link; the key way is the exact page's button ("Open <service> API keys", built as a site address is typed), short
+  numbered steps in caption, one labelled field per value (secret ones are password fields, focused again when the
+  person comes back from the page), then "Connect and check" with the line "Goes straight to your keychain. The chat
+  and agents never see it." Connected: one caption line with the green check, "Connected as …" (or "Signed in"), which
+  `.appear`s once when it happens. A refused key isn't kept: the failed notice says the service's words, the secret
+  field empties.
+- **Just in time:** a run that needs a service waits ("Waiting for ElevenLabs", amber, the waiting state) instead of
+  failing. The popup sits at the bottom right like the schedule proposal's (a floating layer: 1px border, one shadow,
+  400px), with the suite and run in caption, "<Suite> needs <service> to continue", the cards for what it needs, and
+  "It goes on by itself once it's connected." The X is Later (it stays in the waiting list); optional services also
+  offer "Go on without it". Once connected it says "Connected. Run N goes on." for 1.6 s and leaves. The run card has
+  the same waiting line with Connect; the OS notification is "Connect to continue".
+- **The setup chat** replaces a suite's page until it's answered or skipped: a 48px strip with "Setup · 3 of 5 · about
+  1 minute left" and Skip setup, then a 600px column. Its lines are body text in `fg`; the person's answers sit on the
+  right in `bg-muted`; an answered step folds to its question (caption, with the check) and the answer, and is never
+  asked again. One step shows at a time and `.appear`s; the column scrolls to it (at once under reduced motion). Each
+  step's main button is the one primary: Read it / Looks good, Continue, the recommended quick reply (marked
+  "Recommended"), the first result. Feature chips are 32px pills, `bg-emphasis` with a check when on. Later is a ghost
+  button on every step.
+- **What's left:** "Continue setup" (a ghost button with ListChecks, no colour: nothing is blocked) on the suite's row,
+  in its header beside the mode and above its chat's message box; `SetupChecklist` on a dashboard ("Setup · N things
+  left", Continue setup, 36px rows that open the chat at that thing, and X to hide it).
+- **About you** (Environment) holds the profile every suite reuses: name, website, what you do, who you serve, voice,
+  logo and brand colours (with their swatches).
+
 ### Browser surfaces
 These are part of the design, not leftovers:
 - text selection uses `selection`;

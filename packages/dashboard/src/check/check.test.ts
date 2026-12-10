@@ -20,6 +20,7 @@ const facts: CallFacts = {
   inputs: defaultInputs,
   parameters: [field('tone', 'choice', { options: ['Calm', 'Bold'] }), field('length', 'number')],
   keys: ['SEO_API_KEY', 'PUBLISH_TOKEN', 'SINK_KEY'],
+  services: ['ahrefs'],
   domains: ['api.example.com', '*.seo.test', 'localhost:8080', 'sink.example.org'],
   actions: [
     { name: 'check-links', inputs: [field('fast', 'toggle', { default: false })] },
@@ -116,6 +117,10 @@ const cases: Record<string, { allowed: unknown; refused: unknown; reason: string
   'chat.send': { allowed: { text: 'Find three new topics.' }, refused: { text: '' }, reason: 'text' },
   'approvals.show': { allowed: { runId: ours, stepId: 'publish' }, refused: { runId: ours, stepId: 'draft' }, reason: "isn't waiting for approval" },
   'connect.show': { allowed: { key: 'SEO_API_KEY' }, refused: { key: 'OPENAI_API_KEY' }, reason: "OPENAI_API_KEY isn't a key this suite declares" },
+  // M11: the setup, its checklist and the app's setup chat.
+  'setup.get': { allowed: {}, refused: 'x', reason: 'expected object' },
+  'setup.open': { allowed: { item: 'service:ahrefs' }, refused: { item: 'service:stripe' }, reason: "isn't something this suite's setup has" },
+  'setup.dismiss': { allowed: { dismissed: true }, refused: { dismissed: 'yes' }, reason: 'expected boolean' },
   'records.collections': { allowed: {}, refused: 'x', reason: 'expected object' },
   'records.list': { allowed: { collection: 'backlinks', where: { status: 'live' }, limit: 50 }, refused: { collection: 'topics' }, reason: 'no collection "topics"' },
   'records.get': { allowed: { collection: 'backlinks', id: 'a' }, refused: { collection: 'posts', id: 'a' }, reason: 'no collection "posts"' },

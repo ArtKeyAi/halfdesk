@@ -10,7 +10,7 @@ import { SectionHeader } from './section-header';
 const DESCRIPTION_MAX = 4000;
 const saveKeys = platform === 'darwin' ? '⌘S' : 'Ctrl+S';
 
-type FieldName = keyof CompanyBasics;
+type FieldName = Exclude<keyof CompanyBasics, 'colors'>;
 type Status = 'idle' | 'saving' | 'saved';
 
 /** What a save sends: the one-line fields without stray spaces. */
@@ -21,8 +21,14 @@ const cleaned = (basics: CompanyBasics): CompanyBasics => ({
   country: basics.country.trim(),
   currency: basics.currency.trim(),
   language: basics.language.trim(),
+  voice: basics.voice?.trim() ?? '',
+  audience: basics.audience?.trim() ?? '',
+  logo: basics.logo?.trim() ?? '',
+  colors: basics.colors ?? [],
 });
-const same = (a: CompanyBasics, b: CompanyBasics) => (Object.keys(a) as FieldName[]).every((key) => a[key] === b[key]);
+const same = (a: CompanyBasics, b: CompanyBasics) => JSON.stringify(cleaned(a)) === JSON.stringify(cleaned(b));
+/** "#0E7C66, #f5a623" as the colours it names; anything that isn't a six-digit hex is left out. */
+const colorsOf = (text: string) => [...new Set(text.match(/#[0-9a-fA-F]{6}\b/g)?.map((color) => color.toLowerCase()) ?? [])].slice(0, 6);
 
 /**
  * Company basics every suite can read: name, website, what it does, country, currency and main language. Like a
@@ -103,6 +109,9 @@ export function CompanySection() {
   useHotkey('s', () => void save(), { mod: true, enabled: draft !== null });
 
   const set = (key: FieldName) => (value: string) => setDraft((current) => (current ? { ...current, [key]: value } : current));
+  // The colours field keeps what's typed; the profile keeps the colours it names.
+  const [colorText, setColorText] = useState<string | null>(null);
+  const colorsTyped = colorText ?? (draft?.colors ?? []).join(', ');
 
   if (loadError) {
     return (
@@ -114,11 +123,11 @@ export function CompanySection() {
 
   return (
     <section aria-labelledby="company-title">
-      <SectionHeader title="Company">
-        Basics your suites can use, so agents write and decide in your company's context.
+      <SectionHeader title="About you">
+        Who you are, how you sound and who you serve. Every suite reuses it, so setting up a new one never asks twice.
       </SectionHeader>
       <span id="company-title" className="sr-only">
-        Company
+        About you
       </span>
 
       {draft === null ? (
@@ -173,6 +182,34 @@ export function CompanySection() {
               onChange={(e) => set('description')(e.target.value)}
             />
           </Field>
+          <Field id="company-audience" label="Who you serve" hint="Your customers or readers, in a sentence or two.">
+            <Textarea id="company-audience" rows={2} value={draft.audience ?? ''} maxLength={2000} onChange={(e) => set('audience')(e.target.value)} />
+          </Field>
+          <Field id="company-voice" label="Voice" hint="Your tone, and words to use or avoid.">
+            <Textarea id="company-voice" rows={2} value={draft.voice ?? ''} maxLength={2000} placeholder="Warm and plain. Say “you”, never “users”." onChange={(e) => set('voice')(e.target.value)} />
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id="company-logo" label="Logo" hint="An https link to the image.">
+              <Input id="company-logo" type="url" value={draft.logo ?? ''} maxLength={1000} placeholder="https://example.com/logo.png" onChange={(e) => set('logo')(e.target.value)} />
+            </Field>
+            <Field id="company-colors" label="Brand colours" hint="Hex, separated by commas.">
+              <div className="flex min-w-0 items-center gap-2">
+                <Input
+                  id="company-colors"
+                  value={colorsTyped}
+                  maxLength={100}
+                  placeholder="#0e7c66, #f5a623"
+                  onChange={(e) => {
+                    setColorText(e.target.value);
+                    setDraft((current) => (current ? { ...current, colors: colorsOf(e.target.value) } : current));
+                  }}
+                />
+                {(draft.colors ?? []).map((color) => (
+                  <span key={color} aria-hidden title={color} className="size-5 shrink-0 rounded-xs border border-border" style={{ backgroundColor: color }} />
+                ))}
+              </div>
+            </Field>
+          </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field id="company-country" label="Country">
               <Input id="company-country" value={draft.country} maxLength={100} placeholder="Germany" onChange={(e) => set('country')(e.target.value)} />

@@ -19,6 +19,7 @@ export {
   useRun,
   useRuns,
   useSchedules,
+  useSetup,
   type CollectionOptions,
   type CollectionPage,
   type Draft,

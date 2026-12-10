@@ -1,3 +1,4 @@
+import { openSetupChat } from '@/setup/setup-state';
 import { isDeclined, type BuildProblem, type DashboardInfo, type SuiteDetail, type RunId, type RunInfo } from '@halfdesk/types';
 import { AppWindow, BookOpenText, CalendarClock, Ellipsis, FileArchive, FolderOpen, History, Info, KeyRound, MessageSquare, MonitorUp, Pencil, Plug, RotateCw, Settings2, SquareTerminal, Stamp, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -168,6 +169,8 @@ export function DashboardPage({
     // A run the dashboard started was refused until something is connected, or the frame asked (`connect.show`, on the
     // key a run failed for): the settings sheet opens on Connect, at that key or the first missing row.
     openConnect: (key) => openConnect(key ?? null),
+    // M11: the checklist's row or Continue setup: the suite's page shows the setup chat there.
+    openSetup: (item) => openSetupChat(suite.id, item ?? null),
   };
   const layer = (name: string) => (isOpen: boolean) => setLayers((current) => (current[name] === isOpen ? current : { ...current, [name]: isOpen }));
 

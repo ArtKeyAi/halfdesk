@@ -77,6 +77,7 @@ async function callFacts(context: ServiceContext, detail: SuiteDetail, request: 
     inputs: detail.inputs,
     parameters: detail.declares.parameters,
     keys: detail.declares.keys.map((key) => key.name),
+    services: (detail.declares.onboarding?.services ?? []).map((service) => service.id),
     actions: [],
     bundles: [],
     domains: detail.declares.domains.map((domain) => domain.host),
@@ -188,7 +189,12 @@ async function run(deps: CallDeps, detail: SuiteDetail, facts: CallFacts, checke
     // The app opens its own approval sheet for this (the renderer answers it); reaching here, there's nothing to do.
     case 'approvals.show':
     case 'connect.show':
+    case 'setup.open':
       return {};
+    case 'setup.get':
+      return context.call('setup.get', { suiteId }, DASHBOARD);
+    case 'setup.dismiss':
+      return context.call('setup.dismiss', { suiteId, dismissed: checked.params.dismissed }, DASHBOARD);
     case 'runs.answer':
       return context.call('runs.answer', checked.params, DASHBOARD);
     case 'runs.feedback':

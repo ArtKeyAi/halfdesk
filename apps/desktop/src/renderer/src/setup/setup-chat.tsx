@@ -1,0 +1,520 @@
+import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SuiteDetail } from '@halfdesk/types';
+import { Check } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Button, cn, Input, LoadingButton, Notice, Skeleton, Textarea } from '@halfdesk/ui';
+import { ConnectCard } from '@/connect/connect-card';
+import { useServices } from '@/connect/use-services';
+import { call, errorMessage } from '@/lib/data';
+
+/**
+ * M11: the shared setup chat, in place of every suite's own onboarding. One short question at a time, in the order the
+ * suite declares (`setup.get`): the About you profile from a website link, the features (recommended ones on), the
+ * connect cards for what the picked features need, the questions as quick replies, and an optional first result.
+ * Answered steps fold into one line each and are never asked again; every step has Later, and Skip setup goes
+ * straight to the dashboard. `item` opens it at one thing left (the checklist's row).
+ */
+export function SetupChat({
+  suite,
+  setup,
+  item,
+  onState,
+  onClose,
+}: {
+  suite: SuiteDetail;
+  setup: SetupState;
+  item: string | null;
+  onState: (state: SetupState) => void;
+  onClose: () => void;
+}) {
+  const [skipping, setSkipping] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const wanted = item?.startsWith('service:') ? 'connect' : item;
+  // The step asked for (even one set to Later), else the next one not answered yet.
+  const current = setup.steps.find((step) => step.id === wanted && step.state !== 'done') ?? setup.steps.find((step) => step.id === setup.next) ?? null;
+  const answered = setup.steps.filter((step) => step.state !== 'todo' && step.id !== current?.id);
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    end.current?.scrollIntoView({ block: 'end', behavior: reduce ? 'auto' : 'smooth' });
+  }, [current?.id]);
+
+  const act = async (work: () => Promise<SetupState>) => {
+    setError(null);
+    try {
+      onState(await work());
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  };
+  const answer = (step: string, extra: { features?: string[]; value?: InputValue } = {}) => act(() => call('setup.answer', { suiteId: suite.id, step, ...extra }));
+  const later = (step: string) => act(() => call('setup.later', { suiteId: suite.id, step }));
+  const skip = async () => {
+    setSkipping(true);
+    await act(() => call('setup.skip', { suiteId: suite.id, skipped: true }));
+    onClose();
+  };
+
+  const { done, total, minutesLeft } = setup.progress;
+  return (
+    <div className="flex h-full min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0 motion-reduce:duration-120">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-border px-6">
+        <p className="min-w-0 truncate text-caption text-fg-secondary tabular-nums">
+          <span className="font-medium text-fg">Setup</span> · {Math.min(done + 1, total)} of {total}
+          {minutesLeft > 0 && ` · about ${minutesLeft} ${minutesLeft === 1 ? 'minute' : 'minutes'} left`}
+        </p>
+        {current && (
+          <LoadingButton variant="ghost" size="sm" loading={skipping} onClick={() => void skip()}>
+            Skip setup
+          </LoadingButton>
+        )}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex max-w-[600px] flex-col gap-6 px-6 pt-8 pb-16">
+          {answered.map((step) => (
+            <Answered key={step.id} step={step} setup={setup} />
+          ))}
+          {current ? (
+            <div key={current.id} className="appear flex flex-col gap-3">
+              {current.kind === 'profile' && <ProfileStep known={current.known} onDone={() => answer('profile')} onLater={() => later('profile')} />}
+              {current.kind === 'features' && <FeaturesStep setup={setup} onDone={(ids) => answer('features', { features: ids })} onLater={() => later('features')} />}
+              {current.kind === 'connect' && <ConnectStep suiteId={suite.id} step={current} focus={item?.startsWith('service:') ? item.slice(8) : null} onDone={() => answer('connect')} />}
+              {current.kind === 'question' && <QuestionStep step={current} onAnswer={(value) => answer(current.id, { value })} onLater={() => later(current.id)} />}
+              {current.kind === 'firstWin' && <FirstWinStep suite={suite} step={current} onDone={() => answer('firstWin')} />}
+            </div>
+          ) : (
+            <Finished setup={setup} onClose={onClose} />
+          )}
+          {error && <Notice tone="failed">{error}</Notice>}
+          <div ref={end} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What it says: one short line in the app's voice. */
+const Say = ({ children }: { children: ReactNode }) => <p className="text-body text-fg [overflow-wrap:anywhere]">{children}</p>;
+
+/** What the person answered, on the right. */
+const Reply = ({ children }: { children: ReactNode }) => (
+  <p className="max-w-[80%] self-end rounded-md bg-bg-muted px-3 py-1.5 text-body text-fg [overflow-wrap:anywhere]" dir="auto">
+    {children}
+  </p>
+);
+
+const LaterButton = ({ onClick }: { onClick: () => void }) => (
+  <Button variant="ghost" size="sm" onClick={onClick}>
+    Later
+  </Button>
+);
+
+/** A step already answered (or set to Later), folded to its question and the answer. */
+function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
+  const later = step.state === 'later';
+  const text = (() => {
+    if (later) return 'Later';
+    switch (step.kind) {
+      case 'profile':
+        return 'Looks good';
+      case 'features':
+        return setup.features.filter((feature) => feature.on).map((feature) => feature.title).join(', ') || 'Nothing for now';
+      case 'connect':
+        return 'Done';
+      case 'question':
+        return step.answer === null ? 'Later' : String(step.answer);
+      case 'firstWin':
+        return 'Done';
+    }
+  })();
+  const question = {
+    profile: 'Your business',
+    features: 'What do you want me to do?',
+    connect: 'Connect what you picked',
+    question: step.kind === 'question' ? step.question.ask : '',
+    firstWin: step.kind === 'firstWin' ? step.firstWin.title : '',
+  }[step.kind];
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex min-w-0 items-center gap-1.5 text-caption text-fg-secondary">
+        {!later && <Check className="size-3.5 shrink-0 text-status-running" strokeWidth={2} aria-hidden />}
+        <span className="truncate">{question}</span>
+      </p>
+      <Reply>{text}</Reply>
+    </div>
+  );
+}
+
+// ---- The steps --------------------------------------------------------------------------------------------------
+
+const looksLikeLink = (text: string) => /^\S+\.[a-z]{2,}(\/\S*)?$/i.test(text.trim().replace(/^https?:\/\//i, ''));
+
+/**
+ * "Drop your website link, or tell me about your business." A link is read for the profile card (Looks good / Edit);
+ * words become the description to finish in Edit. A profile known from another suite is offered with one tap.
+ */
+function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () => Promise<void>; onLater: () => void }) {
+  const [company, setCompany] = useState<CompanyBasics | null>(null);
+  const [draft, setDraft] = useState<CompanyBasics | null>(null);
+  const [mode, setMode] = useState<'ask' | 'review' | 'edit'>(known ? 'review' : 'ask');
+  const [text, setText] = useState('');
+  const [reading, setReading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    call('company.get', {}).then(
+      (basics) => {
+        setCompany(basics);
+        setDraft(basics);
+      },
+      (cause: unknown) => setError(errorMessage(cause)),
+    );
+  }, []);
+
+  const read = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!draft || !text.trim() || reading) return;
+    setError(null);
+    if (!looksLikeLink(text)) {
+      setDraft({ ...draft, description: text.trim() });
+      setMode('edit');
+      return;
+    }
+    setReading(true);
+    try {
+      const site: SiteProfile = await call('setup.readSite', { url: text.trim() });
+      setDraft({
+        ...draft,
+        name: site.name || draft.name,
+        website: site.website,
+        description: site.description || draft.description,
+        logo: site.logo || draft.logo,
+        colors: site.colors.length > 0 ? site.colors : draft.colors,
+      });
+      setMode('review');
+    } catch (cause) {
+      setError(`Couldn’t read it: ${errorMessage(cause)} Tell me about it instead, or try the address again.`);
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const save = async () => {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await call('company.set', draft);
+      await onDone();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setSaving(false);
+    }
+  };
+
+  if (!company || !draft) {
+    return error ? <Notice tone="failed">{error}</Notice> : <Skeleton className="h-24 w-full" />;
+  }
+  return (
+    <>
+      <Say>{known && mode === 'review' && draft === company ? 'I know you from your other suites. Use the same profile?' : 'Drop your website link, or tell me about your business.'}</Say>
+      {mode === 'ask' && (
+        <form onSubmit={(event) => void read(event)} className="flex min-w-0 items-center gap-2">
+          <Input autoFocus value={text} maxLength={2000} placeholder="yourshop.com, or a few words about it" onChange={(event) => setText(event.target.value)} />
+          <LoadingButton type="submit" variant="primary" loading={reading} disabled={!text.trim()}>
+            {looksLikeLink(text) ? 'Read it' : 'Next'}
+          </LoadingButton>
+        </form>
+      )}
+      {reading && <p className="text-caption text-fg-secondary">Reading {text.trim().replace(/^https?:\/\//i, '')}…</p>}
+      {mode === 'review' && <ProfileCard profile={draft} />}
+      {mode === 'edit' && <ProfileForm profile={draft} onChange={setDraft} />}
+      {error && <Notice tone="failed">{error}</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        {mode !== 'ask' && (
+          <LoadingButton variant="primary" loading={saving} onClick={() => void save()}>
+            {mode === 'edit' ? 'Save' : 'Looks good'}
+          </LoadingButton>
+        )}
+        {mode === 'review' && <Button onClick={() => setMode('edit')}>Edit</Button>}
+        {mode === 'review' && known && draft === company && <Button variant="ghost" onClick={() => setMode('ask')}>Use another site</Button>}
+        <LaterButton onClick={onLater} />
+      </div>
+    </>
+  );
+}
+
+/** The profile as the suites will use it. The logo is named, not shown: the window loads no outside images. */
+function ProfileCard({ profile }: { profile: CompanyBasics }) {
+  const rows: Array<[string, string]> = [
+    ['What you do', profile.description],
+    ['Who you serve', profile.audience ?? ''],
+    ['Voice', profile.voice ?? ''],
+  ];
+  return (
+    <section aria-label="Your profile" className="rounded-md border border-border bg-bg p-4">
+      <p className="truncate text-title-sm text-fg" dir="auto">
+        {profile.name || 'Your business'}
+      </p>
+      {profile.website && <p className="truncate text-caption text-fg-secondary">{profile.website.replace(/^https?:\/\//, '')}</p>}
+      <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-caption">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-fg-tertiary">{label}</dt>
+            <dd className={cn('line-clamp-3 [overflow-wrap:anywhere]', value ? 'text-fg' : 'text-fg-tertiary')} dir="auto">
+              {value || 'Not said yet: Edit to add it'}
+            </dd>
+          </div>
+        ))}
+        {((profile.colors?.length ?? 0) > 0 || profile.logo) && (
+          <>
+            <dt className="text-fg-tertiary">Brand</dt>
+            <dd className="flex min-w-0 items-center gap-1.5 text-fg">
+              {profile.colors?.map((color) => (
+                <span key={color} title={color} className="size-4 shrink-0 rounded-xs border border-border" style={{ backgroundColor: color }} />
+              ))}
+              {profile.logo && <span className="truncate text-fg-secondary">{(profile.colors?.length ?? 0) > 0 ? '· ' : ''}Logo found</span>}
+            </dd>
+          </>
+        )}
+      </dl>
+    </section>
+  );
+}
+
+function ProfileForm({ profile, onChange }: { profile: CompanyBasics; onChange: (profile: CompanyBasics) => void }) {
+  const field = (key: 'name' | 'website' | 'description' | 'audience' | 'voice', label: string, long = false) => (
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="text-caption font-medium text-fg">{label}</span>
+      {long ? (
+        <Textarea rows={2} value={profile[key] ?? ''} maxLength={key === 'description' ? 4000 : 2000} onChange={(event) => onChange({ ...profile, [key]: event.target.value })} />
+      ) : (
+        <Input value={profile[key] ?? ''} maxLength={key === 'website' ? 500 : 200} onChange={(event) => onChange({ ...profile, [key]: event.target.value })} />
+      )}
+    </label>
+  );
+  return (
+    <section aria-label="Edit your profile" className="flex flex-col gap-3 rounded-md border border-border bg-bg p-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        {field('name', 'Name')}
+        {field('website', 'Website')}
+      </div>
+      {field('description', 'What you do', true)}
+      {field('audience', 'Who you serve', true)}
+      {field('voice', 'Voice: your tone, and words to use or avoid', true)}
+    </section>
+  );
+}
+
+/** "What do you want me to do?" Chips, the recommended ones already on. Explain shows what each unlocks. */
+function FeaturesStep({ setup, onDone, onLater }: { setup: SetupState; onDone: (ids: string[]) => Promise<void>; onLater: () => void }) {
+  const [on, setOn] = useState(() => new Set(setup.features.filter((feature) => feature.on).map((feature) => feature.id)));
+  const [explain, setExplain] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const toggle = (id: string) =>
+    setOn((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  return (
+    <>
+      <Say>What do you want me to do?</Say>
+      <div role="group" aria-label="Features" className="flex flex-wrap gap-2">
+        {setup.features.map((feature) => {
+          const picked = on.has(feature.id);
+          return (
+            <button
+              key={feature.id}
+              type="button"
+              aria-pressed={picked}
+              title={feature.unlocks ?? undefined}
+              onClick={() => toggle(feature.id)}
+              className={cn(
+                'pressable inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-body transition-colors duration-150 ease-out',
+                picked ? 'border-border-strong bg-bg-emphasis text-fg' : 'border-border bg-bg text-fg-secondary hover:bg-bg-muted hover:text-fg',
+              )}
+            >
+              {picked && <Check className="size-3.5 shrink-0" strokeWidth={2} aria-hidden />}
+              {feature.title}
+            </button>
+          );
+        })}
+      </div>
+      {explain && (
+        <ul className="appear flex flex-col gap-1 text-caption text-fg-secondary">
+          {setup.features.map((feature) => (
+            <li key={feature.id} dir="auto">
+              <span className="text-fg">{feature.title}</span>
+              {feature.unlocks ? `: ${feature.unlocks}` : ''}
+              {feature.recommended && <span className="text-fg-tertiary"> · Recommended</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <LoadingButton
+          variant="primary"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            await onDone(setup.features.filter((feature) => on.has(feature.id)).map((feature) => feature.id));
+            setBusy(false);
+          }}
+        >
+          Continue
+        </LoadingButton>
+        {!explain && (
+          <Button variant="ghost" onClick={() => setExplain(true)}>
+            Explain
+          </Button>
+        )}
+        <LaterButton onClick={onLater} />
+      </div>
+    </>
+  );
+}
+
+/** The connect cards for what the picked features need, all at once; each is done or set to Later on its own. */
+function ConnectStep({ suiteId, step, focus, onDone }: { suiteId: string; step: Extract<SetupStep, { kind: 'connect' }>; focus: string | null; onDone: () => Promise<void> }) {
+  const { services, put } = useServices(suiteId);
+  const [busy, setBusy] = useState(false);
+  const cards = (services ?? []).filter((service) => step.services.includes(service.id));
+  // One asked for from the checklist comes first.
+  cards.sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
+  const open = cards.filter((service) => service.via === null && !service.later);
+  return (
+    <>
+      <Say>{cards.length === 1 ? `Connect ${cards[0]!.title} so I can do that.` : 'Connect what you picked. Each one takes a moment, and you can do any of them later.'}</Say>
+      {services === null ? (
+        <Skeleton className="h-28 w-full" />
+      ) : (
+        <div className="flex flex-col gap-3">
+          {cards.map((service) => (
+            <ConnectCard
+              key={service.id}
+              suiteId={suiteId}
+              service={service}
+              primary={false}
+              autoFocus={service.id === focus}
+              onSaved={put}
+              onLater={service.later ? undefined : () => void call('services.later', { suiteId, service: service.id, later: true }).then(put, () => {})}
+            />
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <LoadingButton
+          variant="primary"
+          loading={busy}
+          onClick={async () => {
+            setBusy(true);
+            await onDone();
+            setBusy(false);
+          }}
+        >
+          {open.length === 0 ? 'Continue' : 'Continue without the rest'}
+        </LoadingButton>
+      </div>
+    </>
+  );
+}
+
+/** A question as quick replies; the recommended answer is the primary button, so a tap goes on. */
+function QuestionStep({ step, onAnswer, onLater }: { step: Extract<SetupStep, { kind: 'question' }>; onAnswer: (value: InputValue) => Promise<void>; onLater: () => void }) {
+  const { question } = step;
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const reply = async (value: InputValue) => {
+    setBusy(String(value));
+    await onAnswer(value);
+    setBusy(null);
+  };
+  return (
+    <>
+      <Say>{question.ask}</Say>
+      {question.choices.length > 0 ? (
+        <div role="group" aria-label={question.ask} className="flex flex-wrap items-center gap-2">
+          {question.choices.map((choice) => {
+            const recommended = question.default !== null && String(question.default) === String(choice);
+            return (
+              <LoadingButton key={String(choice)} variant={recommended ? 'primary' : 'secondary'} loading={busy === String(choice)} disabled={busy !== null && busy !== String(choice)} onClick={() => void reply(choice)}>
+                {String(choice)}
+                {recommended && <span className="font-normal opacity-70">· Recommended</span>}
+              </LoadingButton>
+            );
+          })}
+          <LaterButton onClick={onLater} />
+        </div>
+      ) : (
+        <form
+          className="flex min-w-0 items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (text.trim()) void reply(text.trim());
+          }}
+        >
+          <Input autoFocus value={text} maxLength={500} placeholder={question.default !== null ? String(question.default) : ''} onChange={(event) => setText(event.target.value)} />
+          <LoadingButton type="submit" variant="primary" loading={busy !== null} disabled={!text.trim()}>
+            Next
+          </LoadingButton>
+          <LaterButton onClick={onLater} />
+        </form>
+      )}
+    </>
+  );
+}
+
+/** The optional first result: run it now, or not. */
+function FirstWinStep({ suite, step, onDone }: { suite: SuiteDetail; step: Extract<SetupStep, { kind: 'firstWin' }>; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      if (step.firstWin.kind === 'action') await call('actions.run', { suiteId: suite.id, name: step.firstWin.id, inputs: {} });
+      else await call('runs.start', { suiteId: suite.id, inputs: {}, workflow: step.firstWin.id });
+      await onDone();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Say>Want to see it work? I can start with this now.</Say>
+      <div className="flex flex-wrap items-center gap-2">
+        <LoadingButton variant="primary" loading={busy} onClick={() => void run()}>
+          {step.firstWin.title}
+        </LoadingButton>
+        <Button variant="ghost" disabled={busy} onClick={() => void onDone()}>
+          Not now
+        </Button>
+      </div>
+      {error && <Notice tone="failed">{error}</Notice>}
+    </>
+  );
+}
+
+function Finished({ setup, onClose }: { setup: SetupState; onClose: () => void }) {
+  const left = setup.left.length;
+  return (
+    <div className="appear flex flex-col gap-3">
+      <p className="flex items-center gap-2 text-body text-fg">
+        <Check className="size-4 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
+        You’re set.
+      </p>
+      {left > 0 && (
+        <p className="text-caption text-fg-secondary">
+          {left} {left === 1 ? 'thing is' : 'things are'} left for later. They’re on the dashboard’s checklist, and anything it needs is asked for when it’s needed.
+        </p>
+      )}
+      <Button variant="primary" className="self-start" autoFocus onClick={onClose}>
+        Open the dashboard
+      </Button>
+    </div>
+  );
+}

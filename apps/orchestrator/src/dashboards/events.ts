@@ -61,6 +61,17 @@ export function createFrames(context: ServiceContext, secrets: SecretsCache) {
             .catch((error: unknown) => console.error(`[orchestrator] Couldn't list the suites: ${(error as Error).message}`));
           return;
         }
+        // M11: the setup and its checklist: a service connected, a step answered.
+        case 'services.changed':
+          send(event.payload.suiteId, { type: 'changed', what: 'setup' });
+          return;
+        case 'keys.changed':
+        case 'mcp.changed':
+          void context
+            .call('suites.list', {})
+            .then((suites) => suites.forEach((suite) => send(suite.id, { type: 'changed', what: 'setup' })))
+            .catch(() => {});
+          return;
         case 'learning.changed':
           if (event.payload.status === 'done') send(event.payload.suiteId, { type: 'changed', what: 'rules' });
           return;

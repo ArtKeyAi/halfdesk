@@ -26,6 +26,8 @@ export interface CallFacts {
   parameters: InputField[];
   /** The key names the suite declares (`keys:`). */
   keys: readonly string[];
+  /** M11: the services it declares (`services:`), by id. Absent: none. */
+  services?: readonly string[];
   /** The hosts the suite declares (`domains:`), such as `api.example.com`, `*.example.com` or `localhost:8080`. */
   domains: readonly string[];
   /** M6d: the declared actions and their inputs: `actions.run` names one of them. */
@@ -148,6 +150,11 @@ function suiteProblem(facts: CallFacts, method: SdkMethodName, params: Record<st
       // of 2026-11-30, replacing M5b D11 here); the run records the decision as the dashboard's.
       if (!gate) return "that step isn't waiting for approval.";
       return null;
+    }
+    case 'setup.open': {
+      const item = params['item'];
+      if (typeof item !== 'string' || item === 'profile' || item.startsWith('q:')) return null;
+      return item.startsWith('service:') && (facts.services ?? []).includes(item.slice(8)) ? null : `${quoted(item)} isn't something this suite's setup has.`;
     }
     case 'connect.show': {
       const key = params['key'];

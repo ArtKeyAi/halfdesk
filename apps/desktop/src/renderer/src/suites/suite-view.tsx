@@ -23,6 +23,9 @@ import { refreshSubmissions } from '@/market/store';
 import type { Focus } from '@/editor/context';
 import { cn } from '@halfdesk/ui';
 import { ActionPanel } from './action-panel';
+import { ContinueSetup, hasSetupLeft } from '@/setup/continue-setup';
+import { SetupChat } from '@/setup/setup-chat';
+import { closeSetupChat, useSetupChatRequest, useSetupState } from '@/setup/setup-state';
 import { modeLabel } from './describe';
 
 // The suite editor (M6) is its own chunk, with `motion`; CodeMirror is a further one inside it.
@@ -111,6 +114,12 @@ export function SuiteView({
 
   // Created or not: the dashboard's status once known, else what the detail says (null while neither has loaded).
   const created = dashboard.info ? dashboard.info.status !== 'none' : (suite?.declares.hasDashboard ?? null);
+
+  // M11: the shared setup chat. A suite's first open shows it by itself; afterwards Continue setup (here, the tile,
+  // the chat, the dashboard's checklist) opens it at the next step.
+  const { setup, put: putSetup } = useSetupState(suite?.declares.onboarding ? suiteId : null);
+  const setupAsked = useSetupChatRequest(suiteId);
+  const showSetup = !!suite && !!setup?.has && (setupAsked !== null || (setup.fresh && !setup.skipped && setup.next !== null));
 
   // An Imported suite opens with focus on the page, so R, S and P work at once; C goes to its chat's message box.
   useHotkey('c', () => document.querySelector<HTMLTextAreaElement>('[data-chat-composer] textarea')?.focus(), {
@@ -236,6 +245,7 @@ export function SuiteView({
             </h1>
           )}
           {mode && <Badge>{modeLabel(mode)}</Badge>}
+          {!showSetup && hasSetupLeft(setup) && <ContinueSetup suiteId={suiteId} setup={setup} />}
           {rebuilding && (
             <span className="flex shrink-0 items-center gap-1.5 text-caption text-fg-tertiary transition-opacity duration-180 ease-out starting:opacity-0 motion-reduce:duration-120">
               <Spinner />
@@ -268,7 +278,7 @@ export function SuiteView({
           )}
         </div>
       ),
-    [name, mode, onBack, isEditing, topBarActions, created, openEditor, closeEditor, standalone, rebuilding, builtAt],
+    [name, mode, onBack, isEditing, topBarActions, created, openEditor, closeEditor, standalone, rebuilding, builtAt, showSetup, setup, suiteId],
   );
   useTopBarTitle(title);
 
@@ -301,6 +311,10 @@ export function SuiteView({
       </DialogContent>
     </Dialog>
   );
+
+  if (showSetup && suite && setup) {
+    return <SetupChat key={setupAsked?.seq ?? 0} suite={suite} setup={setup} item={setupAsked?.item ?? null} onState={putSetup} onClose={() => closeSetupChat(suiteId)} />;
+  }
 
   if (created && (suite || !error)) {
     if (!suite) return null;

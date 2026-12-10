@@ -1,3 +1,5 @@
+import { ContinueSetup, hasSetupLeft } from '@/setup/continue-setup';
+import { useSetupState } from '@/setup/setup-state';
 import {
   AssistantRuntimeProvider,
   AuiIf,
@@ -472,6 +474,7 @@ function ChatRuntime({ autoFocus, log, busy, stopping, suite, reason, note, info
                 {note.text}
               </Notice>
             )}
+            {info.suiteId && <ChatSetupChip suiteId={info.suiteId} />}
             <Composer
               autoFocus={autoFocus}
               busy={busy}
@@ -655,4 +658,15 @@ function composerReason(
     return `${AGENT_NAMES[agent.id]} is signed out. Sign in on the Agents page (${agentsShortcut}).`;
   }
   return null;
+}
+
+/** M11: Continue setup above a suite chat's message box, while its setup has something left. */
+function ChatSetupChip({ suiteId }: { suiteId: string }) {
+  const { setup } = useSetupState(suiteId);
+  if (!hasSetupLeft(setup)) return null;
+  return (
+    <div className="appear mb-1.5 flex">
+      <ContinueSetup suiteId={suiteId} setup={setup} size="xs" className="-ml-1.5" />
+    </div>
+  );
 }

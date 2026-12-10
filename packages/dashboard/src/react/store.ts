@@ -6,9 +6,9 @@
 
 /**
  * What makes a resource stale. `records:<collection>` is one collection's rows and history (M5b); `schedules` and
- * `rules` are M6's.
+ * `rules` are M6's; `setup` is M11's (the setup chat's progress and what's left).
  */
-export type Topic = 'suite' | 'parameters' | 'changes' | 'files' | 'estimate' | 'chat' | 'schedules' | 'rules' | `records:${string}`;
+export type Topic = 'suite' | 'parameters' | 'changes' | 'files' | 'estimate' | 'chat' | 'schedules' | 'rules' | 'setup' | `records:${string}`;
 
 export interface ResourceState<T> {
   /** The latest data, kept while it refetches. */

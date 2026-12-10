@@ -1,7 +1,7 @@
-import type { CompanyBasics, InputValue, ProfilePart, SetupFeature, SetupLeft, SetupState, SetupStep, SuiteOnboarding } from '@halfdesk/types';
+import type { InputValue, SetupState, SuiteOnboarding } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
-import type { ServiceState } from './state';
+import { setupState, type ServiceState } from './state';
 import { readSite } from './site';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
 
@@ -14,85 +14,6 @@ import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
  */
 
 type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss' | 'setup.readSite';
-
-/** About how long a step takes, for "about 1 minute left". */
-const SECONDS_PER_STEP = 15;
-
-/** Whether the profile already holds a part, from this suite or another. */
-const KNOWN: Record<ProfilePart, (profile: CompanyBasics) => boolean> = {
-  business: (profile) => !!profile.name.trim() && !!profile.description.trim(),
-  voice: (profile) => !!profile.voice?.trim(),
-  audience: (profile) => !!profile.audience?.trim(),
-  brand: (profile) => !!profile.logo?.trim() || (profile.colors?.length ?? 0) > 0,
-};
-
-export interface SetupInput {
-  suiteId: string;
-  onboarding: SuiteOnboarding | undefined;
-  services: ServiceState[];
-  store: OnboardingFile;
-  profile: CompanyBasics;
-}
-
-/** The setup chat's state (pure, for tests). */
-export function setupState({ suiteId, onboarding, services, store, profile }: SetupInput): SetupState {
-  const has = !!onboarding && (onboarding.profile.length > 0 || onboarding.features.length > 0 || onboarding.services.length > 0 || onboarding.questions.length > 0);
-  const serviceIds = new Set(services.map((state) => state.service.id));
-  const stateOf = (id: string): SetupStep['state'] => (store.done.includes(id) ? 'done' : store.laterSteps.includes(id) ? 'later' : 'todo');
-
-  const features: SetupFeature[] = (onboarding?.features ?? []).map((feature) => ({
-    id: feature.id,
-    title: feature.title,
-    unlocks: feature.unlocks,
-    recommended: feature.recommended,
-    on: store.features ? store.features.includes(feature.id) : feature.recommended,
-    services: [...new Set(feature.needs.flat().filter((name) => serviceIds.has(name)))],
-  }));
-  // With features, the picked ones' services; without, every service the suite has.
-  const wanted = features.length > 0 ? [...new Set(features.filter((feature) => feature.on).flatMap((feature) => feature.services))] : [...serviceIds];
-  const connected = (id: string) => services.find((state) => state.service.id === id)?.via != null;
-
-  const steps: SetupStep[] = [];
-  if (has && onboarding!.profile.length > 0) {
-    steps.push({ kind: 'profile', id: 'profile', state: stateOf('profile'), parts: onboarding!.profile, known: onboarding!.profile.every((part) => KNOWN[part](profile)) });
-  }
-  if (features.length > 0) steps.push({ kind: 'features', id: 'features', state: stateOf('features') });
-  if (wanted.length > 0) {
-    // Already connected (by another suite, or before this setup) counts as done.
-    const state = wanted.every(connected) ? 'done' : stateOf('connect');
-    steps.push({ kind: 'connect', id: 'connect', state, services: wanted });
-  }
-  for (const question of onboarding?.questions ?? []) {
-    const id = `q:${question.saves}`;
-    const answer = store.answers[question.saves] ?? null;
-    steps.push({ kind: 'question', id, state: answer !== null ? 'done' : stateOf(id), question, answer });
-  }
-  if (onboarding?.firstWin) steps.push({ kind: 'firstWin', id: 'firstWin', state: stateOf('firstWin'), firstWin: onboarding.firstWin });
-
-  const remaining = steps.filter((item) => item.state === 'todo').length;
-  const left: SetupLeft[] = [];
-  for (const item of steps) {
-    if (item.kind === 'profile' && item.state !== 'done') left.push({ id: 'profile', kind: 'profile', title: 'Tell it about your business', service: null, later: item.state === 'later' });
-    if (item.kind === 'question' && item.state !== 'done') left.push({ id: item.id, kind: 'question', title: item.question.ask, service: null, later: item.state === 'later' });
-  }
-  for (const id of wanted.filter((service) => !connected(service))) {
-    const state = services.find((item) => item.service.id === id)!;
-    left.push({ id: `service:${id}`, kind: 'service', title: `Connect ${state.title}`, service: id, later: store.later.includes(id) });
-  }
-
-  return {
-    suiteId,
-    has,
-    steps,
-    features,
-    next: steps.find((item) => item.state === 'todo')?.id ?? null,
-    progress: { done: steps.length - remaining, total: steps.length, minutesLeft: remaining === 0 ? 0 : Math.max(1, Math.round((remaining * SECONDS_PER_STEP) / 60)) },
-    skipped: store.skipped,
-    fresh: has && !store.opened,
-    left,
-    dismissed: store.dismissed,
-  };
-}
 
 export interface SetupDeps {
   context: ServiceContext;

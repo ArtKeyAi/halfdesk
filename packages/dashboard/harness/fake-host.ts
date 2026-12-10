@@ -280,6 +280,30 @@ export function createFakeHost(
       log(key ? `The app's Connect opened on ${key}` : "The app's Connect opened");
       return {};
     },
+    // M11: a setup two steps in, with a service and a question left.
+    'setup.get': () => ({
+      suiteId: 'demo0001',
+      has: true,
+      steps: [],
+      features: [],
+      next: 'connect',
+      progress: { done: 2, total: 4, minutesLeft: 1 },
+      skipped: false,
+      fresh: false,
+      left: [
+        { id: 'service:wordpress', kind: 'service', title: 'Connect WordPress', service: 'wordpress', later: false },
+        { id: 'q:postsPerWeek', kind: 'question', title: 'How often should I post?', service: null, later: true },
+      ],
+      dismissed: false,
+    }),
+    'setup.open': ({ item }) => {
+      log(item ? `The app's setup chat opened at ${item}` : "The app's setup chat opened");
+      return {};
+    },
+    'setup.dismiss': ({ dismissed }) => {
+      log(dismissed ? 'The setup checklist was hidden' : 'The setup checklist was shown again');
+      return {};
+    },
     'runs.answer': ({ runId, requestId }) => {
       const current = find(runId);
       put({ ...current, requests: current.requests.filter((r) => r.requestId !== requestId) });
