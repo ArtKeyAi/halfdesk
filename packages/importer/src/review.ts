@@ -101,6 +101,7 @@ export function buildReview(input: ReviewInput): ImportReview {
     outside: (summary.outside?.files ?? []).map(({ from, to, kind, bytes, referencedIn, note }) => ({ from, to, kind, bytes, referencedIn, note })),
     mcpNeeds,
     hasDashboard: declares.hasDashboard,
+    ...(declares.browser ? { browser: declares.browser } : {}),
   };
 }
 

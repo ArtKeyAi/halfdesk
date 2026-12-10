@@ -35,9 +35,11 @@ export interface BrowserService {
    * environment; the proxy holds it, and agents only ever see the proxy's URL.
    */
   upstream(options: { suiteId: string; suiteName: string; vision: boolean }): Promise<ReturnType<typeof browserLaunch> | null>;
-  /** True when a run may use the browser: a token is saved for the profile in use. */
-  ready(): Promise<boolean>;
+  /** Where setup stands, without which suites use it (requirements read this: it never calls back into the suites). */
+  state(): Promise<Omit<BrowserStatus, 'usedBy'>>;
   status(): Promise<BrowserStatus>;
+  /** A browser tool said the extension didn't connect: the setup shows it failed until a test or a new token. */
+  noteFailure(error: string): Promise<void>;
 }
 
 export interface BrowserDeps {
@@ -82,7 +84,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     return found;
   }
 
-  async function status(): Promise<BrowserStatus> {
+  async function state(): Promise<Omit<BrowserStatus, 'usedBy'>> {
     const { browser, profile } = choice();
     const saved = context.settings.get().browser;
     const found = findBrowser(browser, locate) !== null;
@@ -90,7 +92,11 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     const inFolder = listProfiles(browser, locate).some((item) => item.dir === profile && item.extension);
     const extension = inFolder || saved?.seen === true;
     const hasToken = (await token()) !== null;
-    return { browser, profile, found, extension, token: hasToken, lastTest, state: browserState(found, extension, hasToken, lastTest), usedBy: await suitesUsing() };
+    return { browser, profile, found, extension, token: hasToken, lastTest, state: browserState(found, extension, hasToken, lastTest) };
+  }
+
+  async function status(): Promise<BrowserStatus> {
+    return { ...(await state()), usedBy: await suitesUsing() };
   }
 
   async function changed(): Promise<BrowserStatus> {
@@ -209,7 +215,11 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   return {
     handlers,
     status,
-    ready: async () => (await token()) !== null,
+    state,
+    async noteFailure(error) {
+      await save({ lastTest: { ok: false, at: Date.now(), error: plain(error) } });
+      await changed();
+    },
     upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, key: suiteId }),
   };
 }

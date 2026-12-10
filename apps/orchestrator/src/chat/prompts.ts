@@ -1,4 +1,4 @@
-import { appFileSections, contextSections, NO_APP_FILES, readAppFiles, setupSection, skillsSection, type PromptContext } from '@halfdesk/suite';
+import { appFileSections, browserLines, contextSections, NO_APP_FILES, readAppFiles, setupSection, skillsSection, type PromptContext } from '@halfdesk/suite';
 import type { InputValues, SuiteDetail } from '@halfdesk/types';
 
 /** What the chat tells its agent besides the user's words. */
@@ -51,9 +51,16 @@ export function preamble(
   const declares = suite?.declares;
   const appFiles = suite ? readAppFiles(suite.folder) : NO_APP_FILES;
   const sections = declares
-    ? [...appFileSections(appFiles, declares.parameters), ...contextSections(context, null), skillsSection(declares.skills), setupSection(declares.setup, setup)]
+    ? [...appFileSections(appFiles, declares.parameters), ...contextSections(context, null), skillsSection(declares.skills), setupSection(declares.setup, setup), browserSection(declares)]
     : contextSections(context, null);
   return [lines.join('\n'), GLOSSARY, ...sections.filter((section): section is string => section !== null)].join('\n\n');
+}
+
+/** M10: a suite with `browser:` drives the person's own browser from its chat too; browser_setup connects it. */
+function browserSection(declares: SuiteDetail['declares']): string | null {
+  const lines = browserLines(declares.browser, { chat: true });
+  if (lines.length === 0) return null;
+  return `## Your browser\n\n${[...lines, "If the browser tools are missing or say the browser isn't connected, call browser_setup: it shows the person the steps. Never ask for the extension's token in the chat."].join('\n')}`;
 }
 
 /** The app's words, as its Welcome page defines them, so "what's a gate?" gets the app's own answer. */

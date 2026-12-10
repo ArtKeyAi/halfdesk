@@ -196,6 +196,29 @@ describe('manifest rules', () => {
     expect(bad.problems.map((problem) => problem.line)).toEqual([3, 4]);
   });
 
+  it('M10: reads browser: as true or { why, vision }, and keeps the MCP name browser for it', async () => {
+    const dir = await copyOf('sample');
+    await writeFile(join(dir, 'suite.yaml'), ['name: Browse', 'browser: true'].join('\n'));
+    const plain = await loadSuite(dir);
+    if (!plain.ok) throw new Error(JSON.stringify(plain.problems));
+    expect(plain.suite.declares.browser).toEqual({ why: null, vision: false });
+
+    await writeFile(join(dir, 'suite.yaml'), ['name: Browse', 'browser:', '  why: Posts listings.', '  vision: true'].join('\n'));
+    const full = await loadSuite(dir);
+    if (!full.ok) throw new Error(JSON.stringify(full.problems));
+    expect(full.suite.declares.browser).toEqual({ why: 'Posts listings.', vision: true });
+
+    await writeFile(join(dir, 'suite.yaml'), ['name: Browse', 'browser: false'].join('\n'));
+    const off = await loadSuite(dir);
+    expect(off.ok && off.suite.declares.browser).toBe(undefined);
+
+    await writeFile(join(dir, 'suite.yaml'), ['name: Browse', 'browser: true', 'mcp:', '  browser: {}'].join('\n'));
+    const clash = await loadSuite(dir);
+    expect(clash.ok).toBe(false);
+    if (clash.ok) return;
+    expect(clash.problems).toEqual([expect.objectContaining({ line: 4, message: expect.stringContaining('"browser" is the browser\'s') })]);
+  });
+
   it("maps Claude's model aliases onto tiers in agent files", () => {
     const parsed = parseAgentFile('---\nname: x\nmodel: opus\ntools: Read, Write\n---\nDo it.\n');
     expect(parsed.ok && parsed.body).toBe('Do it.');

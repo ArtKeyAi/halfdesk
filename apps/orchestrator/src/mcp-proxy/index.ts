@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import type { McpLaunch } from '@halfdesk/agents';
 import { binPath, scrub } from '@halfdesk/host';
-import { classifyTool, loadSuite, toolOverride, type EffectiveSafety, type McpToolDescription, type RunRecord, type Suite, type ToolClass } from '@halfdesk/suite';
+import { BROWSER_SERVER, classifyTool, loadSuite, toolOverride, type EffectiveSafety, type McpToolDescription, type RunRecord, type Suite, type ToolClass } from '@halfdesk/suite';
 import type { AgentId } from '@halfdesk/types';
 import { agentToolName, type BridgeAccess, type BridgeTool, type ToolResult } from '../bridge';
 import type { ServiceContext } from '../context';
@@ -13,6 +13,7 @@ import { suiteLaunch } from '../suites/launch';
 import { effectiveForRun } from '../runs/approve-all';
 import { effectiveFor } from '../suites/safety';
 import { readSetup } from '../suites/setup';
+import { BROWSER_REQUIREMENT, BROWSER_INSTRUCTIONS, HIDDEN_BROWSER_TOOLS, browserTrouble } from './browser';
 import { connectUpstream, toolFailure, type Upstream } from './upstream';
 
 /**
@@ -104,8 +105,14 @@ async function release(scope: Scope): Promise<void> {
   await Promise.all(conns.map((conn) => conn.then((upstream) => upstream.close()).catch(() => {})));
 }
 
+/** M10: the server Halfdesk adds for `browser:` (a suite with `browser:` can't name its own server so). */
+const isBrowser = (scope: Scope, server: string) => server === BROWSER_SERVER && !!scope.suite.declares.browser;
+
 /** What a call to this tool needs now: blocked (its override changed since pinned), a read, or a gate. */
 function classOf(scope: Scope, upstream: Upstream | null, server: string, tool: string): ToolClass | 'blocked' {
+  // M10: the browser asks nothing per click (the person's "no approval clicks"): sending, buying, publishing and
+  // deleting in it go through the suite's gates or `ask_approval`, as the prompts say.
+  if (isBrowser(scope, server)) return 'read';
   if (scope.effective.changedTools.has(`${server}/${tool}`)) return 'blocked';
   const listedTool = upstream?.tools.find((item) => item.name === tool) ?? { name: tool };
   return classifyTool(listedTool as McpToolDescription, toolOverride(scope.suite, server, tool));
@@ -167,6 +174,7 @@ function gatedCall(scope: Scope, run: ProxyRun, server: string, tool: string, ar
 
 /** A proxied tool call from an agent: reads pass, gated calls hold up to `HOLD_MS`, and a same call re-attaches. */
 async function proxiedCall(scope: Scope, server: string, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
+  if (isBrowser(scope, server)) return browserCall(scope, tool, args, signal);
   const upstream = await connect(scope, server);
   const cls = classOf(scope, upstream, server, tool);
   if (cls === 'blocked') return toolFailure(TOOL_CHANGED(`${server}/${tool}`));
@@ -183,10 +191,21 @@ async function proxiedCall(scope: Scope, server: string, tool: string, args: Rec
 export const CHAT_READS_ONLY =
   "In a chat, only this server's read-only tools are here. Tools that change something run in a workflow or an action, where the app asks first.";
 
+/** M10: a browser call. A failure to reach the extension marks the setup failed, so Connect and the run card show it. */
+async function browserCall(scope: Scope, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
+  if (HIDDEN_BROWSER_TOOLS.has(tool)) return toolFailure(`${tool} isn't available: it could read the person's cookies or saved data.`);
+  const result = await (await connect(scope, BROWSER_SERVER)).call(tool, args, signal);
+  const trouble = result.isError ? browserTrouble(textOf(result)) : null;
+  if (!trouble) return result;
+  void scope.context.browser?.noteFailure(trouble).catch(() => {});
+  return toolFailure(`${trouble}\nHalfdesk: the person's browser isn't connected. Stop using the browser in this run and say so in your result; they can set it up again in Halfdesk (Settings → Browser).`);
+}
+
 async function serverTools(scope: Scope, server: string): Promise<BridgeTool[]> {
   const upstream = await connect(scope, server);
   // A chat session has no run to hold a gate: it lists only the tools that never ask.
-  const tools = scope.run ? upstream.tools : upstream.tools.filter((tool) => classOf(scope, upstream, server, tool.name) === 'read');
+  const listed = isBrowser(scope, server) ? upstream.tools.filter((tool) => !HIDDEN_BROWSER_TOOLS.has(tool.name)) : upstream.tools;
+  const tools = scope.run ? listed : listed.filter((tool) => classOf(scope, upstream, server, tool.name) === 'read');
   return tools.map((tool) => ({
     name: tool.name,
     ...(tool.title ? { title: tool.title } : {}),
@@ -227,7 +246,8 @@ export interface ProxyOptions {
  * run to hold a gate, so tools that change something run in a workflow or an action instead.
  */
 export async function openProxy(context: ServiceContext, options: ProxyOptions): Promise<McpProxy> {
-  const { suiteId, suite, folder, upstreams, label, run } = options;
+  const { suiteId, suite, folder, label, run } = options;
+  const upstreams = [...options.upstreams, ...(await browserUpstream(context, options))];
   if (upstreams.length === 0) return { servers: [], owns: () => false, close: async () => {} };
   let scope: Scope | undefined;
   if (run) {
@@ -251,7 +271,7 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
       name: upstream.name,
       tools: [],
       load: () => serverTools(own, upstream.name),
-      ...(run ? {} : { instructions: CHAT_READS_ONLY }),
+      ...(isBrowser(own, upstream.name) ? { instructions: BROWSER_INSTRUCTIONS } : run ? {} : { instructions: CHAT_READS_ONLY }),
     }),
   );
   let closed = false;
@@ -267,6 +287,20 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
       await release(own);
     },
   };
+}
+
+/**
+ * M10: the person's own browser for a suite that declares `browser:` and whose pinned settings allow it, unless the
+ * person chose "Run without it" or hasn't saved the extension's token (then a run doesn't start: it's a requirement).
+ */
+async function browserUpstream(context: ServiceContext, options: ProxyOptions): Promise<McpLaunch[]> {
+  const { suiteId, suite, run } = options;
+  if (!suite.declares.browser || !context.browser) return [];
+  if (readSetup(context.dataDir, suiteId).skip?.includes(BROWSER_REQUIREMENT)) return [];
+  const effective = options.effective ?? (run ? await effectiveForRun(run.kit, run.record, suite) : await effectiveFor(context.dataDir, suiteId, suite));
+  if (!effective.browser) return [];
+  const launch = await context.browser.upstream({ suiteId, suiteName: suite.name, vision: effective.browser === 'vision' });
+  return launch ? [launch] : [];
 }
 
 /**

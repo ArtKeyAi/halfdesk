@@ -39,6 +39,7 @@ import { marketDemo } from './market';
 import { updatesDemo } from './updates';
 import { devDemo } from './dev';
 import { askDemo } from './ask';
+import { browserDemo } from './browser';
 
 /**
  * Development only: an in-memory stand-in for the orchestrator, so every state of the Agents and Environment
@@ -421,6 +422,8 @@ function createBackend(mode: Exclude<DataMode, 'live'>): DemoBackend {
   Object.assign(handlers, devDemo(context, { ...handlers }));
   // M9: how much Halfdesk asks; it wraps the suites demo's `ask.forget` for a suite's rules.
   Object.assign(handlers, askDemo(context, { ...handlers }));
+  // M10: the person's own browser (Settings → Browser, Connect's Browser row, the chat's setup card).
+  Object.assign(handlers, browserDemo(context));
 
   async function request(method: string, params: unknown): Promise<unknown> {
     const handler = handlers[method];

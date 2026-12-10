@@ -37,6 +37,7 @@ import { ButtonsRow, ConfirmCard, DoneLine, KeyCard } from './action-cards';
 import { PlanCard } from './plan-card';
 import { RunProgressCard } from './run-progress-card';
 import { LiveSuggestionCard } from './suggestion-card';
+import { BrowserSetupCard } from '@/browser/browser-card';
 import { useChatActions } from './chat-context';
 import type { ChatPart, ToolEntry, ToolStatus, TurnEnd, TurnUsage } from './chat-log';
 
@@ -102,6 +103,8 @@ export function DataPart({ data }: { data: PartData }) {
       return <LiveReviewCard reviewId={part.reviewId} suiteId={chatId === 'app' ? null : chatId} className={enter} />;
     case 'suggestion':
       return <LiveSuggestionCard suggestionId={part.suggestionId} suiteId={part.suiteId} className={enter} />;
+    case 'browserSetup':
+      return <BrowserSetupCard suiteId={part.suiteId} className={enter} />;
     case 'confirm':
       return <ConfirmCard part={part} />;
     case 'keyInput':

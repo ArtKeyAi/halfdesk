@@ -166,6 +166,14 @@ fix the agent can apply.
 Two things it never does on its own: approve a gate (a gated action waits for your click, in `dev` and in the app),
 and publish (`publish --yes` sends the suite in your name, so you run it).
 
+## When it needs your browser
+
+A suite that works on websites where you're signed in (a marketplace, a supplier portal) adds `browser: true` to
+`suite.yaml`. Its agents then drive your own Chrome or Edge through Playwright's extension, in a tab group named after
+the suite, with nothing to approve per click. The first time, Halfdesk walks you through adding the extension and
+connecting it once. `npx halfdesk docs reference` has the details (`browser`), and `npx halfdesk docs authoring` how
+to keep sending, buying and publishing behind a gate.
+
 ## Next
 
 - `npx halfdesk docs authoring`: the dashboard SDK, the kit and how a dashboard should look.

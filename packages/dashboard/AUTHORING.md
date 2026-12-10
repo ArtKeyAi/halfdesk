@@ -848,6 +848,35 @@ dashboard proposes one; the app asks the user, and it runs only after they accep
 - Reserved keys and MCP servers (`keys:` and `mcp:` on a gated action or subagent) reach only their owner after its
   gate; a dashboard never gets them.
 
+## The person's own browser
+
+Some work only happens in a browser where the person is signed in: posting a listing, filling a supplier's portal,
+reading a dashboard with no API. Declare it in `suite.yaml`:
+
+```yaml
+browser: true
+# or, with why (shown at setup, in the import review and on the Marketplace) and clicks by position:
+browser:
+  why: Posts your listings on the marketplaces you're signed in to.
+  vision: true
+```
+
+- **What the agents get:** Halfdesk runs Playwright MCP with its browser extension, and every agent (orchestrator,
+  subagents, the suite's chat) reaches it as the MCP server `browser`: `browser_navigate`, `browser_snapshot`,
+  `browser_click`, `browser_type`, `browser_fill_form`, `browser_file_upload` (files in the suite folder),
+  `browser_tabs`, `browser_take_screenshot`, and with `vision: true` `browser_mouse_click_xy`, `_drag_xy` and
+  `_wheel`. They work in one tab group named after the suite, in the person's own Chrome or Edge, with their logins.
+- **Nothing asks per click.** The person installs the extension and connects it once (Connect's Browser row, the chat,
+  or Settings → Browser walk them through it). A run doesn't start until it's connected, or the person chooses "Run
+  without it".
+- **Sending, buying, publishing and deleting still ask.** The agents are told to use the suite's gated action or
+  `ask_approval` before such a click. Say it in your `AGENTS.md` too, at the step that does it ("Before you click
+  Publish, ask for approval: publish"), or make that step a gated subagent.
+- **Never** have agents read cookies, passwords, saved logins or history: the prompts forbid it, and Halfdesk hides
+  Playwright's tools that could (`browser_run_code_unsafe` and the network log).
+- **It's a safety setting:** adding `browser:` (or `vision:`) to a suite people already use waits for their confirm.
+- A dashboard doesn't drive the browser itself: start a workflow or an action whose agent does.
+
 ## Network
 
 - Plain `fetch()` works only for APIs open to any origin (CORS `*`). The frame's origin is `null`, so most refuse it.

@@ -50,6 +50,7 @@ export async function packageFacts(folder: string): Promise<PackageFacts> {
       actions: (declares.actions ?? []).map((action) => action.title),
       requirements: declares.requirements.tools,
       minTier: declares.minTier,
+      ...(declares.browser ? { browser: declares.browser } : {}),
     },
   };
 }

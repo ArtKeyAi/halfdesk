@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AgentId, RouteInfo, Tier } from './agents';
 import { KeyName } from './environment';
 import {
+  DeclaredBrowser,
   DeclaredDomain,
   GateKind,
   InputField,
@@ -222,6 +223,8 @@ export const ImportReview = z.object({
   mcpNeeds: z.array(ReviewMcpNeed).optional(),
   /** The source carries a `dashboard/` (M5): code that runs in a sandboxed frame, can use the network, read and write the suite folder, start runs and approve any of its gates (money, publish, send and delete included). */
   hasDashboard: z.boolean(),
+  /** M10: `browser:`, when the suite drives the person's own browser, signed in as them. Absent otherwise. */
+  browser: DeclaredBrowser.optional(),
 });
 export type ImportReview = z.infer<typeof ImportReview>;
 

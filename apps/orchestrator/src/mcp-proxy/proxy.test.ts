@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentAdapter, AgentSession, McpLaunch, SessionOptions } from '@halfdesk/agents';
-import { loadSuite } from '@halfdesk/suite';
+import { effectiveSafety, loadSuite, safetySettings } from '@halfdesk/suite';
 import type { AgentEvent, CapabilityInfo, RequestAnswer, RunInfo, SuiteDetail } from '@halfdesk/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -17,6 +17,7 @@ import { defaultSettings, type SettingsStore } from '../settings';
 import { suiteLaunch } from '../suites/launch';
 import { readSetup, saveSetup } from '../suites/setup';
 import { CHAT_READS_ONLY, callUpstreamTool, openProxy } from '.';
+import { BROWSER_INSTRUCTIONS } from './browser';
 import { connectUpstream } from './upstream';
 
 /**
@@ -334,6 +335,56 @@ describe('a chat session', () => {
       // `send_email` (send) and every unhinted notes tool are hidden; the reads stay.
       expect(listed).toEqual({ crm: ['search_accounts', 'get_deal'], mail: ['list_threads'], notes: [] });
       expect(sinkCalls).toEqual([]);
+    } finally {
+      await proxy.close();
+      await bridge.stop();
+    }
+  });
+
+  it("M10: gets the person's browser with every tool, no gate per click, and without the tools that reach cookies", async () => {
+    const { suite, context } = await open({ sessions: [] });
+    const loaded = await loadSuite(suite.folder);
+    if (!loaded.ok) throw new Error('The suite should load.');
+    const browserSuite = { ...loaded.suite, declares: { ...loaded.suite.declares, browser: { why: null, vision: false } } };
+    // A stand-in for Playwright MCP: the fake CRM server, under the browser's name, plus one tool the proxy must hide.
+    const fake = join(base, 'fake-browser.mjs');
+    writeFileSync(fake, FAKE_MCP.replace("name: 'delete_contact'", "name: 'browser_run_code_unsafe'"));
+    const asked: unknown[] = [];
+    const bridge = await createBridge();
+    const chat = {
+      ...context,
+      bridge: async () => bridge,
+      browser: {
+        upstream: async (options: unknown) => {
+          asked.push(options);
+          return { name: 'browser', type: 'stdio' as const, command: process.execPath, args: [fake, 'crm'], env: { CRM_API_KEY: CANARY.T_CRM } };
+        },
+        state: async () => { throw new Error('unused'); },
+        noteFailure: async () => {},
+      },
+    } as unknown as ServiceContext;
+    const proxy = await openProxy(chat, {
+      suiteId: suite.id,
+      suite: browserSuite,
+      folder: realpathSync.native(suite.folder),
+      upstreams: [],
+      label: 'chat:browser',
+      effective: effectiveSafety(null, safetySettings(browserSuite)),
+    });
+    try {
+      expect(asked).toEqual([{ suiteId: suite.id, suiteName: browserSuite.name, vision: false }]);
+      expect(proxy.servers.map((server) => server.name)).toEqual(['browser']);
+      const { client, call } = await proxied(proxy.servers[0]!);
+      expect(client.getInstructions()).toBe(BROWSER_INSTRUCTIONS);
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['search_accounts', 'get_deal', 'update_deal']);
+      // A write reaches the server (which says it has no sink) instead of the chat's "read-only tools only".
+      const write = await call('update_deal', { name: 'Globex renewal', stage: 'won' });
+      expect(write.text).toContain("SINK_URL isn't set");
+      // Not listed, so the bridge itself refuses it; the proxy would too.
+      const hidden = await call('browser_run_code_unsafe', { email: 'x' });
+      expect(hidden.isError).toBe(true);
+      expect(hidden.text).toMatch(/no tool named browser_run_code_unsafe|isn't available/);
+      await client.close();
     } finally {
       await proxy.close();
       await bridge.stop();

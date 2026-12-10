@@ -29,6 +29,8 @@ Exit codes: 0 ok, 1 problems found, 2 wrong usage, 3 environment, 4 waiting for 
 - Keys never go in code or files: declare them under `keys:`, read them from the environment, send them from the
   dashboard only through `netFetch`'s `keyHeaders` to hosts under `domains:`.
 - Money, publish, send and delete get a gate. Never approve a gate yourself; a person clicks.
+- Work that needs the person's signed-in browser declares `browser: true` (or `{ why, vision }`); the agents get the
+  `browser` MCP server. A step that sends, buys, publishes or deletes in the browser still goes through a gate.
 - Never run `halfdesk publish --yes`: the author does.
 - Sample data is synthetic.
 

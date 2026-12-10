@@ -859,6 +859,29 @@ The Marketplace page (Ctrl+7) is a store inside a tool: calm, dense and greyscal
   - "Always allow" is a secondary button beside Confirm or Allow, with a tooltip saying what's remembered.
 - **"How much should Halfdesk ask?"** is first in Settings: the three levels as a single choice with the check at the end, then "Allowed without asking" with Remove on each rule. A suite's settings have the same, with "Same as the app" first.
 
+### Browser setup (added in M10)
+Suites with `browser:` drive the person's own Chrome or Edge. One stepper sets it up wherever it's needed: inline under
+Connect's Browser row ("Browser · Not connected yet"), the chat's setup card, a dialog from a run card whose browser
+stopped connecting ("Set up browser"), and Settings → Browser.
+- **Three steps, one list:** Add the Playwright extension, Connect it once, Test it. Each is a `StatusMark` (the waiting
+  dot on the step that waits for the person, a check once done, the failed dot only on a failed test), a body-medium
+  title, one line of body in `fg-secondary`, and its button at the right (under the text below 440px of room). A done
+  step's button fades out in place, so no row reflows.
+- **One primary:** the waiting step's button, where the surface owns the screen's primary (in Connect, only on the row
+  that has it). Step 2's Save turns primary only while its field has text, as the composer's Send does.
+- **Step 1 ticks itself off:** after "Open the Web Store", its line says so, and the service checks for the extension
+  every 2 seconds and on window focus; nothing to click.
+- **The token field** is a password input with the extension's line as its placeholder, Save, and a caption that it
+  goes straight to the keychain and the chat and agents never see it. It appears with `.appear`. Once saved: "The token
+  is in your keychain. Replace it" (an underlined caption link).
+- **A failed test** is a failed notice under step 3 in Playwright's own first sentence, plus what to check. The
+  browser not being on the computer is a failed notice above the steps with "Use Microsoft Edge" (or Chrome).
+- **Settings → Browser:** a status line (grey until a suite needs the browser, amber until set up, green once tested,
+  red when it stopped connecting), the browser and profile selects, the stepper, Disconnect (a destructive secondary)
+  once a token is saved, and "Used by".
+- **Import review and Marketplace:** "Your browser" section and the risk line "Uses your browser, with your logins";
+  on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
+
 ### Browser surfaces
 These are part of the design, not leftovers:
 - text selection uses `selection`;

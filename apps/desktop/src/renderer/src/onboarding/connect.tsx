@@ -20,6 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@halfdesk/ui';
+import { BrowserSetup } from '@/browser/browser-setup';
 import { ManualServerDialog } from '@/environment/manual-server-dialog';
 import { RegistryDialog } from '@/environment/registry-dialog';
 import { platform } from '@/lib/api';
@@ -57,7 +58,7 @@ const STAGGER_ROWS = 8;
 /** A sign-in that's still waiting after this long gets a hint: the browser may have opened behind the window. */
 const SIGN_IN_HINT_MS = 45_000;
 
-type Editor = 'fill' | 'key' | 'token' | 'source' | 'agents';
+type Editor = 'fill' | 'key' | 'token' | 'source' | 'agents' | 'browser';
 type SignIn = { item: RequirementItem; serverId: string };
 
 /** A run of Connect everything: Stop sets `stopped` and settles `stopping`, so a step that waits gives up at once. */
@@ -201,7 +202,8 @@ export function Connect({
       return Object.keys(next).length === Object.keys(current).length ? current : next;
     });
     for (const id of met) release(id);
-    if (expanded && met.has(expanded.id) && expanded.editor !== 'fill' && expanded.editor !== 'key' && !expanded.again) setExpanded(null);
+    // The browser's stepper stays open once met, so its last step (Test it) can still run.
+    if (expanded && met.has(expanded.id) && expanded.editor !== 'fill' && expanded.editor !== 'key' && expanded.editor !== 'browser' && !expanded.again) setExpanded(null);
   }, [items]);
 
   /**
@@ -261,8 +263,8 @@ export function Connect({
     if (index < 0) return;
     setActive(index);
     const item = ordered[index]!;
-    const open = focus.open && item.kind === 'key' && item.state !== 'met';
-    if (open) setExpanded({ id: item.id, editor: 'key', instant: true });
+    const open = focus.open && (item.kind === 'key' || item.kind === 'browser') && item.state !== 'met';
+    if (open) setExpanded({ id: item.id, editor: item.kind === 'browser' ? 'browser' : 'key', instant: true });
     let frames = 0;
     const settle = () => {
       const row = list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id!)}"]`);
@@ -375,6 +377,9 @@ export function Connect({
         return;
       case 'fill':
         setExpanded({ id: item.id, editor: 'fill', instant: fromKeyboard });
+        return;
+      case 'browser':
+        setExpanded({ id: item.id, editor: 'browser', instant: fromKeyboard });
         return;
       case 'skip':
         return act(item, 'skip', async () => {
@@ -1337,7 +1342,7 @@ function Row({
               </QuietLink>
             )}
           </>
-        ) : editor === 'fill' || editor === 'token' ? (
+        ) : editor === 'fill' || editor === 'token' || editor === 'browser' ? (
           <Button size="sm" variant="ghost" className="-ml-2 @min-[520px]:-mr-2 @min-[520px]:ml-0" onClick={onClose}>
             Close
           </Button>
@@ -1451,6 +1456,7 @@ function EditorFor({
     }
   }
   if (editor === 'source') return <SourceConfirm item={item} primary={primary} onConfirm={onSource} onCancel={onClose} />;
+  if (editor === 'browser') return <BrowserSetup className="mt-3" suiteId={suiteId} suiteName={suiteName} primary={primary} onChange={() => void data.settle()} />;
   const target = item.fixes.find((fix) => fix.action === 'pasteKey')?.target ?? keyNameFor(item.name);
   return <TokenField item={item} keyName={target} suiteName={suiteName} primary={primary} data={data} onKeys={onKeys} onDone={onClose} />;
 }

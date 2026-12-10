@@ -13,6 +13,8 @@ import { formatDuration } from '@/lib/format';
 import { formatAgo, formatCount } from '@halfdesk/ui';
 import { cn } from '@halfdesk/ui';
 import { KeyNeedFix, keyNeedTitle } from './key-need';
+import { BrowserSetupDialog } from '@/browser/browser-card';
+import { mentionsBrowser } from '@/browser/use-browser';
 import { actionTarget, groupLabels, heldUntil, isActive, isHeld, modeLabel, needsSetup, runMarkOf, runTitle, startedByLabel, stepMark, stepNeedsYou, usageParts, type Mark } from './describe';
 
 /** The step a failed run stopped on, by its title (M6b). */
@@ -111,6 +113,8 @@ function RunView({
   const now = useNow(active);
   const [busy, setBusy] = useState<'stop' | 'resume' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // M10: a run whose browser stopped connecting offers the setup's steps in place.
+  const [browserSetup, setBrowserSetup] = useState(false);
   const [requests, setRequests] = useState<Record<string, RequestUi>>({});
   const cards = useRef<HTMLDivElement>(null);
   const agentName = AGENT_NAMES[run.agentId];
@@ -248,7 +252,11 @@ function RunView({
           icon={run.status === 'failed' && !isDeclined(run) ? CircleAlert : CircleMinus}
           className="mt-3"
           action={
-            run.status === 'failed' && !isDeclined(run) && needsSetup(run.error) ? (
+            run.status === 'failed' && !isDeclined(run) && mentionsBrowser(run.error) ? (
+              <Button size="sm" variant="ghost" onClick={() => setBrowserSetup(true)}>
+                Set up browser
+              </Button>
+            ) : run.status === 'failed' && !isDeclined(run) && needsSetup(run.error) ? (
               <Button size="sm" variant="ghost" onClick={() => openAppPage('environment')}>
                 Open Environment
               </Button>
@@ -268,6 +276,7 @@ function RunView({
         </Notice>
       )}
       <OverlapNotice run={run} className="mt-3" />
+      {browserSetup && <BrowserSetupDialog open onOpenChange={setBrowserSetup} suiteId={run.suiteId} />}
 
       {(pendingGates.length > 0 || run.requests.length > 0) && (
         <div ref={cards} className={cn('flex flex-col', chat ? 'mt-3 gap-3' : 'mt-4 gap-3')}>

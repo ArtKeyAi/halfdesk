@@ -1,5 +1,5 @@
 import type { GateKind, MarketPermissions, Tier } from '@halfdesk/types';
-import { Cpu, Globe, Hand, KeyRound, MousePointerClick, Server, Wrench, type LucideIcon } from 'lucide-react';
+import { AppWindow, Cpu, Globe, Hand, KeyRound, MousePointerClick, Server, Wrench, type LucideIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { formatCount } from '@halfdesk/ui';
 
@@ -26,8 +26,8 @@ const FOLD = 6;
  * and nothing is coloured: nothing waits for the user yet.
  */
 export function Capabilities({ permissions }: { permissions: MarketPermissions }) {
-  const { gates, keys, domains, mcpServers, actions, requirements, minTier } = permissions;
-  const nothing = !gates.length && !keys.length && !domains.length && !mcpServers.length && !actions.length && !requirements.length && !minTier;
+  const { gates, keys, domains, mcpServers, actions, requirements, minTier, browser } = permissions;
+  const nothing = !gates.length && !keys.length && !domains.length && !mcpServers.length && !actions.length && !requirements.length && !minTier && !browser;
   return (
     <section aria-labelledby="suite-can-do">
       <h3 id="suite-can-do" className="text-title-sm text-fg">
@@ -51,6 +51,14 @@ export function Capabilities({ permissions }: { permissions: MarketPermissions }
                   </li>
                 )}
               />
+            </Group>
+          )}
+          {browser && (
+            <Group icon={AppWindow} title="Uses your browser, with your logins" note="Works in your own Chrome or Edge, in its own tab group. You connect the browser once after installing.">
+              <p dir="auto" className="text-fg [overflow-wrap:anywhere]">
+                {browser.why ?? 'The publisher didn’t say what it does there.'}
+              </p>
+              {browser.vision && <p className="mt-0.5 text-caption text-fg-secondary">It can also click at a position on the page.</p>}
             </Group>
           )}
           {keys.length > 0 && (
@@ -99,7 +107,7 @@ export function Capabilities({ permissions }: { permissions: MarketPermissions }
   );
 }
 
-function summary({ gates, keys, domains }: MarketPermissions): string {
+function summary({ gates, keys, domains, browser }: MarketPermissions): string {
   const kinds = [...new Set(gates.map((gate) => gate.kind))];
   const asks = kinds.length
     ? `It asks before it ${list(kinds.map((kind) => ({ money: 'spends money', publish: 'publishes', send: 'sends anything', delete: 'deletes anything', approval: 'takes the steps listed below' })[kind]))}.`
@@ -114,7 +122,8 @@ function summary({ gates, keys, domains }: MarketPermissions): string {
         : domains.length
           ? ` It reaches ${siteWords} and uses none of your keys.`
           : ' It uses none of your keys.';
-  return `${asks}${uses} It starts in Manual, so every action it takes waits for you until you choose otherwise.`;
+  const browses = browser ? ' It works in your own browser, signed in as you.' : '';
+  return `${asks}${uses}${browses} It starts in Manual, so every action it takes waits for you until you choose otherwise.`;
 }
 
 function list(words: string[]): string {

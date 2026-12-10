@@ -46,7 +46,8 @@ export function useRequirements(suiteId: string, { enabled = true, onChanged }: 
     void refresh();
     return listen((event) => {
       // `suites.changed`: a key linked elsewhere (the failed run's field, the chat's card) shows here at once.
-      if (event.name === 'mcp.changed' || event.name === 'suites.changed') void refresh();
+      // `browser.changed` (M10): the browser was set up in Settings, the chat or another suite's row.
+      if (event.name === 'mcp.changed' || event.name === 'suites.changed' || event.name === 'browser.changed') void refresh();
     });
   }, [enabled, refresh]);
   useOnWindowFocus(() => void refresh(), enabled);

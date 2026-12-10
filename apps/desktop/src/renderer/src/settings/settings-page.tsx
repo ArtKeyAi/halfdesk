@@ -28,6 +28,7 @@ import { AskSection } from './ask-section';
 import { HelpSection } from './help-section';
 import { UpdatesSection } from './updates-section';
 import { OtherAgentsSection } from './agents-section';
+import { BrowserSection } from './browser-section';
 import { ModelsSettings } from './models-section';
 
 const quitKeys = platform === 'darwin' ? '⌘Q' : 'Ctrl+Q';
@@ -217,6 +218,7 @@ function Settings() {
         </section>
 
         <OtherAgentsSection />
+        <BrowserSection />
         <UpdatesSection />
         <HelpSection />
 

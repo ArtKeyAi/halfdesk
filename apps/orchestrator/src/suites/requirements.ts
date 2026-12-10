@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { findOnPath } from '@halfdesk/agents';
 import { findBash } from '@halfdesk/host';
-import { checkInputs, loadSuite, type Suite } from '@halfdesk/suite';
-import { AGENT_PROGRAMS, RpcError, ToolId, type AgentId, type McpServer, type SuiteDeclares, type RequirementFix, type RequirementItem, type ToolCheck } from '@halfdesk/types';
+import { BROWSER_REQUIREMENT, BROWSER_SERVER, checkInputs, loadSuite, type Suite } from '@halfdesk/suite';
+import { AGENT_PROGRAMS, RpcError, ToolId, type AgentId, type BrowserState, type McpServer, type SuiteDeclares, type RequirementFix, type RequirementItem, type ToolCheck } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import { transportKeys } from '../env/mcp-test';
 import { checkTools } from '../env/tools';
@@ -49,7 +49,19 @@ export interface RequirementsInput {
   sourceHas?: (id: string) => boolean;
   /** True when one of the agents whose MCP config Connect can read is installed (`env.agentServers`). */
   agentsInstalled?: boolean;
+  /** M10: where the browser setup stands, for a suite with `browser:`. */
+  browser?: BrowserState | null;
 }
+
+/** M10: what's left of the browser setup, in words; null once a token is saved (tested or not). */
+const BROWSER_DETAIL: Record<BrowserState, string | null> = {
+  'no-browser': 'Chrome or Edge isn\'t on this computer',
+  install: 'The Playwright extension isn\'t installed',
+  connect: 'Not connected yet',
+  test: null,
+  ready: null,
+  failed: 'The last connection failed',
+};
 
 const fix = (action: RequirementFix['action'], label: string, target: string | null = null): RequirementFix => ({ action, label, target });
 const SKIP = fix('skip', 'Run without it');
@@ -111,6 +123,14 @@ export function checkRequirements(input: RequirementsInput): RequirementItem[] {
     add(base, detail, fixes, sourceHas(id));
   }
 
+  if (declares.browser) {
+    add(
+      { id: BROWSER_REQUIREMENT, kind: 'browser', name: BROWSER_SERVER, title: 'Your browser', why: declares.browser.why, required: true },
+      BROWSER_DETAIL[input.browser ?? 'install'],
+      [fix('browser', 'Set up your browser')],
+    );
+  }
+
   for (const key of declares.keys) {
     const id = `key:${key.name}`;
     const bound = boundKey(setup, key.name);
@@ -169,6 +189,7 @@ export function requirementIds(declares: SuiteDeclares, packages: PackageState[]
     ...declares.requirements.tools.map((name) => `tool:${name}`),
     ...(declares.requirements.files ?? []).map((path) => `file:${path}`),
     ...packages.map((pkg) => `deps:${pkg.folder}`),
+    ...(declares.browser ? [BROWSER_REQUIREMENT] : []),
   ]);
 }
 
@@ -318,6 +339,7 @@ export async function requirementsInput(context: ServiceContext, suiteId: string
     packages: findPackages(folder),
     ...(sourceHas ? { sourceHas: (id: string) => sourceHas(suiteId, id) } : {}),
     agentsInstalled: deps.agentsInstalled?.() ?? false,
+    ...(declares.browser && context.browser ? { browser: (await context.browser.state()).state } : {}),
   };
 }
 

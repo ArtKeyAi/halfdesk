@@ -151,7 +151,8 @@ export type RequirementKind = z.infer<typeof RequirementKind>;
  * folder; null when the action needs none.
  */
 export const RequirementFix = z.object({
-  action: z.enum(['useShared', 'importSource', 'importAgent', 'find', 'signIn', 'pasteKey', 'registry', 'install', 'include', 'fill', 'skip']),
+  /** `browser` (M10): the browser setup's steps, inline under the row. */
+  action: z.enum(['useShared', 'importSource', 'importAgent', 'find', 'signIn', 'pasteKey', 'registry', 'install', 'include', 'fill', 'skip', 'browser']),
   label: z.string(),
   target: z.string().nullable(),
 });
@@ -793,6 +794,11 @@ export const ChatItem = z.discriminatedUnion('type', [
   z.object({ type: z.literal('notice'), level: z.enum(['info', 'error']), text: z.string(), at: z.number() }),
   /** M6b: a suggested dashboard update (`suggestions.list`); the UI shows its live card here. */
   z.object({ type: z.literal('suggestion'), suggestionId: ShortId, suiteId: SuiteId, at: z.number() }),
+  /**
+   * M10: the browser setup card (`browser.status`): the stepper, live, with its secure token field. Null suite: the app
+   * chat's (its test tab group is "Halfdesk").
+   */
+  z.object({ type: z.literal('browserSetup'), suiteId: SuiteId.nullable(), at: z.number() }),
   /**
    * M9: several steps the chat proposes, on one card: Approve all runs exactly these, in order, as the user's click.
    * Later items with the same id replace it.

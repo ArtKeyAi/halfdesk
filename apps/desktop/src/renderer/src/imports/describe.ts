@@ -120,6 +120,7 @@ export function risksOf(review: ImportReview, choices: { included?: Set<string>;
   if (plugins.length > 0) {
     risks.push({ section: 'scripts', text: `${plural(plugins.length, 'plugin', 'plugins')} the agents load and run without asking` });
   }
+  if (review.browser) risks.push({ section: 'browser', text: 'Uses your browser, with your logins' });
   if (local.length > 0) {
     risks.push({ section: 'mcp', text: `${plural(local.length, 'MCP server runs', 'MCP servers run')} a program on this computer` });
   }

@@ -372,6 +372,24 @@ export function DomainsSection({ domains }: { domains: ImportReview['domains'] }
   );
 }
 
+/** M10: `browser:`: the agents drive the person's own Chrome or Edge, signed in as them. */
+export function BrowserSection({ browser }: { browser: NonNullable<ImportReview['browser']> }) {
+  return (
+    <Section id="browser" title="Your browser" hint="It works in your own Chrome or Edge, with your logins, cookies and extensions. You connect the browser once, after adding it.">
+      <Rows label="Browser">
+        <Row>
+          <p className="text-body text-fg">Uses your browser, with your logins</p>
+          {browser.why && <p className="mt-0.5 text-caption text-fg-secondary [overflow-wrap:anywhere]">{browser.why}</p>}
+          <Attention>
+            Agents open pages, click, type, fill forms and upload files in their own tab group{browser.vision ? ', and click at a position on the page' : ''}. Nothing asks per
+            click: sending, buying, publishing and deleting go through its gates.
+          </Attention>
+        </Row>
+      </Rows>
+    </Section>
+  );
+}
+
 export function ActionsSection({ actions }: { actions: ActionInfo[] }) {
   return (
     <Section id="actions" title="Actions" count={actions.length} hint="Declared work that runs without a model. A gated one waits for your approval before it runs.">

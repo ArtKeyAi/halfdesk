@@ -132,6 +132,11 @@ export const MarketPermissions = z.object({
   /** Tools a run needs on the machine (ffmpeg, Python…). */
   requirements: z.array(z.string().max(100)).max(100),
   minTier: Tier.nullable(),
+  /**
+   * M10: the suite drives the person's own browser, signed in as them (`browser:`); `vision` adds clicks by position.
+   * Optional: listings and packages from before M10 have none.
+   */
+  browser: z.object({ why: z.string().max(300).nullable(), vision: z.boolean() }).nullable().optional(),
 });
 export type MarketPermissions = z.infer<typeof MarketPermissions>;
 

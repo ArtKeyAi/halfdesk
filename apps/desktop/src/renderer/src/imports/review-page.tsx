@@ -20,6 +20,7 @@ import { isMissing } from '@/onboarding/describe';
 import {
   ChangesSection,
   DashboardSection,
+  BrowserSection,
   DomainsSection,
   FilesSection,
   InputsSection,
@@ -305,6 +306,7 @@ function Review({
             {review.hasDashboard && <DashboardSection />}
             {review.keys.length > 0 && <KeysSection keys={review.keys} updateOf={info.updateOf} />}
             {review.domains.length > 0 && <DomainsSection domains={review.domains} />}
+            {review.browser && <BrowserSection browser={review.browser} />}
             {review.actions.length > 0 && <ActionsSection actions={review.actions} />}
             {review.mcpNeeds && review.mcpNeeds.length > 0 && (
               <McpNeedsSection needs={review.mcpNeeds} servers={review.mcpServers} leftOut={leftOut} onKeep={keep} />

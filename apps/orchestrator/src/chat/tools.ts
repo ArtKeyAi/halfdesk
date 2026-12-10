@@ -51,6 +51,7 @@ import { contextTools } from './context-tools';
 import { providerTools } from './providers-tools';
 import { planTools } from './plan-tools';
 import { cardShows, RISKS, SAFETY, type CardKind } from './policy';
+import { browserTools } from './browser-tools';
 import { timeText } from '../usage/text';
 import { clientName } from '../agent-access/connect';
 
@@ -1050,6 +1051,8 @@ export interface ChatToolHooks {
   reviewed(reviewId: string, suiteId: string): void;
   /** An edit job the chat started: its review card shows when the job parks one, even after the tool stops waiting. */
   jobStarted(jobId: string): void;
+  /** M10: the browser setup card, live (its token field goes straight to the keychain). */
+  browserSetup?(suiteId: string | null): Promise<void>;
   /** Tests: how long an import tool waits. */
   importWaitMs?: number;
   /** Tests: how long an edit job tool waits. */
@@ -1178,5 +1181,6 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
     ...findTools(hooks),
     ...providerTools(hooks),
     ...planTools(hooks),
+    ...browserTools(hooks),
   ];
 }
