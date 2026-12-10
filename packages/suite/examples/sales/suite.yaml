@@ -5,6 +5,24 @@ name: Sales desk
 description: Researches accounts, reviews deals, preps calls, drafts and sends outreach, and keeps the CRM tidy. Synthetic; it talks only to fake servers and a fake sink.
 inputs:
   request: { type: longText, title: What to do, description: "An account to research, a deal to review, an email to draft…", required: true }
+features:
+  - id: accounts
+    title: Research accounts and deals
+    unlocks: Account briefs and deal reviews from the CRM.
+    needs: [crm, sink]
+  - id: outreach
+    title: Draft and send outreach
+    unlocks: Emails go out from the mailbox when you approve each one.
+    needs: [mail, sink]
+services:
+  # The suite's own service (not in the catalog), so it gives its title, link and steps. Synthetic: the fake sink.
+  sink:
+    title: Fake sink
+    key: [SINK_URL, CRM_API_KEY, MAIL_TOKEN]
+    link: '{{SINK_URL}}/'
+    steps:
+      - 'Start the fake sink: node test-sink/sink.mjs sink.jsonl --tokens crm=a,mail=b.'
+      - Paste the address it prints, and the tokens you chose.
 keys:
   SINK_URL:
     title: Sink address

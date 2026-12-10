@@ -6,6 +6,25 @@
 name: SEO studio
 description: Finds topics, writes and publishes posts, pitches backlinks and tracks rankings. Synthetic; it only talks to a fake sink.
 
+features:
+  - id: posts
+    title: Write and publish posts
+    unlocks: Posts go to the blog when you approve them.
+    needs: [sink]
+  - id: outreach
+    title: Pitch backlinks
+    unlocks: Pitches go out when you approve each one.
+    needs: [sink]
+    recommended: false
+services:
+  # The suite's own service (not in the catalog), so it gives its title, link and steps. Synthetic: the fake sink.
+  sink:
+    title: Fake sink
+    key: [SINK_URL, PUBLISH_TOKEN, SEND_TOKEN, BLOG_TOKEN]
+    link: '{{SINK_URL}}/'
+    steps:
+      - 'Start the fake sink: node test-sink/sink.mjs sink.jsonl --tokens publish=a,send=b,blog=c.'
+      - Paste the address it prints, and the tokens you chose.
 keys:
   SINK_URL:
     title: Sink address

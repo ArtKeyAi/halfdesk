@@ -38,6 +38,22 @@ description: Researches a keyword, writes and checks a post with its cover, and 
 inputs:
   keyword: { type: text, title: Keyword, description: The post's main keyword; its slug names the post folder., required: true }
   article_type: { type: choice, title: Article type, default: how-to, options: [how-to, guide, comparison] }
+features:
+  - id: write
+    title: Write posts
+    unlocks: A researched, checked post with its cover, from one keyword.
+  - id: publish
+    title: Publish posts
+    unlocks: Finished posts go to the blog when you approve them.
+    needs: [sink]
+services:
+  sink:
+    title: Fake sink
+    key: [SINK_URL, PUBLISH_TOKEN]
+    link: '{{SINK_URL}}/'
+    steps:
+      - 'Start the fake sink: node test-sink/sink.mjs sink.jsonl --tokens publish=any-value.'
+      - Paste the address it prints, and the tokens you chose.
 keys:
   SINK_URL:
     title: Sink address
