@@ -58,7 +58,8 @@ export const runMark = (status: RunStatus): Mark => runMarks[status];
  */
 export function runMarkOf(run: Pick<RunInfo, 'status' | 'held' | 'gates' | 'steps' | 'connect'>): Mark {
   if (isHeld(run)) return { tone: 'idle', label: 'Held' };
-  // M11: waiting for the person to connect a service: amber, since it waits on them.
+  // M11: waiting for the person to connect a service (M12: or their browser, "Waiting for your browser"): amber, since
+  // it waits on them.
   if (run.connect && (run.status === 'waiting' || run.status === 'running')) return { tone: 'waiting', label: `Waiting for ${connectNames(run.connect.needs)}` };
   if (isDeclined(run)) return { tone: 'idle', label: 'Declined' };
   return runMarks[run.status];

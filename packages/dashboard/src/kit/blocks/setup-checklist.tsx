@@ -2,14 +2,15 @@ import type { SetupLeft } from '@halfdesk/types';
 import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { useState } from 'react';
 import { useSetup } from '../../react/hooks';
-import { ChevronRightIcon, LinkIcon, MessageIcon, UsersIcon, XIcon } from '../icons';
+import { ChevronRightIcon, GlobeIcon, LinkIcon, MessageIcon, UsersIcon, XIcon } from '../icons';
 import { errorMessage } from './util';
 
-const ICONS: Record<SetupLeft['kind'], typeof LinkIcon> = { service: LinkIcon, question: MessageIcon, profile: UsersIcon };
+const ICONS: Record<SetupLeft['kind'], typeof LinkIcon> = { service: LinkIcon, question: MessageIcon, profile: UsersIcon, browser: GlobeIcon };
 
 /**
- * M11: "Setup · N things left": what the suite's setup still lacks (services to connect, questions, the profile), each
- * opening the app's setup chat at its connect card or question, where keys go in (a dashboard never holds one).
+ * M11: "Setup · N things left": what the suite's setup still lacks (services to connect, questions, the profile, and
+ * M12 "Connect your browser" for a suite with `browser:`), each opening the app's setup chat at its connect card or
+ * question, where keys go in (a dashboard never holds one).
  * Continue setup picks up at the next step. It can be dismissed, and renders nothing once nothing is left, so it can
  * sit at the top of a dashboard's first page for good.
  */

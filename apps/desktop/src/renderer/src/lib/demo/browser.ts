@@ -1,18 +1,18 @@
-import type { BrowserKind, BrowserStatus, BrowserTest } from '@halfdesk/types';
+import type { BrowserKind, BrowserPairing, BrowserStatus, BrowserTest } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 
 /**
- * Development only (M10): the browser setup's three steps. "Demo" starts at step 1 and the extension "installs" a few
- * seconds after the store page opens; "Worst case" has no Chrome, long profile names, and a test that fails with
- * Playwright's long error; "Empty" has no suite using it.
+ * Development only (M10, M12): the browser setup's two steps. "Demo" starts at step 1, unpacked (no store page yet),
+ * and the extension "pairs" a few seconds after the extensions page opens; "Worst case" has no Chrome, a long
+ * folder, long profile names, and a test that fails with Playwright's long error; "Empty" has no suite using it.
  */
 export function browserDemo(context: DemoContext): Record<string, Handler> {
   const { mode, emit, sleep } = context;
   const worst = mode === 'worst';
   let browser: BrowserKind = 'chrome';
   let profile: string | null = null;
-  let extension = false;
-  let token = false;
+  let paired: BrowserPairing | null = null;
+  let code = false;
   let lastTest: BrowserTest | null = null;
   const usedBy =
     mode === 'empty'
@@ -26,8 +26,23 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
   const found = () => !(worst && browser === 'chrome');
 
   const status = (): BrowserStatus => {
-    const state = !found() ? 'no-browser' : token ? (!lastTest ? 'test' : lastTest.ok ? 'ready' : 'failed') : extension ? 'connect' : 'install';
-    return { browser, profile, profileInUse: profile ?? (extension ? 'Default' : null), found: found(), extension, token, lastTest, state, usedBy };
+    const state = !found() ? 'no-browser' : paired || code ? (!lastTest ? 'test' : lastTest.ok ? 'ready' : 'failed') : 'install';
+    const folder = worst
+      ? 'C:\\Users\\Alexandra Konstantinopoulou-Whitfield\\AppData\\Local\\Programs\\Halfdesk\\resources\\browser-extension'
+      : 'C:\\Users\\you\\AppData\\Local\\Programs\\Halfdesk\\resources\\browser-extension';
+    return {
+      browser,
+      profile,
+      profileInUse: profile,
+      found: found(),
+      extension: paired !== null,
+      paired,
+      code,
+      lastTest,
+      state,
+      install: { storeUrl: null, folder },
+      usedBy,
+    };
   };
   const changed = () => {
     const now = status();
@@ -44,15 +59,14 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
       await sleep(80);
       const profiles = worst
         ? ['Default', 'Profile 1', 'Profile 2', 'Profile 14'].map((dir, index) => ({ dir, extension: index === 2 }))
-        : [{ dir: 'Default', extension }, { dir: 'Profile 1', extension: false }];
+        : [{ dir: 'Default', extension: false }, { dir: 'Profile 1', extension: false }];
       return { found: !(worst && kind === 'chrome'), profiles };
     }) as Handler,
     'browser.setProfile': (async (next: { browser: BrowserKind; profile: string | null }) => {
       await sleep(150);
       if (next.browser !== browser || next.profile !== profile) {
         ({ browser, profile } = next);
-        extension = false;
-        token = false;
+        code = false;
         lastTest = null;
       }
       return changed();
@@ -60,7 +74,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
     'browser.openStore': async () => {
       await sleep(200);
       setTimeout(() => {
-        extension = true;
+        paired = { extensionId: 'doipelipniampojfeofahkabhklhbfjh', version: '0.7.0', browser, at: Date.now() };
         changed();
       }, 3000);
       return status();
@@ -71,22 +85,21 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
     },
     'browser.setToken': (async ({ token: text }: { token: string }) => {
       await sleep(300);
-      if (!/[A-Za-z0-9_-]{20,}/.test(text)) throw new Error("That isn't the extension's token. Copy the line that starts with PLAYWRIGHT_MCP_EXTENSION_TOKEN.");
-      token = true;
-      extension = true;
+      if (!/[A-Za-z0-9_-]{20,}/.test(text)) throw new Error("That isn't the extension's connection code. Copy it from the Halfdesk extension's page.");
+      code = true;
       lastTest = null;
       return changed();
     }) as Handler,
     'browser.forget': async () => {
       await sleep(200);
-      token = false;
+      code = false;
       lastTest = null;
       return changed();
     },
     'browser.test': async () => {
       await sleep(1500);
       lastTest = worst
-        ? { ok: false, at: Date.now(), error: 'Playwright extension did not connect within 30s after opening the connect page. Make sure the extension is installed in the Chrome profile "Profile 14" and PLAYWRIGHT_MCP_EXTENSION_TOKEN matches its token.' }
+        ? { ok: false, at: Date.now(), error: 'Playwright extension did not connect within 30s after opening the connect page. Make sure the extension is installed in the Chrome profile "Profile 14".' }
         : { ok: true, at: Date.now(), error: null };
       return changed();
     },

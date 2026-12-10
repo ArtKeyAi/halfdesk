@@ -1,6 +1,6 @@
 import type { BrowserKind, BrowserProfile, BrowserStatus } from '@halfdesk/types';
 import { useEffect, useId, useState } from 'react';
-import { LoadingButton, Notice, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, StatusDot, useInstant, type StatusTone } from '@halfdesk/ui';
+import { Notice, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, StatusDot, useInstant, type StatusTone } from '@halfdesk/ui';
 import { BrowserSteps } from '@/browser/browser-setup';
 import { useBrowser } from '@/browser/use-browser';
 import { call, errorMessage } from '@/lib/data';
@@ -13,26 +13,30 @@ const browsers: Array<{ value: BrowserKind; label: string }> = [
   { value: 'msedge', label: 'Microsoft Edge' },
 ];
 
-/** The section's one status line: grey until a suite needs the browser, then amber until it's set up. */
+/**
+ * The section's one status line: grey until a suite needs the browser, then amber until the extension is in. Paired
+ * (or a code saved) is connected: runs use it, so the test that's left doesn't make it amber.
+ */
 function statusOf(status: BrowserStatus): { tone: StatusTone; label: string } {
   const needed = status.usedBy.length > 0;
   switch (status.state) {
     case 'ready':
       return { tone: 'running', label: 'Connected' };
     case 'test':
-      return { tone: needed ? 'waiting' : 'idle', label: 'Connected, not tested yet' };
+      return { tone: 'idle', label: 'Connected, not tested yet' };
     case 'failed':
       return { tone: 'failed', label: 'Not connecting' };
     case 'no-browser':
       return { tone: needed ? 'waiting' : 'idle', label: 'Browser not found' };
     default:
-      return { tone: needed ? 'waiting' : 'idle', label: 'Not set up' };
+      return { tone: needed ? 'waiting' : 'idle', label: status.extension ? 'Found the extension, not connected yet' : 'Not set up' };
   }
 }
 
 /**
- * Settings → Browser (M10): the browser and profile suites with `browser:` drive, the setup's three steps, and which
- * suites use it. The token is set only through the stepper's password field.
+ * Settings → Browser (M10, M12): the browser and profile suites with `browser:` drive (Automatic by default), the
+ * setup's two steps (install the extension, test it), and which suites use it. A connection code, the hidden fallback,
+ * goes in only through the stepper's password field, and is forgotten there too.
  */
 export function BrowserSection() {
   const id = useId();
@@ -40,7 +44,6 @@ export function BrowserSection() {
   const { status, error: readError, set } = browserState;
   const [profiles, setProfiles] = useState<BrowserProfile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [forgetting, setForgetting] = useState(false);
   const browserMenu = useInstant();
   const profileMenu = useInstant();
 
@@ -63,18 +66,6 @@ export function BrowserSection() {
       set(await call('browser.setProfile', next));
     } catch (cause) {
       setError(errorMessage(cause));
-    }
-  };
-
-  const forget = async () => {
-    setForgetting(true);
-    setError(null);
-    try {
-      set(await call('browser.forget', {}));
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setForgetting(false);
     }
   };
 
@@ -157,18 +148,6 @@ export function BrowserSection() {
       <div className="mt-5 border-t border-border pt-4">
         <BrowserSteps browser={browserState} showProfile={false} primary={(status?.usedBy.length ?? 0) > 0} />
       </div>
-
-      {status?.token && (
-        <div className="appear mt-5 flex items-start justify-between gap-6 border-t border-border pt-4">
-          <div className="min-w-0">
-            <p className="text-body font-medium text-fg">Disconnect</p>
-            <p className="mt-0.5 text-caption text-fg-secondary">Removes the extension’s token from your keychain. Suites stop using the browser until you connect it again.</p>
-          </div>
-          <LoadingButton variant="secondary" className="shrink-0 text-status-failed" loading={forgetting} onClick={() => void forget()}>
-            Disconnect
-          </LoadingButton>
-        </div>
-      )}
 
       <div className="mt-5 border-t border-border pt-4">
         <p className="text-body font-medium text-fg">Used by</p>

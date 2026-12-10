@@ -153,7 +153,8 @@ function suiteProblem(facts: CallFacts, method: SdkMethodName, params: Record<st
     }
     case 'setup.open': {
       const item = params['item'];
-      if (typeof item !== 'string' || item === 'profile' || item.startsWith('q:')) return null;
+      // M12 `browser`: the checklist's "Connect your browser" (a suite without `browser:` just opens at the next step).
+      if (typeof item !== 'string' || item === 'profile' || item === 'browser' || item.startsWith('q:')) return null;
       return item.startsWith('service:') && (facts.services ?? []).includes(item.slice(8)) ? null : `${quoted(item)} isn't something this suite's setup has.`;
     }
     case 'connect.show': {

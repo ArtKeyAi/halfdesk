@@ -1,5 +1,5 @@
 import { AGENT_NAMES, connectNames, isDeclined, runElapsedMs, type RequestAnswer, type RunId, type RunInfo, type RunRequest, type RunStep, type WorkflowInfo } from '@halfdesk/types';
-import { ArrowRightLeft, CircleAlert, CircleMinus, Hourglass, KeyRound, Play, Square } from 'lucide-react';
+import { AppWindow, ArrowRightLeft, CircleAlert, CircleMinus, Hourglass, KeyRound, Play, Square } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { PermissionCard, type PermissionState } from '@halfdesk/ui';
 import { QuestionCard, type QuestionState } from '@halfdesk/ui';
@@ -114,7 +114,8 @@ function RunView({
   const now = useNow(active);
   const [busy, setBusy] = useState<'stop' | 'resume' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  // M10: a run whose browser stopped connecting offers the setup's steps in place.
+  // M10: a run that failed because its browser stopped connecting offers the setup's steps in place. Since M12 such a
+  // run waits for the browser instead (the waiting line below), so this is for runs that failed before.
   const [browserSetup, setBrowserSetup] = useState(false);
   const [requests, setRequests] = useState<Record<string, RequestUi>>({});
   const cards = useRef<HTMLDivElement>(null);
@@ -277,9 +278,10 @@ function RunView({
         </Notice>
       )}
       {run.connect && isActive(run) && (
-        // M11: the run waits for the person to connect what it needs; the popup has the connect card.
+        // M11: the run waits for the person to connect what it needs; the popup has the connect card (M12: the browser's
+        // stepper for "Waiting for your browser").
         <Notice
-          icon={KeyRound}
+          icon={run.connect.needs.every((need) => need.kind === 'browser') ? AppWindow : KeyRound}
           className="mt-3"
           action={
             <Button size="sm" variant="ghost" onClick={() => showConnect(`connect:${run.id}`)}>

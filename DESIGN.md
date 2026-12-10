@@ -859,27 +859,36 @@ The Marketplace page (Ctrl+7) is a store inside a tool: calm, dense and greyscal
   - "Always allow" is a secondary button beside Confirm or Allow, with a tooltip saying what's remembered.
 - **"How much should it check with you?"** (M11's plain words for the ask level) is first in Settings: "Before anything it does", "Only for important things" (the default for the app and every suite) and "Never", as a single choice with the check at the end, then "Allowed without asking" with Remove on each rule. A suite's settings ask the same question first, above Mode, with "Same as the app" as the first answer. `/ask important | anything | never` sets the app's answer.
 
-### Browser setup (added in M10)
-Suites with `browser:` drive the person's own Chrome or Edge. One stepper sets it up wherever it's needed: inline under
-Connect's Browser row ("Browser · Not connected yet"), the chat's setup card, a dialog from a run card whose browser
-stopped connecting ("Set up browser"), and Settings → Browser.
-- **Three steps, one list:** Add the Playwright extension, Connect it once, Test it. Each is a `StatusMark` (the waiting
-  dot on the step that waits for the person, a check once done, the failed dot only on a failed test), a body-medium
-  title, one line of body in `fg-secondary`, and its button at the right (under the text below 440px of room). A done
-  step's button fades out in place, so no row reflows.
-- **One primary:** the waiting step's button, where the surface owns the screen's primary (in Connect, only on the row
-  that has it). Step 2's Save turns primary only while its field has text, as the composer's Send does.
-- **Step 1 ticks itself off:** after "Open the Web Store", its line says so, and the service checks for the extension
-  every 2 seconds and on window focus; nothing to click.
-- **The token field** is a password input with the extension's line as its placeholder, Save, and a caption that it
-  goes straight to the keychain and the chat and agents never see it. It appears with `.appear`. Once saved: "The token
-  is in your keychain. Replace it" (an underlined caption link).
-- **A failed test** is a failed notice under step 3 in Playwright's own first sentence, plus what to check. The
-  browser not being on the computer is a failed notice above the steps with "Use Microsoft Edge" (or Chrome).
-- **Settings → Browser:** a status line (grey until a suite needs the browser, amber until set up, green once tested,
-  red when it stopped connecting), the browser and profile selects (the profile starts at Automatic: the one the person
-  browses with, and its caption says which profiles have the extension), the stepper, Disconnect (a destructive
-  secondary) once a token is saved, and "Used by".
+### Browser setup (added in M10, two steps since M12)
+Suites with `browser:` drive the person's own Chrome or Edge through Halfdesk's extension, which pairs with the app by
+itself: nothing to copy. One stepper sets it up wherever it's needed: Settings → Browser, the just-in-time popup, the
+setup chat's connect step, the chat's setup card, Connect's Browser row, and a dialog on a run that failed on it before
+M12 ("Set up browser"; a run now waits for the browser instead).
+- **Two steps, one list:** Install, then Test it. Each is a `StatusMark` (the waiting dot on the install step where the
+  surface needs the browser now, a check once done, the failed dot only on a failed test; the test is never amber, since
+  runs don't wait for it), a body-medium title, one line of body in `fg-secondary`, and its button at the right (under
+  the text below 440px of room). A done step's button fades out in place.
+- **Install:** "Add to Chrome" (or Edge) once the extension is in the store. Until then, "Load the Halfdesk extension":
+  three numbered caption-size steps: open `chrome://extensions` (Open it, the surface's primary until clicked, and an
+  icon Copy), turn on Developer mode, Load unpacked this folder (the path in mono on a `bg-subtle` box, wrapping only
+  after its separators, with Copy). The step ticks itself off on the extension's hello (the app checks every 2 seconds
+  and on window focus): "Halfdesk extension connected." fades in (`.appear`), and what's below glides up into place
+  (transform only, 220ms) instead of jumping. A found extension that hasn't said hello after 10 seconds gets one quiet
+  caption asking whether it's turned on.
+- **Test it** opens one tab in the suite's tab group. A failure is a neutral notice under it in Playwright's own first
+  sentence, and its button says Try again.
+- **"Use a connection code instead"** is an underlined caption link under the steps, only while the extension hasn't
+  paired (a policy can block it). It reveals, with `.appear`: one line on when it's needed, "Open the extension's page",
+  and a password field with Save and the keychain caption. Once saved: "Connection code saved in your keychain. Replace
+  Forget". The chat never takes the code: its card shows the same field, which saves straight to the keychain.
+- **The browser as a connect card** (the popup, the setup chat): an `AppWindow` mark on the service mark's tile, "Your
+  browser", one caption line (or the green check and "Connected"), Later in the setup chat, and the stepper under it,
+  without the profile line. The setup chat counts it done once connected (paired, a code saved or tested); Later puts
+  "Connect your browser" on the checklist, which opens the setup chat at this card.
+- **Settings → Browser:** a status line (grey until a suite needs the browser, amber until the extension is in, grey
+  "Connected, not tested yet", green once tested, red when it stopped connecting), the browser and profile selects (the
+  profile starts at Automatic: the one the person browses with, and its caption says which profiles have the store
+  extension), the stepper, and "Used by".
 - **Import review and Marketplace:** "Your browser" section and the risk line "Uses your browser, with your logins";
   on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
 

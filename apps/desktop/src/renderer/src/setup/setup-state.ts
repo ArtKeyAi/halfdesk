@@ -6,7 +6,8 @@ import { useOnWindowFocus } from '@/lib/use-hotkey';
 /**
  * M11: a suite's setup (`setup.get`): the shared setup chat's steps and progress, and what's left for the checklist
  * and the Continue setup chips. Read again when anything that changes it does: a step answered, a service connected or
- * set to Later (`services.changed`), a key or a sign-in anywhere, and the window coming back into focus.
+ * set to Later (`services.changed`), a key or a sign-in anywhere, the browser's setup (M12: `browser.changed`, which
+ * no `services.changed` follows), and the window coming back into focus.
  */
 export function useSetupState(suiteId: string | null) {
   const [setup, setSetup] = useState<SetupState | null>(null);
@@ -33,7 +34,7 @@ export function useSetupState(suiteId: string | null) {
     void refresh();
     return listen((event) => {
       if (event.name === 'services.changed' && event.payload.suiteId === suiteId) void refresh();
-      else if (event.name === 'keys.changed' || event.name === 'mcp.changed') void refresh();
+      else if (event.name === 'keys.changed' || event.name === 'mcp.changed' || event.name === 'browser.changed') void refresh();
     });
   }, [suiteId, refresh]);
   useOnWindowFocus(() => void refresh(), suiteId !== null);

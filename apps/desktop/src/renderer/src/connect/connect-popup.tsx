@@ -3,6 +3,7 @@ import { Check, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Button, cn, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { useAttention } from '@/attention/use-attention';
+import { BrowserConnectCard } from '@/browser/browser-card';
 import { call } from '@/lib/data';
 import { Connect } from '@/onboarding/connect';
 import { useRequirements } from '@/onboarding/use-requirements';
@@ -17,8 +18,9 @@ const wentOn = new Set<string>();
 
 /**
  * M11 just in time: a run waiting for the person to connect what it needs, as a popup at the bottom right, like the
- * schedule proposal's: the connect card for each need, at once. It doesn't block the window: Later sets it aside, and it
- * stays in the top bar's waiting list ("Needs ElevenLabs to continue"), from where it opens again. Once everything is
+ * schedule proposal's: the connect card for each need, at once (M12: the browser's stepper card for `browser`). It
+ * doesn't block the window: Later sets it aside, and it stays in the top bar's waiting list ("Needs ElevenLabs to
+ * continue", "Needs your browser to continue"), from where it opens again. Once everything is
  * connected the run goes on by itself, and the popup says so for a moment before it leaves. The OS notification for
  * the same item comes from main, while the window isn't in front.
  */
@@ -80,11 +82,13 @@ const runOf = (item: AttentionItem) => /· (Run \d+)$/.exec(item.title)?.[1] ?? 
 function Waiting({ item, position, total }: { item: AttentionItem; position: number; total: number }) {
   const needs = item.connect ?? [];
   const services = needs.filter((need) => need.kind === 'service');
-  const own = needs.filter((need) => need.kind !== 'service');
+  const browser = needs.some((need) => need.kind === 'browser');
+  const own = needs.filter((need) => need.kind === 'key' || need.kind === 'mcp');
   const { services: listed, put } = useServices(services.length > 0 ? item.suiteId : null);
   // Shown in the order the run named them; one already connected leaves with its own ✓.
   const cards = useMemo(() => services.map((need) => listed?.find((service) => service.id === need.name)).filter((service) => service !== undefined), [services, listed]);
-  const optional = own.length === 0;
+  // Only services an action or a script asked for are optional: the run can't go on without its browser or own keys.
+  const optional = own.length === 0 && !browser;
   const [skipping, setSkipping] = useState(false);
 
   // Optional needs (a service an action or a script asked for) can be skipped: the run goes on without them.
@@ -137,6 +141,11 @@ function Waiting({ item, position, total }: { item: AttentionItem; position: num
               ))}
             </div>
           ))}
+        {browser && (
+          <div className={cn('pb-3', services.length > 0 && 'border-t border-border pt-3')}>
+            <BrowserConnectCard suiteId={item.suiteId} bare primary={services.length === 0} />
+          </div>
+        )}
         {own.length > 0 && <OwnNeeds suiteId={item.suiteId} suiteName={item.suiteName} needs={own} />}
       </div>
 
@@ -163,6 +172,3 @@ function OwnNeeds({ suiteId, suiteName, needs }: { suiteId: string; suiteName: s
     </div>
   );
 }
-
-
-

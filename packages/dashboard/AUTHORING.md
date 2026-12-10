@@ -327,7 +327,7 @@ loading, a `Notice tone="failed"` on error, and a useful empty state.
 | `useActiveRuns()` | `RunInfo[]`: the runs going now and those that ended in the last minute, kept across page switches and reloads (what the `RunPanel` shows) |
 | `useApprovals()` | `Approval[]`: pending gates (`type: 'gate'`, with `gate.spec.kind` and `gate.spec.label`) and the agents' permission and question requests |
 | `useParameters()` | `{ fields, values }` |
-| `useSetup()` | The suite's setup (M11), live: `progress` (`done`, `total`, `minutesLeft`), `left` (each thing still to do: `kind` `service`, `question` or `profile`, its `title`, `later`), `dismissed`; plus `open(item?)` (the app's setup chat, at that item) and `dismiss()`. `<SetupChecklist/>` shows it |
+| `useSetup()` | The suite's setup (M11), live: `progress` (`done`, `total`, `minutesLeft`), `left` (each thing still to do: `kind` `service`, `question`, `profile` or, M12, `browser` for a suite with `browser:`, its `title`, `later`), `dismissed`; plus `open(item?)` (the app's setup chat, at that item) and `dismiss()`. `<SetupChecklist/>` shows it |
 | `useSchedules()` | `Schedule[]`: `title`, `target` (a workflow, or `{ kind: 'action', name }`), `cron`, `on`, `nextFireAt`, `createdBy`, `proposal`, `problem`, `events`. Live |
 | `useOutcomes(runId)` | `{ fields, values }`: the suite's `outcomes:` fields and what's recorded on that run. Live |
 | `useChanges()` | `SuiteChange[]`: the app's edits, each with `canUndo` |
@@ -349,7 +349,7 @@ with `Notice tone="failed"`). Runs they start appear in `useRuns` and the `RunPa
 | `undoLastRun()` | Undoes the run with `canUndo`, the last one that changed files: puts its files back (not what it sent or published) |
 | `showApproval({ runId, stepId })` | Opens the app's approval sheet on a gate; the user's click there decides it |
 | `showConnect({ key? })` | Opens the suite's Connect in the app, on that declared key (a run's `needsKey.name`): the user pastes it in the app's own field, never in the dashboard. `RunProblem` and `ActionButton` offer it for a run that failed for a key |
-| `useSetup().open(item?)` | M11: opens the app's setup chat, at one thing left (`service:<id>`, `q:<saves>` or `profile`): its connect card or question. Keys go in only there |
+| `useSetup().open(item?)` | M11: opens the app's setup chat, at one thing left (`service:<id>`, `q:<saves>`, `profile` or `browser`): its connect card or question. Keys go in only there |
 | `decide({ runId, stepId, decision, comment? })` | Decides any of the suite's waiting gates, money, publish, send and delete included; the run records it as the dashboard's |
 | `upsertRecord({ collection, id?, fields })`, `deleteRecord({ collection, id })` | Changes rows; kept in each row's history, by the dashboard |
 | `answer({ runId, requestId, answer })` | Answers an agent's permission or question request |

@@ -2,6 +2,7 @@ import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, Sui
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, cn, Input, LoadingButton, Notice, Skeleton, Textarea } from '@halfdesk/ui';
+import { BrowserConnectCard } from '@/browser/browser-card';
 import { ConnectCard } from '@/connect/connect-card';
 import { useServices } from '@/connect/use-services';
 import { call, errorMessage } from '@/lib/data';
@@ -9,9 +10,10 @@ import { call, errorMessage } from '@/lib/data';
 /**
  * M11: the shared setup chat, in place of every suite's own onboarding. One short question at a time, in the order the
  * suite declares (`setup.get`): the About you profile from a website link, the features (recommended ones on), the
- * connect cards for what the picked features need, the questions as quick replies, and an optional first result.
- * Answered steps fold into one line each and are never asked again; every step has Later, and Skip setup goes
- * straight to the dashboard. `item` opens it at one thing left (the checklist's row).
+ * connect cards for what the picked features need (M12: and the browser's), the questions as quick replies, and an
+ * optional first result. Answered steps fold into one line each and are never asked again; every step has Later, and
+ * Skip setup goes straight to the dashboard. `item` opens it at one thing left (the checklist's row), even a connect
+ * step that was continued past, until the person answers there.
  */
 export function SetupChat({
   suite,
@@ -28,9 +30,14 @@ export function SetupChat({
 }) {
   const [skipping, setSkipping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const wanted = item?.startsWith('service:') ? 'connect' : item;
-  // The step asked for (even one set to Later), else the next one not answered yet.
-  const current = setup.steps.find((step) => step.id === wanted && step.state !== 'done') ?? setup.steps.find((step) => step.id === setup.next) ?? null;
+  // The thing asked for, until the person answers its step (then setup goes on at the next one).
+  const [asked, setAsked] = useState(item);
+  const connectItem = asked !== null && (asked.startsWith('service:') || asked === 'browser');
+  const wanted = connectItem ? 'connect' : asked;
+  // The step asked for (even one set to Later; a connect step even once continued past, since what's left is on it),
+  // else the next one not answered yet.
+  const current =
+    setup.steps.find((step) => step.id === wanted && (step.state !== 'done' || connectItem)) ?? setup.steps.find((step) => step.id === setup.next) ?? null;
   const answered = setup.steps.filter((step) => step.state !== 'todo' && step.id !== current?.id);
   const end = useRef<HTMLDivElement>(null);
 
@@ -39,16 +46,19 @@ export function SetupChat({
     end.current?.scrollIntoView({ block: 'end', behavior: reduce ? 'auto' : 'smooth' });
   }, [current?.id]);
 
-  const act = async (work: () => Promise<SetupState>) => {
+  const act = async (work: () => Promise<SetupState>, done = true) => {
     setError(null);
     try {
       onState(await work());
+      if (done) setAsked(null);
     } catch (cause) {
       setError(errorMessage(cause));
     }
   };
   const answer = (step: string, extra: { features?: string[]; value?: InputValue } = {}) => act(() => call('setup.answer', { suiteId: suite.id, step, ...extra }));
   const later = (step: string) => act(() => call('setup.later', { suiteId: suite.id, step }));
+  // M12: Later on the browser's card, as on a service's: it stays on the checklist, and the connect step stays up.
+  const browserLater = () => act(() => call('setup.later', { suiteId: suite.id, step: 'browser' }), false);
   const skip = async () => {
     setSkipping(true);
     await act(() => call('setup.skip', { suiteId: suite.id, skipped: true }));
@@ -78,7 +88,16 @@ export function SetupChat({
             <div key={current.id} className="appear flex flex-col gap-3">
               {current.kind === 'profile' && <ProfileStep known={current.known} onDone={() => answer('profile')} onLater={() => later('profile')} />}
               {current.kind === 'features' && <FeaturesStep setup={setup} onDone={(ids) => answer('features', { features: ids })} onLater={() => later('features')} />}
-              {current.kind === 'connect' && <ConnectStep suiteId={suite.id} step={current} focus={item?.startsWith('service:') ? item.slice(8) : null} onDone={() => answer('connect')} />}
+              {current.kind === 'connect' && (
+                <ConnectStep
+                  suiteId={suite.id}
+                  step={current}
+                  setup={setup}
+                  focus={asked?.startsWith('service:') ? asked.slice(8) : asked === 'browser' ? 'browser' : null}
+                  onBrowserLater={() => void browserLater()}
+                  onDone={() => answer('connect')}
+                />
+              )}
               {current.kind === 'question' && <QuestionStep step={current} onAnswer={(value) => answer(current.id, { value })} onLater={() => later(current.id)} />}
               {current.kind === 'firstWin' && <FirstWinStep suite={suite} step={current} onDone={() => answer('firstWin')} />}
             </div>
@@ -377,21 +396,52 @@ function FeaturesStep({ setup, onDone, onLater }: { setup: SetupState; onDone: (
   );
 }
 
-/** The connect cards for what the picked features need, all at once; each is done or set to Later on its own. */
-function ConnectStep({ suiteId, step, focus, onDone }: { suiteId: string; step: Extract<SetupStep, { kind: 'connect' }>; focus: string | null; onDone: () => Promise<void> }) {
+/**
+ * The connect cards for what the picked features need, all at once; each is done or set to Later on its own. M12: the
+ * browser's card (the same stepper as everywhere) sits with them when the suite uses the browser, first when the
+ * checklist asked for it; connected (paired, a code saved or tested) counts as done.
+ */
+function ConnectStep({
+  suiteId,
+  step,
+  setup,
+  focus,
+  onBrowserLater,
+  onDone,
+}: {
+  suiteId: string;
+  step: Extract<SetupStep, { kind: 'connect' }>;
+  setup: SetupState;
+  focus: string | null;
+  onBrowserLater: () => void;
+  onDone: () => Promise<void>;
+}) {
   const { services, put } = useServices(suiteId);
   const [busy, setBusy] = useState(false);
   const cards = (services ?? []).filter((service) => step.services.includes(service.id));
   // One asked for from the checklist comes first.
   cards.sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
-  const open = cards.filter((service) => service.via === null && !service.later);
+  // The browser is left until it's connected; set to Later, it no longer holds the step up.
+  const browserLeft = step.browser ? setup.left.find((item) => item.id === 'browser') : undefined;
+  const open = cards.filter((service) => service.via === null && !service.later).length + (browserLeft && !browserLeft.later ? 1 : 0);
+  const count = cards.length + (step.browser ? 1 : 0);
+  const browserCard = step.browser && (
+    <BrowserConnectCard key="browser" suiteId={suiteId} primary={false} onLater={browserLeft && !browserLeft.later ? onBrowserLater : undefined} />
+  );
   return (
     <>
-      <Say>{cards.length === 1 ? `Connect ${cards[0]!.title} so I can do that.` : 'Connect what you picked. Each one takes a moment, and you can do any of them later.'}</Say>
-      {services === null ? (
+      <Say>
+        {count === 1 && step.browser
+          ? 'Connect your browser so I can work in it, signed in as you.'
+          : count === 1 && cards.length === 1
+            ? `Connect ${cards[0]!.title} so I can do that.`
+            : 'Connect what you picked. Each one takes a moment, and you can do any of them later.'}
+      </Say>
+      {services === null && step.services.length > 0 ? (
         <Skeleton className="h-28 w-full" />
       ) : (
         <div className="flex flex-col gap-3">
+          {focus === 'browser' && browserCard}
           {cards.map((service) => (
             <ConnectCard
               key={service.id}
@@ -403,6 +453,7 @@ function ConnectStep({ suiteId, step, focus, onDone }: { suiteId: string; step: 
               onLater={service.later ? undefined : () => void call('services.later', { suiteId, service: service.id, later: true }).then(put, () => {})}
             />
           ))}
+          {focus !== 'browser' && browserCard}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -415,7 +466,7 @@ function ConnectStep({ suiteId, step, focus, onDone }: { suiteId: string; step: 
             setBusy(false);
           }}
         >
-          {open.length === 0 ? 'Continue' : 'Continue without the rest'}
+          {open === 0 ? 'Continue' : 'Continue without the rest'}
         </LoadingButton>
       </div>
     </>
