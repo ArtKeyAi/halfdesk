@@ -9,6 +9,7 @@ import { dashboardProblems, hasDashboard } from './dashboard';
 import { keyHeaderProblems } from './keys';
 import { detectionProblems, loadProblems } from './manifest';
 import { packageProblems } from './package';
+import { setupProblems } from './setup';
 
 /**
  * `halfdesk validate`: everything the app would refuse or warn about, each finding with its file, line and fix. The
@@ -34,6 +35,7 @@ export async function validateSuite(project: Project, { dashboard = true }: { da
   const problems: Problem[] = [...(await detectionProblems(folder)), ...(load.ok ? [] : loadProblems(load.problems, text))];
   if (manifest) {
     problems.push(...(await actionProblems(folder, manifest.manifest, manifest.lineOf)));
+    problems.push(...setupProblems(manifest.manifest, manifest.lineOf));
     if (hasDashboard(folder)) problems.push(...keyHeaderProblems(dashboardCode(folder), manifest.manifest));
   }
   // A suite that doesn't load still gets its secrets and size checked, over every file but the usual skips.

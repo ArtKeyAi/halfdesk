@@ -4,6 +4,7 @@ import { suiteJsonSchema, suiteReference } from '@halfdesk/suite/docs';
 import { COMMANDS } from '../commands';
 import { cliDoc } from './cli';
 import { devLogDoc } from './devlog';
+import { servicesDoc } from './services';
 
 /**
  * The generated docs kept in git, by path from `packages/`. `pnpm --filter @halfdesk/cli run docs` writes them
@@ -20,6 +21,7 @@ export function generatedDocs(packages: string): Record<string, string> {
     'suite/REFERENCE.md': suiteReference({ path: FULLER_EXAMPLE, text: readFileSync(join(packages, 'suite', FULLER_EXAMPLE), 'utf8') }),
     'cli/docs/cli.md': cliDoc(COMMANDS),
     'cli/docs/dev-log.md': devLogDoc(),
+    'cli/docs/services.md': servicesDoc(),
   };
 }
 

@@ -7,6 +7,7 @@ import type { DevLogInput, GateSpec, InputValues, RecordAuthor, RecordFields, Re
 import type { DevKeys } from './keys';
 import type { DevRecords, RunRef } from './records';
 import { removeFolder } from './scratch';
+import { devServices, type DevServices } from './services';
 
 /**
  * A script action run for real on the scratch copy, the way the app runs one (`apps/orchestrator/src/actions`): its
@@ -87,13 +88,15 @@ export async function executeAction({
   const env = Object.fromEntries(Object.entries(keys.values).filter(([name]) => !withheld.has(name)));
   const dir = mkdtempSync(join(tmpdir(), 'dash-dev-'));
   let outcome: ActionOutcome;
+  let services: DevServices | null = null;
   try {
+    services = await devServices(suite, keys, withheld);
     const real = realpathSync.native(folder);
     const result = await executeScript({
       folder: real,
       file: actionFile(real, action.run as string),
       args: renderArgs(action.args, inputs, row),
-      env,
+      env: { ...env, ...services?.env },
       hasBin: suite.declares.hasBin,
       records: records.scriptInput(),
       dir,
@@ -127,6 +130,7 @@ export async function executeAction({
   } catch (cause) {
     outcome = { ok: false, summary: null, output: null, error: (cause as Error).message, exitCode: null, ms: Date.now() - started, changes: [] };
   } finally {
+    await services?.close();
     removeFolder(dir);
   }
   log({

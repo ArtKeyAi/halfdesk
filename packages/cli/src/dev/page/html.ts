@@ -40,6 +40,7 @@ select { height: 28px; padding: 0 8px; border: 1px solid var(--border); border-r
 .group button[aria-pressed='true'] { background: var(--bg-emphasis); color: var(--fg); font-weight: 500; }
 .ghost { height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); cursor: pointer; white-space: nowrap; }
 .ghost:hover, .group button:hover, select:hover { background: var(--bg-muted); }
+a.ghost { display: inline-flex; align-items: center; box-sizing: border-box; color: inherit; text-decoration: none; }
 .status { display: flex; align-items: center; gap: 6px; margin-left: auto; color: var(--fg-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--status-idle); flex: none; }
 .status[data-tone='running'] .dot { background: var(--status-running); }
@@ -103,6 +104,7 @@ export function pageHtml(config: PageConfig): string {
 <div class="group" role="group" aria-label="Page width">${widths}</div>
 <span class="status" id="status" role="status" data-tone="idle"><span class="dot" aria-hidden="true"></span><span id="status-text">Starting</span></span>
 <button type="button" class="ghost" id="problems-toggle" aria-expanded="false" aria-controls="problems" data-count="0">No problems</button>
+<a class="ghost" href="/setup" target="_blank" rel="noopener" title="The setup chat people get, from suite.yaml">Setup</a>
 <button type="button" class="ghost" id="reload" title="Reload the dashboard (Ctrl+R reloads the page too)">Reload</button>
 </header>
 <ul class="problems" id="problems" hidden><li class="empty">Errors from the dashboard, its calls and its build show here, newest first. The full log is .halfdesk-dev/dev-log.jsonl.</li></ul>

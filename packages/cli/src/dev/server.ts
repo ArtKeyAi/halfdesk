@@ -16,7 +16,8 @@ import {
   typeCheckDashboard,
   type TypeChecker,
 } from '@halfdesk/host';
-import { loadSuite } from '@halfdesk/suite';
+import { loadSuite, MANIFEST_FILE, parseManifest, readOptional } from '@halfdesk/suite';
+import { setupProblems } from '../validate/setup';
 import type { BuildProblem, DevLogInput } from '@halfdesk/types';
 import { assets, findTsc } from '../assets';
 import { CliError, EXIT } from '../output';
@@ -24,6 +25,7 @@ import { devPaths, type Project } from '../project';
 import { createDevHost, type DevHost } from './host';
 import { keysReader } from './keys';
 import { frameHtml, pageHtml } from './page/html';
+import { setupHtml } from './page/setup';
 import type { PendingGate } from './runs';
 import { isDataChoice, isSkipped, makeScratch, mirrorSave, type DataChoice } from './scratch';
 
@@ -483,6 +485,10 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       const html = pageHtml({ token: apiToken, frameUrl: `/frame/${frameToken}/index.html`, name, data, build, gates: hostGates() });
       return send(response, 200, 'text/html; charset=utf-8', html, { 'Content-Security-Policy': PAGE_CSP, 'X-Frame-Options': 'DENY' });
     }
+    if (path === '/setup') {
+      void setupPreview().then((html) => send(response, 200, 'text/html; charset=utf-8', html, { 'Content-Security-Policy': PAGE_CSP, 'X-Frame-Options': 'DENY' }));
+      return;
+    }
     if (path === '/health') return sendJson(response, 200, { ok: true, pid: process.pid, data });
     if (path === '/page.js') return sendAsset(response, assets.devPage, 'text/javascript; charset=utf-8');
     if (path === '/kit.css') return sendAsset(response, assets.kitCss, 'text/css; charset=utf-8');
@@ -500,6 +506,19 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   }
 
   const hostGates = () => host?.pending() ?? [];
+
+  /** The setup preview, from the scratch copy's suite.yaml as it is now. */
+  async function setupPreview(): Promise<string> {
+    const loaded = await loadSuite(work);
+    if (!loaded.ok) {
+      const problems = loaded.problems.map((problem) => ({ severity: 'error' as const, line: problem.line, message: `${problem.file}: ${problem.message}`, fix: 'Run halfdesk validate for the fix.' }));
+      return setupHtml({ name: loaded.name, onboarding: null, problems });
+    }
+    const text = await readOptional(join(work, MANIFEST_FILE));
+    const parsed = text === null ? null : parseManifest(text);
+    const problems = parsed?.ok ? setupProblems(parsed.manifest, parsed.lineOf) : [];
+    return setupHtml({ name: loaded.suite.name, onboarding: loaded.suite.declares.onboarding ?? null, problems });
+  }
 
   function sendAsset(response: ServerResponse, file: string, type: string, headers: Record<string, string> = {}): void {
     if (!existsSync(file)) return send(response, 404, 'text/plain; charset=utf-8', `${file} is missing: build the CLI (pnpm --filter @halfdesk/cli build).`);

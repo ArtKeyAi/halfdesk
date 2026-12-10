@@ -46,12 +46,14 @@ export const assets = {
  * - authoring: `packages/dashboard/AUTHORING.md`;
  * - guide, agents: `packages/cli/docs/first-suite.md`, `agents.md`, written by hand;
  * - cli, dev-log: `packages/cli/docs/cli.md`, `dev-log.md`, generated from the command table and `devlog.ts`;
+ * - services: `packages/cli/docs/services.md`, generated from the service catalog and the connection helper's contract;
  * - examples: generated at build from the examples' `suite.yaml`.
  */
 export const DOC_TOPICS = {
   reference: 'reference.md',
   authoring: 'authoring.md',
   guide: 'first-suite.md',
+  services: 'services.md',
   agents: 'agents.md',
   cli: 'cli.md',
   'dev-log': 'dev-log.md',

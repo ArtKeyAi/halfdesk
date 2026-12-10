@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MarketPermissions, MarketSlug, MarketVersion, PublisherHandle, PublishListing, PublishResult, Sha256Hex } from './market';
+import { SetupFinding } from './setup';
 
 /**
  * Marketplace submissions (2026-12-06, the owner's call): anyone can send a suite for review from the app; only the
@@ -67,6 +68,8 @@ export const PackageInspection = z.object({
   hasIcon: z.boolean(),
   /** When a suite with this slug is listed: its publisher and latest version (a new publish must be higher). */
   listed: z.object({ slug: MarketSlug, publisher: PublisherHandle, latestVersion: MarketVersion }).nullable(),
+  /** M11: the setup rules' findings, as `halfdesk validate` reports them. The admin page publishes only without errors. Absent before M11. */
+  setup: z.array(SetupFinding).optional(),
 });
 export type PackageInspection = z.infer<typeof PackageInspection>;
 

@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { loadSuite } from '@halfdesk/suite';
-import type { GateSpec, MarketPermissions } from '@halfdesk/types';
+import { loadSuite, MANIFEST_FILE, parseManifest, setupFindings } from '@halfdesk/suite';
+import type { GateSpec, MarketPermissions, SetupFinding } from '@halfdesk/types';
 
 /**
  * M8: what a marketplace listing says about a suite, read from its unpacked package (never from the publisher's
@@ -18,6 +19,8 @@ export interface PackageFacts {
   /** True when the folder has its own `icon.png`. */
   hasIcon: boolean;
   permissions: MarketPermissions;
+  /** M11: the setup rules' findings (`halfdesk validate`'s), against the bundled catalog. The admin page shows them. */
+  setup: SetupFinding[];
 }
 
 export class PackageFactsError extends Error {}
@@ -35,6 +38,8 @@ export async function packageFacts(folder: string): Promise<PackageFacts> {
   const gates: MarketPermissions['gates'] = [];
   for (const action of declares.actions ?? []) if (action.gate) gates.push(gateText(action.gate, action.title));
   for (const policy of declares.agentPolicies ?? []) if (policy.gate) gates.push(gateText(policy.gate, `The ${policy.agent} subagent`));
+  const parsed = parseManifest(await readFile(join(folder, MANIFEST_FILE), 'utf8').catch(() => ''));
+  const setup = parsed.ok ? setupFindings(parsed.manifest, parsed.lineOf) : [];
   const mcp = new Set([...declares.mcpServers.map((server) => server.name), ...(declares.requirements.mcp ?? []).map((need) => need.name)]);
   return {
     name: suite.name,
@@ -52,5 +57,6 @@ export async function packageFacts(folder: string): Promise<PackageFacts> {
       minTier: declares.minTier,
       ...(declares.browser ? { browser: declares.browser } : {}),
     },
+    setup,
   };
 }

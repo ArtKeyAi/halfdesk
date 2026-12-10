@@ -11,7 +11,7 @@ with a fix, and the dev page writes a log it can read.
 - **The `halfdesk-suite` skill** in `.claude/skills/` and `.agents/skills/`: the same loop and rules, short, with copies
   of the reference docs in `references/`. `halfdesk skill add` adds or updates it.
 - **The docs:** `halfdesk docs` prints everything in one file (`llms-full.txt`); `halfdesk docs <topic>` prints one
-  part: `reference`, `authoring`, `guide`, `cli`, `dev-log`, `agents` or `examples`. `--path` gives the file instead.
+  part: `reference`, `services`, `authoring`, `guide`, `cli`, `dev-log`, `agents` or `examples`. `--path` gives the file instead.
 
 The suite's own `suite/AGENTS.md` is not for the coding agent: it's the suite's SOP, which the suite's orchestrator
 follows when the suite runs in the app.

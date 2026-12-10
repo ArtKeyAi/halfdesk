@@ -11,7 +11,7 @@ import { CliError, EXIT } from './output';
 
 export const SKILL_ROOTS = ['.claude/skills', '.agents/skills'];
 /** The docs a skill carries, by their file in `dist/docs`. A missing one is left out. */
-const REFERENCES = ['reference.md', 'authoring.md', 'cli.md', 'dev-log.md'];
+const REFERENCES = ['reference.md', 'services.md', 'authoring.md', 'cli.md', 'dev-log.md'];
 
 /** Writes (or replaces) the skill under `root`; returns the files written, relative to it. */
 export function writeSkill(root: string, docs = assets.docs): string[] {

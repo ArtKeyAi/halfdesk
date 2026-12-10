@@ -30,7 +30,7 @@ Exit codes, the same for every command (they never change):
 `validate` and `pack` report what they find as problems, each one written so an agent can act on it without guessing:
 
 - `severity`: `error` (the app refuses it) or `warning` (it works, but needs a look).
-- `check`: what found it: `manifest`, `files`, `actions`, `safety`, `secrets`, `types`, `build`, `styles`, `package`.
+- `check`: what found it: `manifest`, `files`, `actions`, `setup`, `safety`, `secrets`, `types`, `build`, `styles`, `package`.
 - `file`: relative to the suite folder, with forward slashes; `.` for the folder itself.
 - `line`, `column`: where in the file, or null.
 - `message`: what's wrong, in plain words.
@@ -316,7 +316,7 @@ halfdesk docs [topic] [--path]
 
 Print the developer docs: everything in one file, or one topic.
 
-Topics: reference (suite.yaml), authoring (the dashboard SDK and kit), guide (your first suite), cli (these commands), dev-log (the log format), agents (how a coding agent works with the kit), examples (the worked examples). Without a topic: llms-full.txt, all of them in one file.
+Topics: reference (suite.yaml), services (setup, the service catalog and the connection helper), authoring (the dashboard SDK and kit), guide (your first suite), cli (these commands), dev-log (the log format), agents (how a coding agent works with the kit), examples (the worked examples). Without a topic: llms-full.txt, all of them in one file.
 
 Flags:
 

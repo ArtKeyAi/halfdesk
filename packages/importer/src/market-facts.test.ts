@@ -31,4 +31,14 @@ describe('packageFacts', () => {
     expect(MarketPermissions.safeParse(older).success).toBe(true);
     expect(MarketSuiteDetail.shape.permissions.safeParse(older).success).toBe(true);
   });
+
+  it("carries the setup rules' findings for the admin page (M11)", async () => {
+    const dir = await tempDir();
+    cpSync(sample, dir, { recursive: true });
+    writeFileSync(join(dir, 'suite.yaml'), ['name: Lister', 'version: 1.0.0', 'keys:', '  LISTER_TOKEN: { title: Token }'].join('\n'));
+    const facts = await packageFacts(dir);
+    expect(facts.setup).toEqual([
+      expect.objectContaining({ severity: 'error', line: 4, message: 'LISTER_TOKEN belongs to no service, so it has no page to get it and no feature uses it.' }),
+    ]);
+  });
 });

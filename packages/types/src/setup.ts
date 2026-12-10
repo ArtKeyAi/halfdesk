@@ -98,6 +98,15 @@ export const SuiteOnboarding = z.object({
 });
 export type SuiteOnboarding = z.infer<typeof SuiteOnboarding>;
 
+/** A finding of the setup rules (`halfdesk validate` and the Marketplace's package check), on a line of `suite.yaml`. */
+export const SetupFinding = z.object({
+  severity: z.enum(['error', 'warning']),
+  line: z.number().int().nullable(),
+  message: z.string(),
+  fix: z.string(),
+});
+export type SetupFinding = z.infer<typeof SetupFinding>;
+
 // ---- The connection helper: how a script reaches a connected service -----------------------------------------------
 
 /**
@@ -110,10 +119,12 @@ export type SuiteOnboarding = z.infer<typeof SuiteOnboarding>;
  *   tool's `CallToolResult` (`{ content, structuredContent?, isError? }`). Gated tools wait for approval, as an agent's
  *   call does.
  *
- * Every request sends `Authorization: Bearer {HALFDESK_SERVICES_TOKEN}`. While a service isn't connected, a request
- * waits: the run pauses (its timeout too), the connect card opens as a popup with a notification, and the request
- * answers once the person connects. With `?wait=0` it answers at once instead. A 409 `ServiceError` means not connected
- * (with `wait=0`, or the person chose Later); a script then goes on without the service or stops with a clear message.
+ * Every request sends `Authorization: Bearer {HALFDESK_SERVICES_TOKEN}`. While a service isn't connected, the run
+ * pauses (its timeout too), the connect card opens as a popup with a notification, and the request answers once the
+ * person connects. So no HTTP client times out, a request waits at most about a minute: a 202 `ServiceWaiting` means
+ * "still waiting for the person, send the same request again". With `?wait=0` it answers at once instead. A 409
+ * `ServiceError` means not connected (with `wait=0`, or the person chose Later); a script then goes on without the
+ * service or stops with a clear message.
  */
 export const SERVICES_URL_ENV = 'HALFDESK_SERVICES_URL';
 export const SERVICES_TOKEN_ENV = 'HALFDESK_SERVICES_TOKEN';
@@ -124,6 +135,9 @@ export const ServiceConnection = z.discriminatedUnion('via', [
   z.object({ service: ServiceId, via: z.literal('key'), keys: z.record(z.string(), z.string()) }),
 ]);
 export type ServiceConnection = z.infer<typeof ServiceConnection>;
+
+export const ServiceWaiting = z.object({ status: z.literal('waiting'), service: ServiceId });
+export type ServiceWaiting = z.infer<typeof ServiceWaiting>;
 
 export const ServiceError = z.object({
   error: z.enum(['not_connected', 'unknown_service', 'connected_by_key', 'needs_sign_in']),

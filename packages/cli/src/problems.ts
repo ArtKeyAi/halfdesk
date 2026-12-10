@@ -4,7 +4,7 @@
  * slashes, and `fix` is always a sentence.
  */
 
-export const CHECKS = ['manifest', 'files', 'actions', 'safety', 'secrets', 'types', 'build', 'styles', 'package'] as const;
+export const CHECKS = ['manifest', 'files', 'actions', 'setup', 'safety', 'secrets', 'types', 'build', 'styles', 'package'] as const;
 export type Check = (typeof CHECKS)[number];
 
 export interface Problem {
