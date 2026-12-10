@@ -24,7 +24,17 @@ import { chatTools, type Call, type Method } from './tools';
 /** `Chat.switchTo` for a new, empty conversation. */
 const NEW_CONVERSATION = '';
 
-export type ChatMethods = 'chat.open' | 'chat.send' | 'chat.stop' | 'chat.answer' | 'chat.reset' | 'chat.sessions' | 'chat.switch' | 'suites.optimize';
+export type ChatMethods =
+  | 'chat.open'
+  | 'chat.send'
+  | 'chat.stop'
+  | 'chat.answer'
+  | 'chat.reset'
+  | 'chat.sessions'
+  | 'chat.switch'
+  | 'chat.setMode'
+  | 'chat.setModel'
+  | 'suites.optimize';
 
 /** The agent's process closes after this long without a turn; the next message resumes its session. */
 export const IDLE_CLOSE_MS = 10 * 60_000;
@@ -186,7 +196,8 @@ export function createChatService(
 
   async function info(chat: Chat): Promise<ChatInfo> {
     const { agentId, mode } = await target(chat, false);
-    return { id: chat.id, suiteId: chat.suiteId, agentId: chat.live?.agentId ?? agentId, mode, busy: chat.busy, items: chat.items };
+    // M9 (stub): the ask level, the model pick and the route's pick come with the M9 chat task.
+    return { id: chat.id, suiteId: chat.suiteId, agentId: chat.live?.agentId ?? agentId, mode, ask: 'risky', model: null, route: null, busy: chat.busy, items: chat.items };
   }
 
   function setBusy(chat: Chat, busy: boolean): void {
@@ -550,6 +561,7 @@ export function createChatService(
       const chat = await load(chatId);
       if (answer.type === 'confirm') await answerConfirm(chat, requestId, answer.ok);
       else if (answer.type === 'keyInput') await answerKey(chat, requestId, answer.saved);
+      else if (answer.type === 'plan' || answer.type === 'undo' || answer.type === 'button') throw new Error('Not ready yet.');
       else {
         const live = chat.live;
         if (!live || !requestId.startsWith(`${live.prefix}:`)) throw new Error('That request is no longer open.');
@@ -581,6 +593,12 @@ export function createChatService(
       }
       await switchSession(chat, sessionId);
       return { switched: true };
+    },
+    'chat.setMode'() {
+      throw new Error('Not ready yet.');
+    },
+    'chat.setModel'() {
+      throw new Error('Not ready yet.');
     },
     async 'suites.optimize'({ suiteId }) {
       await call('suites.get', { suiteId });

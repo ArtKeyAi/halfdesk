@@ -18,6 +18,7 @@ import { createAgents } from './agents';
 import { createEnvironment } from './env';
 import { createActivity } from './activity';
 import { createBridge, type Bridge } from './bridge';
+import { createAsk } from './ask';
 import { createChatService } from './chat';
 import { createDashboardService } from './dashboards';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from './context';
@@ -281,6 +282,7 @@ export function createService({
     // M8b: developer mode.
     ...devmode.handlers,
     ...agentAccessHandlers,
+    ...createAsk(context),
     'activity.list': () => activity.list(),
     // The app opens its Agents panel; from the chat or a dashboard, this only asks it to.
     'activity.show': ({ runId, stepId }) => {

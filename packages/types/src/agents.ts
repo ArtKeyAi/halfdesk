@@ -273,6 +273,11 @@ export const RequestAnswer = z.discriminatedUnion('type', [
     decision: z.enum(['allow', 'deny']),
     /** Passed to the agent with a deny, so it can continue with that guidance. */
     message: z.string().optional(),
+    /**
+     * M9: "Always allow this", with allow: the app remembers the tool (and a command's first words, `toolRule`) for the
+     * suite, or for the app chat, and allows the same again without asking. Adapters ignore it.
+     */
+    always: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('question'),

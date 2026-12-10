@@ -117,13 +117,20 @@ export interface ChatState {
   items: readonly ChatItem[];
 }
 
-/** The chat's `chat` and `chatBusy` events. A confirm or key card with the same request id replaces the earlier one. */
+/** A card's id: a newer item with the same type and id replaces it (confirm, key, and M9's plan, done and buttons). */
+function cardId(item: ChatItem): string | null {
+  if (item.type === 'confirm' || item.type === 'keyInput' || item.type === 'plan' || item.type === 'buttons') return item.requestId;
+  return item.type === 'done' ? item.id : null;
+}
+
+/** The chat's `chat` and `chatBusy` events. A card with the same type and id replaces the earlier one. */
 export function foldChatEvent(state: ChatState, event: DashboardFrameEvent): ChatState {
   if (event.type === 'chatBusy') return state.busy === event.busy ? state : { ...state, busy: event.busy };
   if (event.type !== 'chat') return state;
   const item = event.item;
-  if (item.type === 'confirm' || item.type === 'keyInput') {
-    const index = state.items.findIndex((other) => other.type === item.type && other.requestId === item.requestId);
+  const id = cardId(item);
+  if (id !== null) {
+    const index = state.items.findIndex((other) => other.type === item.type && cardId(other) === id);
     if (index >= 0) return { ...state, items: state.items.map((other, i) => (i === index ? item : other)) };
   }
   return { ...state, items: [...state.items, item] };

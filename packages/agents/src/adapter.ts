@@ -80,6 +80,12 @@ export interface SessionOptions {
   noSubagents?: boolean;
 }
 
+/** M9: an image file sent with a prompt (PNG, JPEG, GIF or WebP). */
+export interface PromptImage {
+  path: string;
+  mime: string;
+}
+
 export interface AgentSession {
   readonly agentId: AgentId;
   /** The agent's own session id, once the agent has reported it. */
@@ -89,8 +95,11 @@ export interface AgentSession {
    * (a failed launch rejects `start` instead). Returns an unsubscribe function.
    */
   onEvent(listener: (event: AgentEvent) => void): () => void;
-  /** Sends a user message. Resolves when the turn has ended (after its `turnEnd` event). */
-  prompt(text: string): Promise<void>;
+  /**
+   * Sends a user message. Resolves when the turn has ended (after its `turnEnd` event). M9: `images` go with it as
+   * images where the agent takes them (`AgentAdapter.takesImages`); elsewhere the caller names their paths in the text.
+   */
+  prompt(text: string, images?: readonly PromptImage[]): Promise<void>;
   /** Answers a pending `permission` or `question` event. */
   answer(requestId: string, answer: RequestAnswer): Promise<void>;
   setMode(mode: PermissionMode): Promise<void>;
@@ -119,6 +128,8 @@ export interface AgentAdapter {
   /** For agents the app installs itself (the private OpenCode): download, verify and unpack. */
   install?(onProgress: (progress: DownloadProgress) => void): Promise<void>;
   start(detection: Detection, options: SessionOptions): Promise<AgentSession>;
+  /** M9: whether `prompt` sends images as images. Absent or false: the caller names their paths in the text instead. */
+  readonly takesImages?: boolean;
 }
 
 /** What every adapter factory receives from the orchestrator. */

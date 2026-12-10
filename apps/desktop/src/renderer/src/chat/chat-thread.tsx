@@ -151,13 +151,13 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
   const actions = useMemo<Omit<ChatActions, 'agentName' | 'openedAt' | 'answers' | 'recordsAnswers'>>(
     () => ({
       chatId,
-      answerPermission: (requestId, decision, note) => {
+      answerPermission: (requestId, decision, note, always) => {
         const sending = decision === 'allow' ? 'allowing' : 'denying';
         mark(requestId, { type: 'permission', state: sending, error: null });
         call('chat.answer', {
           chatId,
           requestId,
-          answer: { type: 'permission', decision, ...(note ? { message: note } : {}) },
+          answer: { type: 'permission', decision, ...(note ? { message: note } : {}), ...(always && decision === 'allow' ? { always: true } : {}) },
         }).then(
           () => mark(requestId, { type: 'permission', state: decision === 'allow' ? 'allowed' : 'denied', note }),
           (error: unknown) => mark(requestId, { type: 'permission', state: 'pending', error: errorMessage(error) }),
@@ -170,11 +170,32 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
           (error: unknown) => mark(requestId, { type: 'question', state: 'pending', error: errorMessage(error) }),
         );
       },
-      answerConfirm: (requestId, ok) => {
+      answerConfirm: (requestId, ok, always) => {
         // The card stays busy until the service sends its new state.
         mark(requestId, { type: 'confirm', sending: ok ? 'confirm' : 'cancel', error: null });
-        call('chat.answer', { chatId, requestId, answer: { type: 'confirm', ok } }).catch((error: unknown) =>
+        call('chat.answer', { chatId, requestId, answer: { type: 'confirm', ok, ...(always && ok ? { always: true } : {}) } }).catch((error: unknown) =>
           mark(requestId, { type: 'confirm', sending: null, error: errorMessage(error) }),
+        );
+      },
+      // M9: these cards also stay busy until the service sends their new state.
+      answerPlan: (requestId, ok) => {
+        mark(requestId, { type: 'plan', sending: ok ? 'approve' : 'cancel', error: null });
+        call('chat.answer', { chatId, requestId, answer: { type: 'plan', ok } }).catch((error: unknown) =>
+          mark(requestId, { type: 'plan', sending: null, error: errorMessage(error) }),
+        );
+      },
+      undo: (requestId) => {
+        mark(requestId, { type: 'undo', sending: true, error: null });
+        call('chat.answer', { chatId, requestId, answer: { type: 'undo' } }).then(
+          () => mark(requestId, null),
+          (error: unknown) => mark(requestId, { type: 'undo', sending: false, error: errorMessage(error) }),
+        );
+      },
+      pressButton: (requestId, buttonId) => {
+        mark(requestId, { type: 'button', sending: buttonId, error: null });
+        call('chat.answer', { chatId, requestId, answer: { type: 'button', buttonId } }).then(
+          () => mark(requestId, null),
+          (error: unknown) => mark(requestId, { type: 'button', sending: null, error: errorMessage(error) }),
         );
       },
     }),

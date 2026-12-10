@@ -1,4 +1,4 @@
-import type { AgentEvent, ChatItem, Question, RequestAnswer, RunId, ToolKind } from '@halfdesk/types';
+import type { AgentEvent, ChatFile, ChatItem, ChatRef, Question, RequestAnswer, RunId, ToolKind } from '@halfdesk/types';
 import { type PermissionRequest } from '@halfdesk/ui';
 
 /**
@@ -46,7 +46,8 @@ export type ChatPart = { key: string; at: number } & (
   | { type: 'review'; reviewId: string }
   /** M6b: a suggested dashboard update's record card; it loads and follows the suggestion itself. */
   | { type: 'suggestion'; suggestionId: string; suiteId: string }
-  | { type: 'confirm'; requestId: string; title: string; detail: string | null; state: 'pending' | 'confirmed' | 'cancelled' }
+  /** M9: `always`: the card offers "Always allow this" (pending), or it was chosen (confirmed). */
+  | { type: 'confirm'; requestId: string; title: string; detail: string | null; state: 'pending' | 'confirmed' | 'cancelled'; always: boolean }
   | {
       type: 'keyInput';
       requestId: string;
@@ -57,6 +58,12 @@ export type ChatPart = { key: string; at: number } & (
       state: 'pending' | 'saved' | 'cancelled';
     }
   | { type: 'notice'; level: 'info' | 'error'; text: string }
+  /** M9: steps the chat proposes on one card, with Approve all. */
+  | { type: 'plan'; requestId: string; title: string; steps: Array<{ title: string; detail: string | null }>; state: 'pending' | 'approved' | 'cancelled' }
+  /** M9: "Done · Undo": something done at once. */
+  | { type: 'done'; requestId: string; title: string; undo: boolean; state: 'done' | 'undone' }
+  /** M9: buttons the agent offers after an answer. */
+  | { type: 'buttons'; requestId: string; buttons: Array<{ id: string; label: string }>; chosen: string | null }
 );
 
 export type TurnEnd = { status: 'completed' | 'interrupted' | 'failed'; error: string | null };
@@ -66,6 +73,9 @@ export interface UserMessage {
   role: 'user';
   id: string;
   text: string;
+  /** M9: the @mentions and files sent with it. */
+  refs: ChatRef[];
+  files: ChatFile[];
   at: number;
 }
 
@@ -96,7 +106,7 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
     case 'user': {
       if (log.some((message) => message.role === 'user' && message.id === item.id)) return log;
       const closed = closeLast(log, 'stopped');
-      return [...closed, { role: 'user', id: item.id, text: item.text, at: item.at }];
+      return [...closed, { role: 'user', id: item.id, text: item.text, refs: item.refs ?? [], files: item.files ?? [], at: item.at }];
     }
     case 'agent':
       return applyEvent(log, item.event, item.at);
@@ -110,7 +120,7 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
       return known ? log : addPart(log, item.at, { type: 'suggestion', suggestionId: item.suggestionId, suiteId: item.suiteId });
     }
     case 'confirm': {
-      const card = { type: 'confirm' as const, requestId: item.requestId, title: item.title, detail: item.detail, state: item.state };
+      const card = { type: 'confirm' as const, requestId: item.requestId, title: item.title, detail: item.detail, state: item.state, always: item.always ?? false };
       return replaceCard(log, item.requestId, card) ?? addPart(log, item.at, card);
     }
     case 'keyInput': {
@@ -119,6 +129,18 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
     }
     case 'notice':
       return addPart(log, item.at, { type: 'notice', level: item.level, text: item.text });
+    case 'plan': {
+      const card = { type: 'plan' as const, requestId: item.requestId, title: item.title, steps: item.steps, state: item.state };
+      return replaceCard(log, item.requestId, card) ?? addPart(log, item.at, card);
+    }
+    case 'done': {
+      const card = { type: 'done' as const, requestId: item.id, title: item.title, undo: item.undo, state: item.state };
+      return replaceCard(log, item.id, card) ?? addPart(log, item.at, card);
+    }
+    case 'buttons': {
+      const card = { type: 'buttons' as const, requestId: item.requestId, buttons: item.buttons, chosen: item.chosen };
+      return replaceCard(log, item.requestId, card) ?? addPart(log, item.at, card);
+    }
     case 'answer':
       return updateParts(log, (part) =>
         (part.type === 'permission' || part.type === 'question') && part.requestId === item.requestId
@@ -431,11 +453,14 @@ function addPart(log: ChatMessage[], at: number, part: NewPart): ChatMessage[] {
   return updateCurrent(log, at, (message) => push(message, at, part));
 }
 
-/** A newer version of a confirm or key card replaces the old one where it is. Null when there's none yet. */
+/** The cards a newer item with the same request id replaces where they are. */
+const REPLACED = new Set<ChatPart['type']>(['confirm', 'keyInput', 'plan', 'done', 'buttons']);
+
+/** A newer version of a card (confirm, key, plan, done, buttons) replaces the old one where it is. Null when there's none yet. */
 function replaceCard(log: ChatMessage[], requestId: string, card: NewPart): ChatMessage[] | null {
   let found = false;
   const next = updateParts(log, (part) => {
-    if (found || (part.type !== 'confirm' && part.type !== 'keyInput') || part.requestId !== requestId) return null;
+    if (found || !REPLACED.has(part.type) || !('requestId' in part) || part.requestId !== requestId) return null;
     found = true;
     return { ...card, key: part.key, at: part.at } as ChatPart;
   });
@@ -476,7 +501,7 @@ export function waitsForUser(log: ChatMessage[]): boolean {
   return last.parts.some(
     (part) =>
       ((part.type === 'permission' || part.type === 'question') && part.state === 'pending') ||
-      ((part.type === 'confirm' || part.type === 'keyInput') && part.state === 'pending'),
+      ((part.type === 'confirm' || part.type === 'keyInput' || part.type === 'plan') && part.state === 'pending'),
   );
 }
 

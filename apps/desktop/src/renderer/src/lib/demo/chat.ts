@@ -107,6 +107,9 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
     suiteId: chat.id === 'app' ? null : chat.id,
     agentId: chat.agentId,
     mode: chat.mode,
+    ask: 'risky',
+    model: null,
+    route: null,
     busy: chat.busy,
     items: [...chat.items],
   });

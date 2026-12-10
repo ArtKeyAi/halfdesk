@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AskLevel, AskState } from './ask';
 import {
   AgentEvent,
   AgentId,
@@ -30,9 +31,13 @@ import {
   ActivityItem,
   ChatSession,
   ChatAnswer,
+  ChatAttachment,
   ChatId,
   ChatInfo,
   ChatItem,
+  ChatModelPick,
+  ChatRef,
+  ChatState,
   FeedbackVerdict,
   InputValues,
   SuiteDetail,
@@ -240,9 +245,17 @@ export const orchestratorApi = {
       agentId: AgentId.nullable().optional(),
       /** M6b: your model picks for this suite (per role, or all); replaces the whole set. */
       models: SuiteSettings.shape.models,
+      /** M9: how much Halfdesk asks for this suite; null follows the app. From the chat, asking less shows a confirm card. */
+      ask: AskLevel.nullable().optional(),
     }),
     result: SuiteDetail,
   },
+  // M9: how much Halfdesk asks, app-wide, and the app chat's "Allowed without asking".
+  'ask.get': { params: none, result: AskState },
+  /** From the app or a slash command; from the chat's agent behind a confirm card when it asks less. Never a dashboard or another agent. */
+  'ask.set': { params: z.object({ level: AskLevel }), result: AskState },
+  /** Removes a rule from "Allowed without asking": the app chat's (suiteId null) or a suite's. */
+  'ask.forget': { params: z.object({ suiteId: SuiteId.nullable(), ruleId: z.string().min(1) }), result: AskState },
 
   /** Asks the suite's chat agent to write a `suite.yaml` for a suite that has none ("Optimize into steps"). */
   'suites.optimize': { params: suite, result: none },
@@ -384,15 +397,31 @@ export const orchestratorApi = {
   // Chats: one per suite, plus the app chat (`app`).
   'chat.open': { params: chat, result: ChatInfo },
   'chat.send': {
-    params: z.object({
-      chatId: ChatId,
-      /** No length limit, as in the message box (2026-12-10): the agent's own context window is the only bound. */
-      text: z.string().min(1),
-      /** M6b: Adjust in chat: the message is about this suggested update, so the agent revises that one. */
-      about: z.object({ suggestionId: ShortId }).optional(),
-    }),
+    params: z
+      .object({
+        chatId: ChatId,
+        /**
+         * No length limit, as in the message box (2026-12-10): the agent's own context window is the only bound. M9: a
+         * slash command (`parseCommand`) runs through the app's own calls; `//` sends a message that starts with `/`.
+         */
+        text: z.string(),
+        /** M6b: Adjust in chat: the message is about this suggested update, so the agent revises that one. */
+        about: z.object({ suggestionId: ShortId }).optional(),
+        /** M9: @mentions: exactly these references go with the message. */
+        refs: z.array(ChatRef).max(20).optional(),
+        /** M9: files and images dropped or pasted into the message box. */
+        attachments: z.array(ChatAttachment).max(10).optional(),
+      })
+      .refine((params) => params.text.trim().length > 0 || (params.attachments?.length ?? 0) > 0, { message: 'Write a message, or attach a file.' }),
     result: none,
   },
+  /**
+   * M9: the chat's mode. The app chat remembers its own; a suite's chat changes the suite's mode. From the chat's agent,
+   * raising it shows a confirm card; never from a dashboard or another agent.
+   */
+  'chat.setMode': { params: z.object({ chatId: ChatId, mode: PermissionMode }), result: ChatInfo },
+  /** M9: the chat's model and thinking level (null: Automatic), remembered per chat; the next message uses it. */
+  'chat.setModel': { params: z.object({ chatId: ChatId, pick: ChatModelPick.nullable() }), result: ChatInfo },
   'chat.stop': { params: chat, result: none },
   'chat.answer': { params: z.object({ chatId: ChatId, requestId: z.string(), answer: ChatAnswer }), result: none },
   /** Starts a new conversation. The old one is kept on disk. */
@@ -540,6 +569,15 @@ export const orchestratorEvents = {
   'chat.event': z.object({ chatId: ChatId, index: z.number().int().nonnegative(), item: ChatItem }),
   /** The chat's agent started or finished a turn. */
   'chat.busy': z.object({ chatId: ChatId, busy: z.boolean() }),
+  /** M9: a chat's mode, model or ask level changed (from the composer, a slash command, the chat's agent or a suite's settings). */
+  'chat.state': ChatState,
+  /** M9: the app-wide ask level or the app chat's "Allowed without asking" changed. */
+  'ask.changed': AskState,
+  /**
+   * M9: an OS notification the app shows while its window isn't in front: a background task the chat started ended.
+   * Clicking it opens the chat (and the run's card).
+   */
+  notify: z.object({ title: z.string(), body: z.string(), chatId: ChatId.nullable(), runId: RunId.nullable() }),
   'activity.changed': z.array(ActivityItem),
   /** Open the Agents panel (`activity.show`, from the chat or a dashboard), at a run and step when given. */
   'activity.show': z.object({ runId: RunId.nullable(), stepId: z.string().nullable() }),

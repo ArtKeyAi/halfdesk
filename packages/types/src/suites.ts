@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AgentEvent, AgentId, ModelPick, PermissionMode, Question, RequestAnswer, Role, RouteInfo, Tier, ToolKind } from './agents';
+import { AgentEvent, AgentId, Effort, ModelPick, PermissionMode, Question, RequestAnswer, Role, RouteInfo, Tier, ToolKind } from './agents';
+import { AllowRule, AskLevel } from './ask';
 
 /** Suites, runs, chats and agents at work (M3). Shared by the orchestrator, the UI and the chat's tools. */
 
@@ -278,6 +279,10 @@ export const SuiteSettings = z.object({
   agentId: AgentId.nullable(),
   /** M6b: the user's model picks for this suite, per role or for `all` its work. They pin what they cover. */
   models: z.partialRecord(z.enum([...Role.options, 'all']), ModelPick).optional(),
+  /** M9: how much Halfdesk asks for this suite; absent: the app's level (`ask.get`). */
+  ask: AskLevel.optional(),
+  /** M9: "Allowed without asking": what "Always allow this" remembered for this suite's chat and runs. */
+  allowed: z.array(AllowRule).optional(),
 });
 export type SuiteSettings = z.infer<typeof SuiteSettings>;
 
@@ -702,8 +707,46 @@ export type StepEstimate = z.infer<typeof StepEstimate>;
 export const ChatId = z.union([z.literal('app'), SuiteId]);
 export type ChatId = z.infer<typeof ChatId>;
 
+/**
+ * M9: an @mention: exactly this reference goes with the message (the app adds what it is to the agent's prompt).
+ * `label` is what the chip shows.
+ */
+export const ChatRef = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('suite'), suiteId: SuiteId, label: z.string().max(200) }),
+  z.object({ type: z.literal('file'), suiteId: SuiteId, path: z.string().min(1).max(1000), label: z.string().max(200) }),
+  z.object({ type: z.literal('record'), suiteId: SuiteId, collection: z.string().min(1).max(100), id: z.string().min(1).max(200), label: z.string().max(200) }),
+  z.object({ type: z.literal('run'), runId: RunId, label: z.string().max(200) }),
+]);
+export type ChatRef = z.infer<typeof ChatRef>;
+
+/**
+ * M9: a file sent with a message: one on this computer (dropped or picked; main gives its path), or pasted bytes
+ * (base64, 10 MB at most), which the app saves in the chat's folder first.
+ */
+export const ChatAttachment = z.union([
+  z.object({ name: z.string().min(1).max(255), path: z.string().min(1).max(4096) }),
+  z.object({ name: z.string().min(1).max(255), mime: z.string().max(100), data: z.string().max(14_000_000) }),
+]);
+export type ChatAttachment = z.infer<typeof ChatAttachment>;
+
+/** M9: a file a message carried, as the transcript keeps it. Images go to the agent as images where it takes them. */
+export const ChatFile = z.object({ name: z.string(), path: z.string(), size: z.number().int().nonnegative(), image: z.boolean() });
+export type ChatFile = z.infer<typeof ChatFile>;
+
+/** M9: the model and thinking level picked for a chat; `effort` null: Automatic for that model. */
+export const ChatModelPick = z.object({ model: z.string().min(1).max(200), effort: Effort.nullable() });
+export type ChatModelPick = z.infer<typeof ChatModelPick>;
+
 export const ChatItem = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('user'), id: z.string(), text: z.string(), at: z.number() }),
+  z.object({
+    type: z.literal('user'),
+    id: z.string(),
+    text: z.string(),
+    /** M9: the @mentions and files sent with it. */
+    refs: z.array(ChatRef).optional(),
+    files: z.array(ChatFile).optional(),
+    at: z.number(),
+  }),
   /** One agent event, in order. The UI folds them into messages, tool cards and request cards. */
   z.object({ type: z.literal('agent'), event: AgentEvent, at: z.number() }),
   /** How the user answered a permission or question card, so history shows it exactly. */
@@ -722,6 +765,8 @@ export const ChatItem = z.discriminatedUnion('type', [
     title: z.string(),
     detail: z.string().nullable(),
     state: z.enum(['pending', 'confirmed', 'cancelled']),
+    /** M9: the card offers "Always allow this" (remembered for the suite, or the app chat); on a confirmed card, it was chosen. */
+    always: z.boolean().optional(),
     at: z.number(),
   }),
   /** The chat agent asked to store a key: the user types the value into this card, never into the chat. */
@@ -739,6 +784,34 @@ export const ChatItem = z.discriminatedUnion('type', [
   z.object({ type: z.literal('notice'), level: z.enum(['info', 'error']), text: z.string(), at: z.number() }),
   /** M6b: a suggested dashboard update (`suggestions.list`); the UI shows its live card here. */
   z.object({ type: z.literal('suggestion'), suggestionId: ShortId, suiteId: SuiteId, at: z.number() }),
+  /**
+   * M9: several steps the chat proposes, on one card: Approve all runs exactly these, in order, as the user's click.
+   * Later items with the same id replace it.
+   */
+  z.object({
+    type: z.literal('plan'),
+    requestId: z.string(),
+    title: z.string(),
+    steps: z.array(z.object({ title: z.string(), detail: z.string().nullable() })),
+    state: z.enum(['pending', 'approved', 'cancelled']),
+    at: z.number(),
+  }),
+  /**
+   * M9: something done at once ("Done · Undo"), with Undo when it can be undone (`chat.answer` with `undo`). Later items
+   * with the same id replace it.
+   */
+  z.object({ type: z.literal('done'), id: z.string(), title: z.string(), undo: z.boolean(), state: z.enum(['done', 'undone']), at: z.number() }),
+  /**
+   * M9: buttons the agent offers after an answer ("Run it", "Schedule it", "Add it to the dashboard"); a click calls the
+   * app (`chat.answer` with `button`). Later items with the same id replace it, with the button chosen.
+   */
+  z.object({
+    type: z.literal('buttons'),
+    requestId: z.string(),
+    buttons: z.array(z.object({ id: z.string(), label: z.string().max(60) })).min(1).max(4),
+    chosen: z.string().nullable(),
+    at: z.number(),
+  }),
 ]);
 export type ChatItem = z.infer<typeof ChatItem>;
 
@@ -746,18 +819,36 @@ export const ChatInfo = z.object({
   id: ChatId,
   suiteId: SuiteId.nullable(),
   agentId: AgentId.nullable(),
+  /** M9: the app chat's own mode (remembered per chat; else what the ask level implies), or the suite's. */
   mode: PermissionMode,
+  /** M9: how much Halfdesk asks in this chat: the suite's level, or the app's. */
+  ask: AskLevel,
+  /** M9: the model picked for this chat; null: Automatic (the smart route's pick). */
+  model: ChatModelPick.nullable(),
+  /** M9: the smart route's pick for this chat (the menu's "Default"); null until the chat's agent is known. */
+  route: z.object({ model: z.string(), effort: Effort.nullable() }).nullable(),
   /** True while the agent works on a turn. */
   busy: z.boolean(),
   items: z.array(ChatItem),
 });
 export type ChatInfo = z.infer<typeof ChatInfo>;
 
+/** M9: a chat's state without its transcript (`chat.state`, after a mode, model or ask level change). */
+export const ChatState = ChatInfo.omit({ items: true });
+export type ChatState = z.infer<typeof ChatState>;
+
 export const ChatAnswer = z.union([
   RequestAnswer,
-  z.object({ type: z.literal('confirm'), ok: z.boolean() }),
+  /** M9: `always` with ok: "Always allow this", remembered for the suite (or the app chat) by the card's kind of action. */
+  z.object({ type: z.literal('confirm'), ok: z.boolean(), always: z.boolean().optional() }),
   /** After the card stored the key itself with `keys.set`, or the user cancelled. */
   z.object({ type: z.literal('keyInput'), saved: z.boolean() }),
+  /** M9: a plan card's Approve all (ok) or Cancel. */
+  z.object({ type: z.literal('plan'), ok: z.boolean() }),
+  /** M9: Undo on a "Done" line (the request id is the line's id). */
+  z.object({ type: z.literal('undo') }),
+  /** M9: a button the agent offered. */
+  z.object({ type: z.literal('button'), buttonId: z.string() }),
 ]);
 export type ChatAnswer = z.infer<typeof ChatAnswer>;
 
