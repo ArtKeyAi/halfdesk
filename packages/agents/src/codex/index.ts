@@ -108,5 +108,7 @@ export function createCodexAdapter(context: AdapterContext): AgentAdapter {
       if (!detection.path) throw new Error('Codex isn\'t installed.');
       return startCodexSession(detection.path, options, await profile());
     },
+
+    takesImages: true,
   };
 }

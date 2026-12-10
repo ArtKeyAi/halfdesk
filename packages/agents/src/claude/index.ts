@@ -86,5 +86,7 @@ export function createClaudeAdapter(context: AdapterContext): AgentAdapter {
       if (!detection.path) return Promise.reject(new Error('Claude Code isn\'t installed.'));
       return startClaudeSession(detection.path, options);
     },
+
+    takesImages: true,
   };
 }

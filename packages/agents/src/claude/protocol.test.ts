@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerResponse, controlSuccess, type PendingRequest } from './protocol';
+import { answerResponse, controlSuccess, userMessage, type PendingRequest } from './protocol';
 import { readFixture } from './test-fixtures';
 import { createTranslator } from './translate';
 
@@ -29,5 +29,15 @@ describe('answers to can_use_tool', () => {
     expect(controlSuccess(ask.requestId, answerResponse(ask.pending, { type: 'question', answers }))).toEqual(ask.reply);
 
     expect(() => answerResponse(ask.pending, { type: 'permission', decision: 'allow' })).toThrow('question');
+  });
+});
+
+describe('user messages', () => {
+  it('sends the text, then each image as a base64 block', () => {
+    const image = { path: 'C:\\shots\\a.png', mime: 'image/png', data: 'iVBORw0KGgo=' };
+    expect(userMessage('What is this?', [image]).message.content).toEqual([
+      { type: 'text', text: 'What is this?' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+    ]);
   });
 });

@@ -90,5 +90,7 @@ export function createOpenCodeAdapter(context: AdapterContext, seams: OpenCodeSe
       if (!detection.path) throw new Error('The model engine isn\'t downloaded yet.');
       return startOpenCodeSession(detection.path, await launchContext(), options);
     },
+
+    takesImages: true,
   };
 }

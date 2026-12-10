@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PromptImage } from '../adapter';
 
 /**
  * The parts of `codex app-server`'s v2 protocol the adapter reads, checked on Codex CLI 0.160.0.
@@ -155,3 +156,13 @@ export type ListedHook = z.infer<typeof ListedHook>;
 export const HooksListReply = z.object({
   data: z.array(z.object({ hooks: z.array(ListedHook), errors: z.array(z.object({ message: str })).catch([]) })),
 });
+
+// ---- What we send ----
+
+/** A `turn/start` input: the text, then each image as a `localImage` that Codex reads from disk. */
+export function turnInput(text: string, images: readonly PromptImage[] = []) {
+  return [
+    { type: 'text', text, text_elements: [] },
+    ...images.map((image) => ({ type: 'localImage', path: image.path })),
+  ];
+}

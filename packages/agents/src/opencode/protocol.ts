@@ -1,4 +1,6 @@
+import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import type { PromptImage } from '../adapter';
 
 /** OpenCode 2.3.2 server API shapes, lenient: only the fields the adapter reads. */
 
@@ -119,3 +121,8 @@ export type CatalogModel = z.infer<typeof CatalogModel>;
 export const ModelList = z.object({ data: z.array(z.unknown()) });
 export const DefaultModel = z.object({ data: z.object({ providerID: z.string(), id: z.string().optional(), modelID: z.string().optional() }).nullable() });
 export const ErrorBody = z.object({ message: z.string() });
+
+/** A `POST /api/session/:id/prompt` body: the text, and each image as a `file:` URI the engine reads itself. */
+export function promptBody(text: string, images: readonly PromptImage[] = []) {
+  return images.length ? { text, files: images.map((image) => ({ uri: pathToFileURL(image.path).href })) } : { text };
+}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { RequestAnswer } from '@halfdesk/types';
+import type { ImageData } from '../images';
 
 /**
  * Claude Code's stream-json protocol (`claude -p --input-format stream-json --output-format stream-json`).
@@ -176,8 +177,15 @@ export function parseLine(line: string): ParsedLine {
 
 // ---- What we write to the CLI's stdin ----
 
-export function userMessage(text: string) {
-  return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' };
+/** A user message: plain text, or the text then each image as a base64 image block. */
+export function userMessage(text: string, images: readonly ImageData[] = []) {
+  const content = images.length
+    ? [
+        { type: 'text', text },
+        ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } })),
+      ]
+    : text;
+  return { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '' };
 }
 
 export function controlRequest(requestId: string, request: Record<string, unknown>) {

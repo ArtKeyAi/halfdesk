@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent, PermissionMode, RequestAnswer } from '@halfdesk/types';
 import type { AgentSession, SessionOptions } from '../adapter';
 import { createEmitter } from '../emitter';
+import { readImages } from '../images';
 import { readLines, spawnAgent, startTimeout, stopChild } from '../process';
 import { initModels, type InitModel } from './account';
 import { claudeEnv, launch } from './launch';
@@ -142,6 +143,22 @@ export async function startClaudeSession(file: string, options: SessionOptions):
     await withTimeout(current.ended, TURN_STOP_TIMEOUT_MS, 'Claude Code didn\'t stop the turn in time.');
   }
 
+  function startTurn(message: object): Promise<void> {
+    if (child.exitCode !== null || closing) return Promise.reject(new Error('Claude Code has exited.'));
+    if (turn) return Promise.reject(new Error('Claude Code is still working on the last message.'));
+    // Never run a turn in some other mode than the one asked for.
+    const problem = modeProblem(mode, options.model, models);
+    if (problem) {
+      emit({ type: 'turnEnd', status: 'failed', error: problem });
+      return Promise.resolve();
+    }
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    turn = { ended, end };
+    write(message);
+    return ended;
+  }
+
   const session: ClaudeSession = {
     agentId: 'claude',
     get sessionId() {
@@ -162,20 +179,10 @@ export async function startClaudeSession(file: string, options: SessionOptions):
       return off;
     },
 
-    prompt(text) {
-      if (child.exitCode !== null || closing) return Promise.reject(new Error('Claude Code has exited.'));
-      if (turn) return Promise.reject(new Error('Claude Code is still working on the last message.'));
-      // Never run a turn in some other mode than the one asked for.
-      const problem = modeProblem(mode, options.model, models);
-      if (problem) {
-        emit({ type: 'turnEnd', status: 'failed', error: problem });
-        return Promise.resolve();
-      }
-      let end!: () => void;
-      const ended = new Promise<void>((resolve) => (end = resolve));
-      turn = { ended, end };
-      write(userMessage(text));
-      return ended;
+    prompt(text, images = []) {
+      // Images are read before `startTurn`, so its checks and the turn's start happen in one step.
+      if (!images.length) return startTurn(userMessage(text));
+      return readImages(images).then((read) => startTurn(userMessage(text, read)));
     },
 
     async answer(requestId, answer: RequestAnswer) {

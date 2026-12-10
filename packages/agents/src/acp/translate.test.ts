@@ -1,7 +1,7 @@
 import type { AgentEvent } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_CWD, fromAgent, replyTo } from './test-fixtures';
-import { createTranslator, turnEndEvents } from './translate';
+import { createTranslator, promptContent, turnEndEvents } from './translate';
 
 const translator = () => createTranslator('Antigravity', FIXTURE_CWD, 'win32');
 const updates = (name: string) => fromAgent(name).filter((msg) => msg.method === 'session/update');
@@ -75,5 +75,18 @@ describe('ACP updates to events', () => {
     expect(t.update({ sessionId: 's', update: { sessionUpdate: 'tool_call' } })[0]?.type).toBe('error');
     expect(t.update({ sessionId: 's', update: { sessionUpdate: 'usage_update', used: 0, size: 1 } })).toEqual([]);
     expect(t.permission({ sessionId: 's' })).toBeNull();
+  });
+});
+
+describe('prompt content', () => {
+  it('sends the text, then each image, or names the paths when the agent takes no images', () => {
+    const image = { path: 'C:\\shots\\a.png', mime: 'image/png', data: 'iVBORw0KGgo=' };
+    expect(promptContent('What is this?', [image], true)).toEqual([
+      { type: 'text', text: 'What is this?' },
+      { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+    ]);
+    expect(promptContent('What is this?', [image], false)).toEqual([
+      { type: 'text', text: 'What is this?\n\nAttached images:\n- C:\\shots\\a.png' },
+    ]);
   });
 });

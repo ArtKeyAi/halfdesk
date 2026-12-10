@@ -84,5 +84,8 @@ export function createAntigravityAdapter(context: AdapterContext): AgentAdapter 
       if (!detection.path) return Promise.reject(new Error('Antigravity isn\'t installed.'));
       return startAcpSession(detection.path, agent, options);
     },
+
+    // Sent as images when the agent says at `initialize` that it takes them; otherwise the session names their paths.
+    takesImages: true,
   };
 }

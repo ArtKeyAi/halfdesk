@@ -1,11 +1,12 @@
 import type { AgentEvent, PermissionMode } from '@halfdesk/types';
 import type { AgentSession, SessionOptions } from '../adapter';
 import { createEmitter } from '../emitter';
+import { checkImages } from '../images';
 import { defaultModel, parseModel } from './account';
 import { SESSION_SOURCE, hookFlags, hookState } from './hooks';
 import { codexEnv, launchArgs, mcpConfig, type Profile } from './launch';
 import { NO_SANDBOX_MESSAGE, TRUST, effectiveMode, threadParams, threadProblem, turnOverrides } from './modes';
-import { ConfigReadReply, HooksListReply, ModelListReply, ReadinessReply, ThreadReply, TurnReply } from './protocol';
+import { ConfigReadReply, HooksListReply, ModelListReply, ReadinessReply, ThreadReply, TurnReply, turnInput } from './protocol';
 import { openServer, quietHandlers, type CodexServer } from './server';
 import { createTranslator, type Reply } from './translate';
 
@@ -185,6 +186,34 @@ export async function startCodexSession(
     await withTimeout(current.ended, TURN_STOP_TIMEOUT_MS, 'Codex didn\'t stop the turn in time.');
   }
 
+  function startTurn(input: ReturnType<typeof turnInput>): Promise<void> {
+    if (exited || closing) return Promise.reject(new Error('Codex has exited.'));
+    if (turn) return Promise.reject(new Error('Codex is still working on the last message.'));
+    // Never run a turn in a mode Codex didn't confirm.
+    if (problem) {
+      emit({ type: 'turnEnd', status: 'failed', error: problem });
+      return Promise.resolve();
+    }
+    translator.startTurn();
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    const started = server.rpc.request('turn/start', {
+      threadId,
+      input,
+      model,
+      ...(effort ? { effort } : {}),
+      ...(overrides ? turnOverrides(mode) : {}),
+    });
+    const id = started.then((raw) => TurnReply.parse(raw).turn.id);
+    turn = { id, ended, end };
+    id.catch((error: unknown) => {
+      if (turn?.ended !== ended) return;
+      emit({ type: 'turnEnd', status: 'failed', error: (error as Error).message });
+      endTurn();
+    });
+    return ended;
+  }
+
   return {
     agentId: 'codex',
     get sessionId() {
@@ -201,32 +230,10 @@ export async function startCodexSession(
       return off;
     },
 
-    prompt(text) {
-      if (exited || closing) return Promise.reject(new Error('Codex has exited.'));
-      if (turn) return Promise.reject(new Error('Codex is still working on the last message.'));
-      // Never run a turn in a mode Codex didn't confirm.
-      if (problem) {
-        emit({ type: 'turnEnd', status: 'failed', error: problem });
-        return Promise.resolve();
-      }
-      translator.startTurn();
-      let end!: () => void;
-      const ended = new Promise<void>((resolve) => (end = resolve));
-      const started = server.rpc.request('turn/start', {
-        threadId,
-        input: [{ type: 'text', text, text_elements: [] }],
-        model,
-        ...(effort ? { effort } : {}),
-        ...(overrides ? turnOverrides(mode) : {}),
-      });
-      const id = started.then((raw) => TurnReply.parse(raw).turn.id);
-      turn = { id, ended, end };
-      id.catch((error: unknown) => {
-        if (turn?.ended !== ended) return;
-        emit({ type: 'turnEnd', status: 'failed', error: (error as Error).message });
-        endTurn();
-      });
-      return ended;
+    prompt(text, images = []) {
+      // Images are checked before `startTurn`, so its checks and the turn's start happen in one step.
+      if (!images.length) return startTurn(turnInput(text));
+      return checkImages(images).then(() => startTurn(turnInput(text, images)));
     },
 
     async answer(requestId, answer) {

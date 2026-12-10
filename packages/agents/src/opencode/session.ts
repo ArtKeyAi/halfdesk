@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import type { AgentEvent, PermissionMode, RequestAnswer } from '@halfdesk/types';
 import type { AgentSession, SessionOptions } from '../adapter';
 import { createEmitter } from '../emitter';
+import { checkImages } from '../images';
 import { connectedDefault, splitModelId } from './catalog';
 import { profileDirs, serverEnv, sessionConfig, shellEnv } from './launch';
 import { denies, modeRules, NO_SUBAGENTS, type PermissionRule } from './modes';
-import { AgentList, SessionInfo } from './protocol';
+import { AgentList, promptBody, SessionInfo } from './protocol';
 import type { EngineSetup } from './providers';
 import { startServer, type OpenCodeServer } from './server';
 import { createTranslator, formReply, permissionReply } from './translate';
@@ -200,7 +201,8 @@ export async function startOpenCodeSession(file: string, context: LaunchContext,
       return off;
     },
 
-    async prompt(text) {
+    async prompt(text, images = []) {
+      if (images.length) await checkImages(images);
       if (exitedCode !== undefined || closing) throw new Error('The model engine has exited.');
       if (streamLost) throw new Error(LOST_STREAM);
       if (turn) throw new Error('The model is still working on the last message.');
@@ -208,7 +210,7 @@ export async function startOpenCodeSession(file: string, context: LaunchContext,
       const ended = new Promise<void>((resolve) => (end = resolve));
       turn = { ended, end };
       try {
-        await server.request('POST', `/api/session/${sessionId}/prompt`, { body: { text } });
+        await server.request('POST', `/api/session/${sessionId}/prompt`, { body: promptBody(text, images) });
       } catch (error) {
         endTurn();
         throw error;

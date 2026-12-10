@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import type { ContentBlock } from '@agentclientprotocol/sdk';
 import type { AgentEvent, ToolKind } from '@halfdesk/types';
+import type { ImageData } from '../images';
 import { usageLimitError } from '../limits';
 import { isInside, normalizePath, normalizeText } from './paths';
 
@@ -193,4 +195,12 @@ export function turnEndEvents(response: unknown): AgentEvent[] {
       events.push({ type: 'turnEnd', status: 'completed', error: null });
   }
   return events;
+}
+
+/** A `session/prompt`'s content: the text, then each image. An agent that takes no images gets their paths in the text. */
+export function promptContent(text: string, images: readonly ImageData[], takesImages: boolean): ContentBlock[] {
+  if (images.length && !takesImages) {
+    return [{ type: 'text', text: `${text}\n\nAttached images:\n${images.map((image) => `- ${image.path}`).join('\n')}` }];
+  }
+  return [{ type: 'text', text }, ...images.map((image): ContentBlock => ({ type: 'image', data: image.data, mimeType: image.mime }))];
 }

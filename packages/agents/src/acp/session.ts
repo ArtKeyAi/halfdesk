@@ -14,10 +14,11 @@ import {
 import type { AgentEvent, AgentId, PermissionMode, RequestAnswer } from '@halfdesk/types';
 import type { AgentSession, McpLaunch, SessionOptions } from '../adapter';
 import { createEmitter } from '../emitter';
+import { readImages } from '../images';
 import { readLines, spawnAgent, startTimeout, stopChild } from '../process';
 import { configShows, modelWrites, readConfig } from './models';
 import { autoAllows } from './modes';
-import { createTranslator, promptFailure, turnEndEvents, type PermissionAsk } from './translate';
+import { createTranslator, promptContent, promptFailure, turnEndEvents, type PermissionAsk } from './translate';
 
 /** One ACP agent: how to launch it for a mode. Everything else about the protocol is shared. */
 export interface AcpAgent {
@@ -51,6 +52,8 @@ interface Running {
   stderr: () => string;
   /** Set when the app ends this process on purpose to replace it. */
   replaced: boolean;
+  /** Whether the agent said at `initialize` that it takes images in a prompt. */
+  images: boolean;
 }
 
 interface Pending {
@@ -186,6 +189,7 @@ export async function startAcpSession(file: string, agent: AcpAgent, options: Se
       child,
       connection,
       replaced: false,
+      images: false,
       stderr: () => stderrTail.trim(),
       exited: new Promise((resolve) => child.once('close', (code) => resolve(code))),
     };
@@ -204,7 +208,7 @@ export async function startAcpSession(file: string, agent: AcpAgent, options: Se
       Promise.reject(new Error(running.stderr() || `${agent.name} exited at start (exit code ${code}).`)),
     );
     exitedEarly.catch(() => {});
-    await Promise.race([
+    const init = await Promise.race([
       connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         // The client serves no files or terminals: agy ignores them, and gating happens through permissions.
@@ -213,6 +217,7 @@ export async function startAcpSession(file: string, agent: AcpAgent, options: Se
       }),
       exitedEarly,
     ]);
+    running.images = init.agentCapabilities?.promptCapabilities?.image === true;
     return running;
   }
 
@@ -314,7 +319,8 @@ export async function startAcpSession(file: string, agent: AcpAgent, options: Se
       return off;
     },
 
-    async prompt(text) {
+    async prompt(text, images = []) {
+      const read = images.length ? await readImages(images) : [];
       if (switching) await switching;
       const running = live();
       if (turn) throw new Error(`${agent.name} is still working on the last message.`);
@@ -326,7 +332,7 @@ export async function startAcpSession(file: string, agent: AcpAgent, options: Se
       try {
         const result = await running.connection.agent.request(methods.agent.session.prompt, {
           sessionId: sessionId ?? '',
-          prompt: [{ type: 'text', text }],
+          prompt: promptContent(text, read, running.images),
         });
         endTurn(turnEndEvents(result));
       } catch (error) {
