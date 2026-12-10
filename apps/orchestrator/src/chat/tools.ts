@@ -1,3 +1,4 @@
+import { servicesTools } from './services-tools';
 import {
   ALLOWED_ACTION_PREFIX,
   ASK_LEVELS,
@@ -1072,6 +1073,8 @@ export interface ChatToolHooks {
   jobStarted(jobId: string): void;
   /** M10: the browser setup card, live (its token field goes straight to the keychain). */
   browserSetup?(suiteId: string | null): Promise<void>;
+  /** M11: shows the connect card for a suite's service in the chat (`services_connect`). */
+  connectCard?(suiteId: string, service: string): Promise<void>;
   /** Tests: how long an import tool waits. */
   importWaitMs?: number;
   /** Tests: how long an edit job tool waits. */
@@ -1202,5 +1205,6 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
     ...providerTools(hooks),
     ...planTools(hooks),
     ...browserTools(hooks),
+    ...servicesTools(hooks),
   ];
 }

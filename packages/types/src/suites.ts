@@ -838,6 +838,8 @@ export const ChatItem = z.discriminatedUnion('type', [
    * chat's (its test tab group is "Halfdesk").
    */
   z.object({ type: z.literal('browserSetup'), suiteId: SuiteId.nullable(), at: z.number() }),
+  /** M11: the connect card for one of a suite's services (`services_connect`), live. */
+  z.object({ type: z.literal('connect'), suiteId: SuiteId, service: z.string(), at: z.number() }),
   /**
    * M9: several steps the chat proposes, on one card: Approve all runs exactly these, in order, as the user's click.
    * Later items with the same id replace it.

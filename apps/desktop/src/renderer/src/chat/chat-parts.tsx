@@ -38,6 +38,7 @@ import { PlanCard } from './plan-card';
 import { RunProgressCard } from './run-progress-card';
 import { LiveSuggestionCard } from './suggestion-card';
 import { BrowserSetupCard } from '@/browser/browser-card';
+import { ChatConnectCard } from '@/connect/chat-connect-card';
 import { useChatActions } from './chat-context';
 import type { ChatPart, ToolEntry, ToolStatus, TurnEnd, TurnUsage } from './chat-log';
 
@@ -105,6 +106,8 @@ export function DataPart({ data }: { data: PartData }) {
       return <LiveSuggestionCard suggestionId={part.suggestionId} suiteId={part.suiteId} className={enter} />;
     case 'browserSetup':
       return <BrowserSetupCard suiteId={part.suiteId} className={enter} />;
+    case 'connect':
+      return <ChatConnectCard suiteId={part.suiteId} service={part.service} className={enter} />;
     case 'confirm':
       return <ConfirmCard part={part} />;
     case 'keyInput':

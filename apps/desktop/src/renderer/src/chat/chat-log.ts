@@ -48,6 +48,7 @@ export type ChatPart = { key: string; at: number } & (
   | { type: 'suggestion'; suggestionId: string; suiteId: string }
   /** M10: the browser setup card; it follows the setup itself. */
   | { type: 'browserSetup'; suiteId: string | null }
+  | { type: 'connect'; suiteId: string; service: string }
   /** M9: `always`: the card offers "Always allow this" (pending), or it was chosen (confirmed). */
   | { type: 'confirm'; requestId: string; title: string; detail: string | null; state: 'pending' | 'confirmed' | 'cancelled'; always: boolean }
   | {
@@ -118,6 +119,8 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
       return addPart(log, item.at, { type: 'review', reviewId: item.reviewId });
     case 'browserSetup':
       return addPart(log, item.at, { type: 'browserSetup', suiteId: item.suiteId });
+    case 'connect':
+      return addPart(log, item.at, { type: 'connect', suiteId: item.suiteId, service: item.service });
     case 'suggestion': {
       // One card per suggestion: it follows the suggestion's own state, so a repeat adds nothing.
       const known = log.some((message) => message.role === 'assistant' && message.parts.some((part) => part.type === 'suggestion' && part.suggestionId === item.suggestionId));

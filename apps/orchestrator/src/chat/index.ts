@@ -450,6 +450,9 @@ export function createChatService(
       runStarted: (runId: string) => runCard(chat, runId),
       reviewed: (reviewId: string, suiteId: string) => reviewCard(chat, reviewId, suiteId),
       jobStarted: (jobId: string) => void jobChats.set(jobId, chat.id),
+      async connectCard(suiteId, service) {
+        add(chat, { type: 'connect', suiteId, service, at: now() });
+      },
       async browserSetup(suiteId) {
         add(chat, { type: 'browserSetup', suiteId, at: now() });
       },
