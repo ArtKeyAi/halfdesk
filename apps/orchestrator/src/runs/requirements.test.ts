@@ -308,7 +308,8 @@ describe('what a run needs', () => {
     expect(waiting.connect).toMatchObject({ needs: [{ id: 'key:NOTES_LOGIN', kind: 'key', name: 'NOTES_LOGIN' }], before: 'Publish a post' });
     expect(waiting.gates).toEqual([]);
     // What waits for you: the popup and the notification come from this item.
-    const item = (await call<AttentionItem[]>('attention.list', {})).find((entry) => entry.id === `connect:${run.id}`);
+    const listed = await until(() => call<AttentionItem[]>('attention.list', {}), (list) => list.some((entry) => entry.id === `connect:${run.id}`), 'the connect item');
+    const item = listed.find((entry) => entry.id === `connect:${run.id}`);
     expect(item).toMatchObject({ kind: 'connect', runId: run.id, connect: [{ id: 'key:NOTES_LOGIN' }] });
     expect(item?.title).toMatch(/^Needs .+ to continue · Run 1$/);
 
@@ -319,7 +320,8 @@ describe('what a run needs', () => {
     expect(ended.connect ?? null).toBeNull();
     expect(ended.gates).toMatchObject([{ stepId: 'agent:publisher', state: 'approved', decidedBy: 'preapproved' }]);
     expect(script.sessions.map((session) => session.name)).toEqual(['orchestrator', 'writer', 'publisher']);
-    expect((await call<AttentionItem[]>('attention.list', {})).some((entry) => entry.kind === 'connect')).toBe(false);
+    // The run's last event reaches what waits for you just after the record ends.
+    await until(() => call<AttentionItem[]>('attention.list', {}), (list) => !list.some((entry) => entry.kind === 'connect'), 'the connect item gone');
     await service.closeAll();
   }, 60_000);
 });
