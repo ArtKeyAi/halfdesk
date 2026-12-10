@@ -1059,7 +1059,8 @@ export interface ChatToolHooks {
   editWaitMs?: number;
 }
 
-export const CONFIRM_REPLY = 'Asked the user to confirm in the chat; nothing happens until they click Confirm. You will get a note with the outcome.';
+export const CONFIRM_REPLY =
+  'Asked the user on a card in the chat; nothing happens until they approve it. Calls that ask in the same reply share one card with Approve all, so tell the user to approve it there. You will get a note with the outcome.';
 
 export const KEY_REPLY =
   'Asked the user to type the key into a secure card in the chat. The value never reaches you or the chat. You will get a note when it is saved or cancelled.';

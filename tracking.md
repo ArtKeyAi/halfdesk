@@ -4,6 +4,39 @@ A running log of progress and decisions. Newest entries at the bottom of the log
 
 ## Now
 
+- **M9, a chat that does more and asks less: on `main`, not in an installer release yet** (2026-12-10,
+  `suites\_fixes\m9-chat-brief.md`; your words: "The app chat is locked in Manual. fix that it should be exactly like
+  the rest of the stuff", "About 25 actions always show a confirm card, make those as minimum as possible", "allow
+  choosing model and thinking level on chat make it looks good like the picture", "make it able to do small tasks or
+  tasks without available subagent itself it shouldn't always be about subagents even in building the suit", "add all
+  options from More freedom and commands", and earlier "focusing in the user accepting ever single thing is so
+  annoying").
+  - **How much should Halfdesk ask?** In Settings, `/ask` and each suite's settings. **Only for risky things** (the
+    default) asks only before spending money, sending or publishing, deleting your data for good, installing software,
+    keys and sign-ins, and safety changes; everything else runs at once with a "Done · Undo" line. **Everything** is the
+    old behaviour. **Nothing** is full auto, gates included, with a "Full auto" badge. Dashboards, other agents and
+    dashboard-started turns still can't escalate, keys still go only through the secure card, and a new Marketplace
+    suite added from the chat still starts in Manual. The card decisions, method by method, are in
+    `docs/milestones/M9.md`.
+  - **The app chat has a mode** (Manual, Accept edits, Auto) in the composer bar, remembered per chat; Only risky
+    implies Accept edits. A suite's chat shows and changes the suite's mode.
+  - **Always allow** on the cards that remain and on agent permission prompts (chats and runs), per suite or for the
+    app chat, by kind of action or by tool and a command's first words (a chained command never matches), listed as
+    "Allowed without asking" with Remove.
+  - **One card for a plan:** the chat proposes several risky calls on one plan card (`plan_propose`), and calls that
+    ask in the same reply join one plan card by themselves; Approve all runs exactly those calls.
+  - **Model and thinking level** per chat, from a menu shaped like Claude desktop's (Default badge, 1–4 keys, Effort,
+    More models with Automatic).
+  - **Small things directly:** the chat answers, edits or runs one command itself, and a suite chat's own edits are
+    kept as one change with Undo (safety changes still wait in a review). The run orchestrator does small steps itself
+    and delegates only when a subagent fits or the work is long or parallel; imports no longer invent a helper
+    subagent, and a workflow with no subagents stays solo.
+  - **Commands and more:** `/run`, `/task`, `/schedule`, `/suite`, `/new`, `/mode`, `/model`, `/effort`, `/ask`,
+    `/undo`, `/status`, `/approve`, `/connect`, `/help`; @mentions of suites, files, records and runs; files and images
+    by paperclip, drop or paste (images reach Claude, Codex, Antigravity and the model engine as images); buttons after
+    an answer; a live progress card for runs the chat starts, and a notification when one ends.
+  - **Checked** on a test instance built from `main` (screenshots in `suites\_fixes\m9-shots\`).
+
 - **Send for review replaces owner publishing, in the app, the chat and `halfdesk publish`: on `main`, not in an
   installer yet** (2026-12-06, `suites\_fixes\app-submit-brief.md`; your words: "i don't like that a normal user will
   see publishing i am ok with him have the way to publish and it goes to me in request but not liking that he have the
