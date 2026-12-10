@@ -37,6 +37,29 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     an answer; a live progress card for runs the chat starts, and a notification when one ends.
   - **Checked** on a test instance built from `main` (screenshots in `suites\_fixes\m9-shots\`).
 
+- **M10, suites drive your own logged-in browser: on `main`, not in an installer release yet** (2026-12-10,
+  `suites\_fixes\m10-browser-brief.md`; your words: "we need it to use the user profile to use the user's login / and
+  we need no approval clicks / and we need it to be mentioned for the builders that they can build it in the suite
+  maybe a flag on the suit.yaml / and we need the user to be easy to install and allow and if the agent needs it and
+  the extension is not install we need it to get in a nice and easy to use component to install and active").
+  - **`browser:` in `suite.yaml`** (`true`, or `{ why, vision }` for clicks by position). Validated, in the reference
+    and schema, and a pinned safety setting: gaining it waits for your confirm.
+  - **Playwright MCP 0.0.86 (Apache-2.0) ships inside the app** and runs with the app's own binary as Node. Every
+    agent reaches it as the MCP server `browser` through Halfdesk's proxy, in a tab group named after the suite, with
+    your Chrome or Edge profile's logins. Nothing asks per click; the prompts send sending, buying, publishing and
+    deleting through the suite's gates or `ask_approval`, forbid cookies, passwords and other tabs, and the tools that
+    could reach cookies are hidden.
+  - **Setup, the moment it's needed:** a three-step stepper (add the extension, paste its token once into a field that
+    goes straight to the keychain, test) under Connect's Browser row, in the chat's setup card, in a run card whose
+    browser stopped connecting, and in Settings → Browser (browser and profile, Disconnect, used by). A run waits for
+    it, or runs without it if you choose.
+  - **Import review and Marketplace** say "Uses your browser, with your logins"; the docs, guide and skill cover it.
+  - **Checked** on a test instance with Playwright's Chromium and a throwaway profile (never your Chrome): the stepper
+    end to end, and a run that clicked by element and by position, uploaded a file and used two tabs (37 s, no
+    approval clicks). Screenshots in `suites\_fixes\m10-shots\`; plan and findings in `docs/milestones/M10.md`.
+  - **Not yet:** Playwright MCP 0.0.86 has no `--resume-session`, so each run starts a new tab group (the old one turns
+    grey); its `--background` breaks clicks, so the browser comes forward while an agent works in it.
+
 - **Send for review replaces owner publishing, in the app, the chat and `halfdesk publish`: on `main`, not in an
   installer yet** (2026-12-06, `suites\_fixes\app-submit-brief.md`; your words: "i don't like that a normal user will
   see publishing i am ok with him have the way to publish and it goes to me in request but not liking that he have the
