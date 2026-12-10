@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
@@ -48,9 +48,35 @@ function copyEsbuildBinary(): Plugin {
   };
 }
 
+/**
+ * M10: Playwright MCP, which drives the person's own browser through its extension. It loads its files at run time, so
+ * it can't be bundled: `@playwright/mcp` and `playwright-core` (Apache-2.0, plain JS, no browser download) are copied
+ * whole, licences included, to `dist/playwright-mcp/node_modules/`. The orchestrator runs its `cli.js` with the app's
+ * own binary as Node (`src/browser/server.ts`).
+ */
+export const PLAYWRIGHT_MCP_DIR = 'playwright-mcp';
+
+function copyPlaywrightMcp(): Plugin {
+  return {
+    name: 'copy-playwright-mcp',
+    apply: 'build',
+    closeBundle() {
+      const fromHere = createRequire(import.meta.url);
+      const mcp = dirname(fromHere.resolve('@playwright/mcp/package.json'));
+      const core = dirname(createRequire(join(mcp, 'package.json')).resolve('playwright-core/package.json'));
+      const target = join('dist', PLAYWRIGHT_MCP_DIR, 'node_modules');
+      rmSync(join('dist', PLAYWRIGHT_MCP_DIR), { recursive: true, force: true });
+      // pnpm's own `node_modules/.bin` shims inside a package folder aren't part of it.
+      const filter = (source: string) => !/[\\/]node_modules$/.test(source);
+      cpSync(mcp, join(target, '@playwright', 'mcp'), { recursive: true, dereference: true, filter });
+      cpSync(core, join(target, 'playwright-core'), { recursive: true, dereference: true, filter });
+    },
+  };
+}
+
 // One self-contained ESM file (plus the keychain's and esbuild's native files), so the installed app needs no node_modules.
 export default defineConfig({
-  plugins: [copyKeyringBinding(), copyEsbuildBinary()],
+  plugins: [copyKeyringBinding(), copyEsbuildBinary(), copyPlaywrightMcp()],
   build: {
     ssr: 'src/index.ts',
     outDir: 'dist',

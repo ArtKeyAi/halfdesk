@@ -19,6 +19,7 @@
     "@halfdesk/types": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@napi-rs/keyring": "2.1.2",
+    "@playwright/mcp": "0.0.86",
     "dugite": "3.3.3",
     "esbuild": "0.28.2",
     "yaml": "2.9.1",

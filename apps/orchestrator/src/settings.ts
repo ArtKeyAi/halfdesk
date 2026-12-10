@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AgentId, CompanyBasics, EndpointModel, KeyInfo, KeyName, McpServer, ModelPick, ProviderId, Role, RouteMove, Tiers } from '@halfdesk/types';
+import { AgentId, BrowserKind, BrowserTest, CompanyBasics, EndpointModel, KeyInfo, KeyName, McpServer, ModelPick, ProviderId, Role, RouteMove, Tiers } from '@halfdesk/types';
 import { z } from 'zod';
 
 /** M6b: smart model choosing's own settings. Every field is optional, so a `settings.json` from before M6b loads. */
@@ -53,6 +53,11 @@ export const Settings = z.object({
   modelProviders: z.array(SavedProvider).optional(),
   /** "Let other agents control Halfdesk" (2026-12-10): off unless you turned it on. */
   agentAccess: z.object({ on: z.boolean() }).optional(),
+  /**
+   * M10: the browser and profile suites with `browser:` use (Chrome's `Default` until you pick), the last setup test,
+   * and whether a test connected through the extension (`seen`). The token is in the keychain only.
+   */
+  browser: z.object({ browser: BrowserKind, profile: z.string().min(1).max(100), lastTest: BrowserTest.optional(), seen: z.boolean().optional() }).optional(),
 });
 export type Settings = z.infer<typeof Settings>;
 

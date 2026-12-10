@@ -35,3 +35,4 @@ export * from './app-settings';
 export * from './devlog';
 export * from './devmode';
 export * from './agent-access';
+export * from './browser';

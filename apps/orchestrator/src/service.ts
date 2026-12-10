@@ -55,6 +55,7 @@ import { cleanupLegacy, legacyNotice } from './suites/legacy';
 import { createDevMode } from './devmode';
 import { createDevLogs } from './devmode/log';
 import { appInfoFromEnv, createAgentAccess, type AppInfo } from './agent-access';
+import { createBrowser } from './browser';
 
 export interface ServiceOptions {
   /** Called after the shutdown request has been answered and every agent has stopped. */
@@ -182,6 +183,9 @@ export function createService({
       return orchestratorApi[method].result.parse(await handler(parsed, origin)) as never;
     },
   };
+  // M10: the person's own browser for suites with `browser:` (the proxy starts its server; its setup is Settings → Browser).
+  const browser = createBrowser(context);
+  context.browser = browser;
   // M6d: the old suites' app data goes once, before the suites load (its notice: `cleanupLegacy(…).notice`).
   cleanupLegacy(dataDir);
   const { closeAll: closeSuites, internals, ...suiteHandlers } = createSuiteService(context, now, {
@@ -282,6 +286,7 @@ export function createService({
     // M8b: developer mode.
     ...devmode.handlers,
     ...agentAccessHandlers,
+    ...browser.handlers,
     ...createAsk(context),
     'activity.list': () => activity.list(),
     // The app opens its Agents panel; from the chat or a dashboard, this only asks it to.

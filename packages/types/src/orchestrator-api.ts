@@ -76,6 +76,7 @@ import { updatesApi, UpdateRequest } from './updates';
 import { appSettingsApi, AppSettingsRequest } from './app-settings';
 import { devApi, devEvents } from './devmode';
 import { AgentAccess, agentAccessApi } from './agent-access';
+import { browserApi, BrowserStatus } from './browser';
 import { DashboardFrameEvent, DashboardInfo, EditJob, SuiteChange, SuiteParameters } from './dashboards';
 import type { Contract, EventContract } from './rpc';
 
@@ -538,6 +539,8 @@ export const orchestratorApi = {
   ...devApi,
   // Other agents controlling Halfdesk through the MCP doorway (2026-12-10).
   ...agentAccessApi,
+  // M10: the person's own browser, for suites that declare `browser:`.
+  ...browserApi,
 
   // Safety settings (M5b): gates and reservations are pinned. Confirming is the app's own click: never a chat tool or a dashboard call.
   'suites.safety': { params: suite, result: SafetyState },
@@ -621,6 +624,8 @@ export const orchestratorEvents = {
   'app.settingsRequest': AppSettingsRequest,
   /** Other agents' access changed: the switch, who is connected, or a request waiting for your click. */
   'agentAccess.changed': AgentAccess,
+  /** M10: the browser setup changed: the profile, the token, the extension found, or a test's result. */
+  'browser.changed': BrowserStatus,
   ...devEvents,
 } satisfies EventContract;
 export type OrchestratorEvents = typeof orchestratorEvents;
