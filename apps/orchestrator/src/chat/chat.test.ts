@@ -778,6 +778,34 @@ describe('chat, M6: schedules, rules, outcomes and reviewed edits', () => {
     await service.closeAll();
   });
 
+  it('puts the cards of one turn on one plan card, whose Approve all runs exactly those calls', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
+    const signal = new AbortController().signal;
+    let fake: ReturnType<typeof fakeContext>;
+    // The agent asks for two deletes side by side in one turn, as Claude does, instead of proposing a plan.
+    const agent = fakeAdapter(async () => {
+      await Promise.all([fake.tool('keys_delete').run({ name: 'KEY_A' }, signal), fake.tool('keys_delete').run({ name: 'KEY_B' }, signal)]);
+    });
+    fake = fakeContext(dataDir, agent.adapter);
+    const service = createChatService(fake.context);
+    await service['chat.send']({ chatId: 'app', text: 'Delete KEY_A and KEY_B' });
+    await fake.idle();
+
+    const cards = fake.items().filter((item) => item.type === 'confirm' || item.type === 'plan');
+    const plan = cards.at(-1) as Extract<ChatItem, { type: 'plan' }>;
+    expect(plan).toMatchObject({ type: 'plan', title: 'Delete the key KEY_A and 1 more', steps: [{ title: 'Delete the key KEY_A' }, { title: 'Delete the key KEY_B' }], state: 'pending' });
+    // It took the first card's place: same id.
+    expect(cards[0]).toMatchObject({ type: 'confirm', requestId: plan.requestId });
+    expect(fake.calls.filter((call) => call.method === 'keys.delete')).toEqual([]);
+
+    await service['chat.answer']({ chatId: 'app', requestId: plan.requestId, answer: { type: 'plan', ok: true } });
+    expect(fake.calls.filter((call) => call.method === 'keys.delete')).toEqual([
+      { method: 'keys.delete', params: { name: 'KEY_A' }, origin: { by: 'chat' } },
+      { method: 'keys.delete', params: { name: 'KEY_B' }, origin: { by: 'chat' } },
+    ]);
+    await service.closeAll();
+  });
+
   it('runs exactly the calls of an approved plan, in order, as your click, and stops at the first failure', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
     const folder = join(dataDir, 'chats', 'app');

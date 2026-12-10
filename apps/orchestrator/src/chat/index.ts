@@ -143,6 +143,11 @@ interface Chat {
   origin: CallOrigin;
   /** M9: the state last sent (`chat.state`, `chat.open`), so an unchanged one isn't sent again. */
   shownState: string | null;
+  /**
+   * M9: the turn's first card that's still waiting. A second card in the same turn joins it on one plan card with
+   * Approve all ("approve a plan once"), so a turn never piles up cards one by one.
+   */
+  group: { requestId: string; steps: Array<{ title: string; detail: string | null; method: Method; params: unknown }> } | null;
 }
 
 type Card = Extract<ChatItem, { type: 'confirm' | 'keyInput' }>;
@@ -186,7 +191,7 @@ export function createChatService(
         const reviews = new Set(items.flatMap((item) => (item.type === 'review' ? [item.reviewId] : [])));
         const suggestions = new Set(items.flatMap((item) => (item.type === 'suggestion' ? [item.suggestionId] : [])));
         const meta = await store.meta();
-        return { id, suiteId: id === 'app' ? null : id, store, items, meta, runs, reviews, suggestions, live: null, busy: false, turn: null, switchTo: null, origin: CHAT_ORIGIN, shownState: null };
+        return { id, suiteId: id === 'app' ? null : id, store, items, meta, runs, reviews, suggestions, live: null, busy: false, turn: null, switchTo: null, origin: CHAT_ORIGIN, shownState: null, group: null };
       })();
       chats.set(id, chat);
       chat.catch(() => chats.delete(id));
@@ -374,11 +379,29 @@ export function createChatService(
     await live.proxy?.close();
   }
 
+  /**
+   * A confirm card, or during a turn that already has a waiting card, one more step on that card's plan: the card turns
+   * into a plan card (same id, in its place) whose Approve all runs exactly these calls. Every change to the chat is
+   * made before the save, so calls the agent makes side by side see each other.
+   */
   async function confirmCard(chat: Chat, method: Method, params: unknown, ask: ConfirmAsk, always: boolean): Promise<void> {
+    const step = { title: ask.title, detail: ask.detail, method, params };
+    const group = chat.busy ? chat.group : null;
+    if (group && (chat.meta.pending[group.requestId] || chat.meta.plans[group.requestId])) {
+      group.steps.push(step);
+      delete chat.meta.pending[group.requestId];
+      chat.meta.plans[group.requestId] = group.steps.map(({ title, method: stepMethod, params: stepParams }) => ({ title, method: stepMethod, params: stepParams }));
+      const others = group.steps.length - 1;
+      const title = `${group.steps[0]!.title} and ${others} more`;
+      add(chat, { type: 'plan', requestId: group.requestId, title, steps: group.steps.map(({ title: stepTitle, detail }) => ({ title: stepTitle, detail })), state: 'pending', at: now() });
+      await saveMeta(chat);
+      return;
+    }
     const requestId = randomUUID();
     chat.meta.pending[requestId] = { method, params, title: ask.title };
-    await saveMeta(chat);
+    if (chat.busy) chat.group = { requestId, steps: [step] };
     add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', ...(always ? { always: true } : {}), at: now() });
+    await saveMeta(chat);
   }
 
   const policyOf = async (chat: Chat) => ({ level: await levelFor(context, chat.suiteId), allowed: await allowedFor(context, chat.suiteId) });
@@ -642,6 +665,7 @@ export function createChatService(
     if (chat.busy) throw new Error(BUSY);
     chat.meta.notes.push(...notes, ...mentioned);
     chat.origin = fromDashboard ? DASHBOARD_TURN : CHAT_ORIGIN;
+    chat.group = null;
     setBusy(chat, true);
     add(chat, { type: 'user', id: randomUUID(), text, ...(refs.length > 0 ? { refs } : {}), ...(files.length > 0 ? { files } : {}), at: now() });
     chat.turn = turn(chat, prompt.trim() ? prompt : 'See the attached files.', files)
@@ -906,7 +930,7 @@ export function createChatService(
     context.emit({ name: 'notify', payload: { title: ended.title, body: `${suite?.name ?? 'A suite'} · run ${run.number} ${ended.word}`, chatId, runId: run.id } });
   }
 
-  /** M9: the ask level or a suite's settings changed: each loaded chat whose state it changed says so. */
+  /** M9: the ask level, a suite's settings, the agents or the model picks changed: each loaded chat whose state it changed says so. */
   async function refreshStates(suitesOnly: boolean): Promise<void> {
     const loaded = (await Promise.allSettled(chats.values())).flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
     await Promise.all(loaded.filter((chat) => !suitesOnly || chat.suiteId).map((chat) => emitState(chat).catch(() => {})));
@@ -916,6 +940,8 @@ export function createChatService(
     if (event.name === 'suggestions.changed') void suggestionCards(event.payload.suiteId).catch(() => {});
     if (event.name === 'ask.changed') void refreshStates(false);
     if (event.name === 'suites.changed') void refreshStates(true);
+    // The agents' first check (or a later one) names the default agent and its models: a chat opened before it learns its route.
+    if (event.name === 'agents.changed' || event.name === 'models.changed') void refreshStates(false);
     if (event.name === 'runs.event' && event.payload.event.type === 'run') {
       const { run } = event.payload.event;
       const chatId = runChats.get(run.id);
