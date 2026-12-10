@@ -16,6 +16,7 @@ import {
   type EditResult,
   type FileDiff,
   type ImportInfo,
+  type MarketSuitePage,
   type KeyInfo,
   type McpServer,
   type MethodName,
@@ -754,6 +755,21 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       if (!asksLess(before, level)) return null;
       const described = ASK_LEVELS.find((item) => item.level === level)?.description ?? null;
       return { title: 'Check with you less', detail: [`How much Halfdesk checks with you: ${askTitle(before)} → ${askTitle(level)}`, ...(described ? [described] : [])].join('\n') };
+    }
+    case 'market.install': {
+      const page = (await call('market.suite', { slug: values['slug'] }).catch(() => null)) as MarketSuitePage | null;
+      const name = page?.suite.name ?? String(values['slug']);
+      const keys = page?.suite.permissions.keys.map((key) => key.name) ?? [];
+      return {
+        title: `Install ${name} from the Marketplace`,
+        detail: [
+          page ? `By ${page.suite.publisher.name}, version ${page.suite.version}.` : null,
+          'It’s added to your AI Suites and checks with you before it sends, publishes, spends money or deletes.',
+          keys.length > 0 ? `It uses the keys ${keys.join(', ')}: any you already saved are linked to it.` : null,
+        ]
+          .filter((line): line is string => line !== null)
+          .join('\n'),
+      };
     }
     case 'market.submit': {
       const name = await suiteName(call, String(values['suiteId']));

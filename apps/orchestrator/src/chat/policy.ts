@@ -30,6 +30,8 @@ export const RISKS: Partial<Record<Method, Risk>> = {
   'agents.install': 'install',
   'tools.install': 'install',
   'market.submit': 'send',
+  // M11: a Marketplace install adds itself, with no review, and links stored keys it declares.
+  'market.install': 'install',
   'market.rate': 'send',
   'updates.download': 'install',
   'updates.install': 'install',
@@ -74,6 +76,7 @@ const ACTION_LABELS: Partial<Record<Method, string>> = {
   'agents.install': 'Installing agents',
   'tools.install': 'Installing tools',
   'market.submit': 'Sending suites for review',
+  'market.install': 'Installing Marketplace suites',
   'market.rate': 'Rating marketplace suites',
   'updates.download': 'Downloading Halfdesk updates',
   'updates.install': 'Installing Halfdesk updates',
