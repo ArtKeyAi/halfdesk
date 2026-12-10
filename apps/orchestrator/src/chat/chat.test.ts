@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { usageLimitError, type AgentAdapter, type AgentSession, type SessionOptions } from '@halfdesk/agents';
-import { dashboardSdk, type AgentEvent, type ChatItem, type EventOf, type OrchestratorEvents, type UsageLimits } from '@halfdesk/types';
+import { dashboardSdk, type AgentEvent, type AskLevel, type ChatItem, type EventOf, type OrchestratorEvents, type UsageLimits } from '@halfdesk/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createActivity } from '../activity';
 import type { BridgeContext, BridgeTool } from '../bridge';
@@ -81,6 +81,8 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
   const calls: { method: string; params: unknown; origin?: CallOrigin }[] = [];
   const readings: { agentId: string; usage: UsageLimits }[] = [];
   let opened: BridgeContext | null = null;
+  // M9: the app's ask level, "Only for risky things" (the default) unless a test sets it.
+  let ask: AskLevel | null = null;
   const context = {
     dataDir,
     suitesDir: dataDir,
@@ -100,8 +102,7 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
       limits: { note: (agentId: string, usage: UsageLimits) => readings.push({ agentId, usage }) },
     },
     activity: createActivity(emit),
-    // M9: these tests check the cards as "Everything" shows them (before M9, every card); chat/policy.test.ts the levels.
-    settings: { get: () => ({ ...defaultSettings(), ask: { level: 'everything', allowed: [] } }), update: async () => defaultSettings() },
+    settings: { get: () => ({ ...defaultSettings(), ...(ask ? { ask: { level: ask, allowed: [] } } : {}) }), update: async () => defaultSettings() },
     async bridge() {
       return {
         url: 'http://127.0.0.1:1/mcp',
@@ -134,7 +135,8 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
       { timeout: 20_000 },
     );
   const tools = () => opened?.tools ?? [];
-  return { context, calls, events, tool, tools, items, idle, readings };
+  const setAsk = (level: AskLevel) => void (ask = level);
+  return { context, calls, events, tool, tools, items, idle, readings, setAsk };
 }
 
 const signal = new AbortController().signal;
@@ -271,6 +273,8 @@ describe('chat service', () => {
     const suite = { id: 'pipe0001', name: 'Sample', folder, settings: { mode: 'acceptEdits', autoApprove: false, agentId: null } };
     const agent = fakeAdapter();
     const fake = fakeContext(dataDir, agent.adapter, { 'suites.get': () => suite, 'suites.list': () => [] });
+    // Undoing a run shows its card under "Everything" (M9: it runs at once under "Only for risky things").
+    fake.setAsk('everything');
     const service = createChatService(fake.context);
 
     const run = { name: 'runs.event', payload: { runId: 'run00001', suiteId: 'pipe0001', event: { type: 'run', run: {} } } } as never;
@@ -512,6 +516,8 @@ describe('chat, M6: schedules, rules, outcomes and reviewed edits', () => {
       'schedules.setOn': () => mine,
       'suites.reviewDiff': () => [{ path: 'agents/draft.md', change: 'modified', before: 'a', after: 'b', binary: false, truncated: false }],
     });
+    // M9: these cards show under "Everything"; under "Only for risky things" only removing does.
+    fake.setAsk('everything');
     const service = createChatService(fake.context);
     await service['chat.send']({ chatId: 'app', text: 'Turn on the rankings check, drop the digest, and keep the draft change' });
     await fake.idle();
@@ -552,6 +558,8 @@ describe('chat, M6: schedules, rules, outcomes and reviewed edits', () => {
       'suites.get': () => suite,
       'market.submitPreview': () => ({ version: '1.2.0' }),
     });
+    // M9: the update settings' card shows under "Everything".
+    fake.setAsk('everything');
     const service = createChatService(fake.context);
     await service['chat.send']({ chatId: 'app', text: 'Rate notes, send my suite for review, get the update and switch to beta' });
     await fake.idle();
