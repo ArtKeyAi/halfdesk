@@ -1,0 +1,46 @@
+diff --git a/lib/coreBundle.js b/lib/coreBundle.js
+index 1c08b993018b68c00a7281502d048bd746fd82cb..77345918fee600c983fbfd21b805560f4c1a2634 100644
+--- a/lib/coreBundle.js
++++ b/lib/coreBundle.js
+@@ -45456,7 +45456,7 @@ var init_crExtensionProfile = __esm({
+     import_fs27 = __toESM(require("fs"));
+     import_path26 = __toESM(require("path"));
+     init_fileUtils();
+-    playwrightExtensionId = "mmlmfjhmonkocbjadbfplnigmagldckm";
++    playwrightExtensionId = process.env.PLAYWRIGHT_MCP_EXTENSION_ID || "mmlmfjhmonkocbjadbfplnigmagldckm";
+     playwrightExtensionInstallUrl = `https://chromewebstore.google.com/detail/playwright-extension/${playwrightExtensionId}`;
+   }
+ });
+@@ -45466,8 +45466,8 @@ async function connectToExtension(progress2, extensionURL, headers) {
+   const { channel, executablePath, userDataDir: customUserDataDir } = extensionURL;
+   const token = headers["x-playwright-extension-token"];
+   const userDataDir = customUserDataDir ?? (executablePath ? void 0 : defaultUserDataDirForChannel(channel));
+-  const profileDirectory = extensionURL.profileDirectory ?? "Default";
+-  if (userDataDir && !executablePath && !await progress2.race(isExtensionInstalledInProfile(import_path27.default.join(userDataDir, profileDirectory))))
++  const profileDirectory = extensionURL.profileDirectory ?? (process.env.PLAYWRIGHT_MCP_EXTENSION_ANY_PROFILE ? void 0 : "Default");
++  if (userDataDir && profileDirectory && !executablePath && !await progress2.race(isExtensionInstalledInProfile(import_path27.default.join(userDataDir, profileDirectory))))
+     throw new Error(`Playwright Extension not found in "${import_path27.default.join(userDataDir, profileDirectory)}". Install it from ${playwrightExtensionInstallUrl}, or give the browser executable in the URL to use a browser at a custom location: extension://${channel}?executablePath=<path>.`);
+   const server = new ExtensionServer();
+   const started = server.start();
+@@ -74562,7 +74562,7 @@ var init_extension = __esm({
+     "use strict";
+     import_fs61 = __toESM(require("fs"));
+     import_path58 = __toESM(require("path"));
+-    playwrightExtensionId2 = "mmlmfjhmonkocbjadbfplnigmagldckm";
++    playwrightExtensionId2 = process.env.PLAYWRIGHT_MCP_EXTENSION_ID || "mmlmfjhmonkocbjadbfplnigmagldckm";
+     playwrightExtensionInstallUrl2 = `https://chromewebstore.google.com/detail/playwright-extension/${playwrightExtensionId2}`;
+   }
+ });
+diff --git a/lib/tools/utils/extension.js b/lib/tools/utils/extension.js
+index 807ec4d945ea106aa0b65269741fa32d044f3ebf..969313d30cf31ff39468baffbd60b3d6853a33ba 100644
+--- a/lib/tools/utils/extension.js
++++ b/lib/tools/utils/extension.js
+@@ -36,7 +36,7 @@ __export(extension_exports, {
+ module.exports = __toCommonJS(extension_exports);
+ var import_fs = __toESM(require("fs"));
+ var import_path = __toESM(require("path"));
+-const playwrightExtensionId = "mmlmfjhmonkocbjadbfplnigmagldckm";
++const playwrightExtensionId = process.env.PLAYWRIGHT_MCP_EXTENSION_ID || "mmlmfjhmonkocbjadbfplnigmagldckm";
+ const playwrightExtensionInstallUrl = `https://chromewebstore.google.com/detail/playwright-extension/${playwrightExtensionId}`;
+ async function listProfileDirectories(userDataDir) {
+   let entries;

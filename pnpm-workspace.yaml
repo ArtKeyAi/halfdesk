@@ -23,3 +23,5 @@ allowBuilds:
   esbuild: false
   # Tailwind CLI's watcher (build time only); its prebuilt binding comes from an optional package.
   "@parcel/watcher": false
+patchedDependencies:
+  playwright-core@1.66.0-beta-1796839929000: patches/playwright-core@1.66.0-beta-1796839929000.patch

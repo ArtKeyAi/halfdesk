@@ -82,8 +82,11 @@ export const SetupStep = z.discriminatedUnion('kind', [
   /** `known`: the About you profile already has what it needs (from another suite), so one tap confirms it. */
   z.object({ kind: z.literal('profile'), id: z.literal('profile'), state: SetupStepState, parts: z.array(ProfilePart), known: z.boolean() }),
   z.object({ kind: z.literal('features'), id: z.literal('features'), state: SetupStepState }),
-  /** The services the picked features need, by id. */
-  z.object({ kind: z.literal('connect'), id: z.literal('connect'), state: SetupStepState, services: z.array(ServiceId) }),
+  /**
+   * The services the picked features need, by id, and (M12) `browser`: the suite declares `browser:`, so the step shows
+   * the browser's connect card next to the service cards. Done once every one is connected.
+   */
+  z.object({ kind: z.literal('connect'), id: z.literal('connect'), state: SetupStepState, services: z.array(ServiceId), browser: z.boolean() }),
   z.object({ kind: z.literal('question'), id: z.string(), state: SetupStepState, question: SetupQuestion, answer: InputValue.nullable() }),
   z.object({ kind: z.literal('firstWin'), id: z.literal('firstWin'), state: SetupStepState, firstWin: FirstWin }),
 ]);
@@ -104,7 +107,8 @@ export type SetupFeature = z.infer<typeof SetupFeature>;
 /** One thing left, for the dashboard's "Setup · N things left" checklist; each opens its connect card or question. */
 export const SetupLeft = z.object({
   id: z.string(),
-  kind: z.enum(['profile', 'service', 'question']),
+  /** M12 `browser`: connect the person's browser (`id: 'browser'`), for a suite with `browser:`. */
+  kind: z.enum(['profile', 'service', 'question', 'browser']),
   title: z.string(),
   /** A service's id (`kind: service`). */
   service: ServiceId.nullable(),
