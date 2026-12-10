@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { version } from '../package.json';
 import { createService, type ServiceOptions } from './service';
@@ -19,7 +22,8 @@ function options(overrides: Partial<ServiceOptions> = {}): ServiceOptions {
   return {
     onShutdown: () => {},
     emit: () => {},
-    dataDir: 'unused',
+    // A real folder: the browser's pairing pipe writes browser/host.json into it at start.
+    dataDir: mkdtempSync(join(tmpdir(), 'hd-service-')),
     suitesDir: 'unused',
     settings: memorySettings(),
     keychain: { get: async () => null, set: async () => {}, delete: async () => {} },
