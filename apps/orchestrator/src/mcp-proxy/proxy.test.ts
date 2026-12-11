@@ -17,8 +17,9 @@ import { createService } from '../service';
 import { defaultSettings, type SettingsStore } from '../settings';
 import { suiteLaunch } from '../suites/launch';
 import { readSetup, saveSetup } from '../suites/setup';
+import { connectFirst } from '../runs/connect';
 import { CHAT_READS_ONLY, callUpstreamTool, openProxy } from '.';
-import { BROWSER_INSTRUCTIONS } from './browser';
+import { BROWSER_INSTRUCTIONS, WITHOUT_BROWSER } from './browser';
 import { connectUpstream } from './upstream';
 
 /**
@@ -360,7 +361,7 @@ describe('a chat session', () => {
           asked.push(options);
           return { name: 'browser', type: 'stdio' as const, command: process.execPath, args: [fake, 'crm'], env: { CRM_API_KEY: CANARY.T_CRM } };
         },
-        state: async () => { throw new Error('unused'); },
+        state: async () => ({ state: 'ready' }),
         noteFailure: async () => {},
       },
     } as unknown as ServiceContext;
@@ -378,6 +379,7 @@ describe('a chat session', () => {
       expect(asked).toEqual([]);
       const { client, call } = await proxied(proxy.servers[0]!);
       expect(asked).toEqual([{ suiteId: suite.id, suiteName: browserSuite.name, vision: false }]);
+      asked.length = 0;
       expect(client.getInstructions()).toBe(BROWSER_INSTRUCTIONS);
       expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['search_accounts', 'get_deal', 'update_deal']);
       // A write reaches the server (which says it has no sink) instead of the chat's "read-only tools only".
@@ -459,12 +461,15 @@ describe("the person's browser, just in time (M12)", () => {
       await live.connecting;
       expect(record.connect).toBeUndefined();
       expect(record.status).toBe('running');
+      // A fresh start reads the launch as it is now (to list its tools again), and the call checks it once more.
+      asked.length = 0;
       expect(await call('browser_navigate', { url })).toEqual({ text: `Opened ${url}`, isError: false });
       expect(asked).toHaveLength(2);
       await client.close();
 
       // A chat has no run to wait in: its agent shows the person the setup card.
       reachable = false;
+      state = 'install';
       const chat = await openProxy(withBrowser, { ...options, label: 'chat:browser' });
       const tools = await proxied(chat.servers[0]!);
       const told = await tools.call('browser_navigate', { url });
@@ -474,6 +479,83 @@ describe("the person's browser, just in time (M12)", () => {
       await chat.close();
     } finally {
       await proxy.close();
+      await bridge.stop();
+      fake.close();
+      await remote.stop();
+    }
+  });
+});
+
+describe('the browser is optional (needed only when a browser tool is called)', () => {
+  it("lists its tools before it's set up, never waits at a run's start, waits at a browser call and goes on, and Run without it holds for that run only", async () => {
+    const features = ['features:', '  - id: live', '    title: Checks in your browser', '    needs: [browser]', '    recommended: true', 'browser: { why: Reads the orders page }'];
+    const { suite, context } = await open({ sessions: [] }, FILES({}, features));
+    const loaded = await loadSuite(suite.folder);
+    if (!loaded.ok) throw new Error('The suite should load.');
+    const remote = await createBridge();
+    let opened = 0;
+    const navigate = {
+      name: 'browser_navigate',
+      description: 'Opens a page.',
+      inputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+      run: async (args: Record<string, unknown>) => (opened += 1, `Opened ${String(args['url'])}`),
+    };
+    const fake = remote.open({ label: 'fake-browser', name: 'browser', tools: [navigate] });
+    const listeners = new Set<(event: { name: string }) => void>();
+    let state: BrowserState = 'install';
+    const bridge = await createBridge();
+    const withBrowser = {
+      ...context,
+      bridge: async () => bridge,
+      on: (listener: (event: { name: string }) => void) => (listeners.add(listener), () => listeners.delete(listener)),
+      browser: { upstream: async () => fake.launch, state: async () => ({ state }), noteFailure: async () => {} },
+    } as unknown as ServiceContext;
+    const kit = { context: withBrowser, dataDir: context.dataDir, now: () => 1_000, entry: () => ({ id: suite.id, folder: suite.folder }), connect: {}, changed: () => {}, toolWaitMs: 1_000 } as unknown as RunKit;
+    const options = { suiteId: suite.id, suite: loaded.suite, folder: realpathSync.native(suite.folder), upstreams: [], effective: effectiveSafety(null, safetySettings(loaded.suite)) };
+    const runOf = async (id: string) => {
+      const record = { id, suiteId: suite.id, status: 'running' } as unknown as RunRecord;
+      const live = newLive();
+      const proxy = await openProxy(withBrowser, { ...options, label: `run:${id}`, run: { kit, record, state: live } });
+      return { record, live, proxy, tools: await proxied(proxy.servers[0]!) };
+    };
+    const url = 'https://shop.example.test/orders';
+    const waitText =
+      "Waiting for the user to connect their browser: Halfdesk asked them. Don't work around it or use another way. Call again with the same arguments; it goes on once it's connected.";
+    const first = await runOf('run-first');
+    try {
+      // A picked feature needs it, and it isn't set up: the run still starts without waiting, with its tools listed.
+      expect(await connectFirst(kit, first.record, first.live)).toBe('ready');
+      expect(first.record.connect).toBeUndefined();
+      expect((await first.tools.client.listTools()).tools.map((tool) => tool.name)).toEqual(['browser_navigate']);
+
+      // A browser call waits for it (the popup and the notification), and the call says so after the bridge's wait.
+      expect(await first.tools.call('browser_navigate', { url })).toEqual({ text: waitText, isError: false });
+      expect(first.record.connect?.needs).toEqual([{ id: 'browser:browser', kind: 'browser', name: 'browser', title: 'your browser', why: 'Reads the orders page' }]);
+      expect(first.record.connect?.before).toBe('browser: browser_navigate');
+      expect(opened).toBe(0);
+
+      // "Run without it": the wait ends, and this run's browser calls are refused.
+      first.record.withoutBrowser = true;
+      first.live.recheck?.();
+      await first.live.connecting;
+      expect(first.record.connect).toBeUndefined();
+      expect(await first.tools.call('browser_navigate', { url })).toEqual({ text: WITHOUT_BROWSER, isError: true });
+
+      // The next run asks again; once the browser is connected, the call goes on by itself.
+      const second = await runOf('run-second');
+      const call = second.tools.call('browser_navigate', { url });
+      for (let tries = 0; second.record.connect === undefined && tries < 100; tries += 1) await new Promise((done) => setTimeout(done, 20));
+      expect(second.record.connect).toBeDefined();
+      state = 'test';
+      for (const listener of listeners) listener({ name: 'browser.changed' });
+      expect(await call).toEqual({ text: `Opened ${url}`, isError: false });
+      expect(second.record.connect).toBeUndefined();
+      expect(opened).toBe(1);
+      await second.tools.client.close();
+      await second.proxy.close();
+    } finally {
+      await first.tools.client.close();
+      await first.proxy.close();
       await bridge.stop();
       fake.close();
       await remote.stop();

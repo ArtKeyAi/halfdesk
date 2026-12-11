@@ -118,6 +118,11 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   },
   { method: 'runs.stop', description: 'Stops a run. A subagent turn that was running has no result; a resume carries on from what is done.' },
   { method: 'runs.resume', description: 'Continues a stopped or failed run: the orchestrator gets what happened earlier in the run and carries on.' },
+  {
+    method: 'runs.withoutBrowser',
+    description:
+      "\"Run without it\" for a run that waits for the user's browser: this run goes on without it, and its browser calls are refused so its agent does that part another way. This run only; the next run asks again when it needs the browser. Only on the user's own words.",
+  },
   { method: 'runs.list', description: "Lists a suite's runs, newest first." },
   { method: 'runs.get', description: "Reads a run: status, steps, gates waiting for a decision, open requests, outputs, usage. usage.costUsd is what the tokens cost at API prices: on a subscription (Claude Max, ChatGPT Plus) it isn't charged but counts toward the plan's usage limits; on an API key it's what's charged. A failed run's needsKey names the key it needed: offer keys_set with its suite, then runs_resume." },
   {

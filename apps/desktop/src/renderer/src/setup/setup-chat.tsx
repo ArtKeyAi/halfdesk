@@ -326,10 +326,15 @@ function ProfileForm({ profile, onChange }: { profile: CompanyBasics; onChange: 
   );
 }
 
-/** "What do you want me to do?" Chips, the recommended ones already on. Explain shows what each unlocks. */
+/**
+ * "What do you want me to do?" Chips, the recommended ones already on. Explain shows what each unlocks. A feature that
+ * works in the person's browser and is off gets one line saying what it would add: a hint, never a must.
+ */
 function FeaturesStep({ setup, onDone, onLater }: { setup: SetupState; onDone: (ids: string[]) => Promise<void>; onLater: () => void }) {
   const [on, setOn] = useState(() => new Set(setup.features.filter((feature) => feature.on).map((feature) => feature.id)));
   const [explain, setExplain] = useState(false);
+  const browserOff = setup.features.find((feature) => feature.browser && !on.has(feature.id)) ?? null;
+  const browserHint = browserOff ? `${browserOff.title}, when you turn it on${browserOff.unlocks ? `: ${browserOff.unlocks}` : ''}` : null;
   const [busy, setBusy] = useState(false);
   const toggle = (id: string) =>
     setOn((current) => {
@@ -362,16 +367,23 @@ function FeaturesStep({ setup, onDone, onLater }: { setup: SetupState; onDone: (
           );
         })}
       </div>
-      {explain && (
+      {explain ? (
         <ul className="appear flex flex-col gap-1 text-caption text-fg-secondary">
           {setup.features.map((feature) => (
             <li key={feature.id} dir="auto">
               <span className="text-fg">{feature.title}</span>
               {feature.unlocks ? `: ${feature.unlocks}` : ''}
+              {feature.browser && <span className="text-fg-tertiary"> · In your browser, optional</span>}
               {feature.recommended && <span className="text-fg-tertiary"> · Recommended</span>}
             </li>
           ))}
         </ul>
+      ) : (
+        browserHint && (
+          <p dir="auto" className="truncate text-caption text-fg-tertiary" title={browserHint}>
+            {browserHint}
+          </p>
+        )
       )}
       <div className="flex flex-wrap items-center gap-2">
         <LoadingButton

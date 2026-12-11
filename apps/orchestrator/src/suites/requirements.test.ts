@@ -129,6 +129,38 @@ describe('checkRequirements', () => {
   });
 });
 
+describe('the browser', () => {
+  const feature = (id: string, needs: string[][], recommended = false) => ({ id, title: id === 'live' ? 'Checks in your browser' : 'Reports', unlocks: id === 'live' ? 'See pages as you see them.' : null, needs, recommended });
+  const withBrowser = (features: ReturnType<typeof feature>[]): SuiteDeclares => ({
+    ...NO_DECLARES,
+    browser: { why: 'Opens your pages.', vision: false },
+    onboarding: { profile: [], features, services: [], questions: [], firstWin: null },
+  });
+  const browser = (declares: SuiteDeclares, change: Partial<RequirementsInput> = {}) =>
+    checkRequirements(input({ declares, setup: { version: 1, values: {}, keys: {} }, packages: [], browser: 'install', ...change })).find((item) => item.kind === 'browser')!;
+
+  it('is required only while a picked feature needs it, else optional with a hint, and never offers "Run without it"', () => {
+    const features = [feature('live', [['browser']]), feature('reports', [])];
+    // Off by default and never picked: optional, and the line says what turning its feature on adds.
+    expect(browser(withBrowser(features))).toMatchObject({
+      required: false,
+      state: 'warning',
+      why: 'Checks in your browser, when you turn it on: See pages as you see them.',
+      fixes: [{ action: 'browser' }],
+    });
+    // Picked in the setup chat: required, and missing until it's connected.
+    expect(browser(withBrowser(features), { features: ['live'] })).toMatchObject({ required: true, state: 'missing', why: 'Opens your pages.', fixes: [{ action: 'browser' }] });
+    // Turned off again (or recommended but not picked): optional.
+    expect(browser(withBrowser([feature('live', [['browser']], true)]), { features: ['reports'] })).toMatchObject({ required: false, state: 'warning' });
+    // Recommended and not chosen yet counts as picked.
+    expect(browser(withBrowser([feature('live', [['browser']], true)]))).toMatchObject({ required: true, state: 'missing' });
+    // No feature names it: optional.
+    expect(browser(withBrowser([feature('reports', [])]))).toMatchObject({ required: false, state: 'warning', why: 'Opens your pages.' });
+    // Connected: met, picked or not.
+    expect(browser(withBrowser(features), { browser: 'test' })).toMatchObject({ state: 'met', detail: null, fixes: [] });
+  });
+});
+
 describe('kept dependencies', () => {
   it('finds package.json files with dependencies outside node_modules and dashboard/, and quotes the install folder', () => {
     const base = mkdtempSync(join(tmpdir(), 'dash-deps-'));

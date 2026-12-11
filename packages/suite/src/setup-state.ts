@@ -3,6 +3,7 @@ import {
   catalogService,
   type CatalogService,
   type CompanyBasics,
+  type DeclaredFeature,
   type DeclaredService,
   type InputValue,
   type ProfilePart,
@@ -50,6 +51,18 @@ export function serviceOf(onboarding: SuiteOnboarding | undefined, requirementId
     if (service.keys.some((name) => requirementId === `key:${name}`)) return service.id;
   }
   return null;
+}
+
+/**
+ * Whether the person's browser is needed: a picked feature needs it (`needs: [browser]`). A suite whose features don't
+ * name the browser, or whose browser features are all off, uses it only when it's there (optional). `off`: the browser
+ * features left off, for the hint that says what turning one on adds. `picked`: the person's choice, null until they
+ * choose (then the recommended ones count).
+ */
+export function browserUse(onboarding: SuiteOnboarding | undefined, picked: string[] | null): { needed: boolean; off: DeclaredFeature[] } {
+  const features = (onboarding?.features ?? []).filter((feature) => feature.needs.flat().includes(BROWSER_NEED));
+  const on = (feature: DeclaredFeature) => (picked ? picked.includes(feature.id) : feature.recommended);
+  return { needed: features.some(on), off: features.filter((feature) => !on(feature)) };
 }
 
 /** The person's setup progress for one suite (the app keeps it in `onboarding.json`). */
@@ -107,12 +120,12 @@ export function setupState({ suiteId, onboarding, services, store, profile, brow
     recommended: feature.recommended,
     on: store.features ? store.features.includes(feature.id) : feature.recommended,
     services: [...new Set(feature.needs.flat().filter((name) => serviceIds.has(name)))],
+    browser: feature.needs.flat().includes(BROWSER_NEED),
   }));
   // With features, the picked ones' services; without, every service the suite has.
   const wanted = features.length > 0 ? [...new Set(features.filter((feature) => feature.on).flatMap((feature) => feature.services))] : [...serviceIds];
   const connected = (id: string) => services.find((state) => state.service.id === id)?.via != null;
-  const needsBrowser = (onboarding?.features ?? []).filter((feature) => feature.needs.flat().includes(BROWSER_NEED)).map((feature) => feature.id);
-  const browserWanted = has && browser !== null && (needsBrowser.length === 0 || features.some((feature) => feature.on && needsBrowser.includes(feature.id)));
+  const browserWanted = has && browser !== null && (!features.some((feature) => feature.browser) || features.some((feature) => feature.on && feature.browser));
   const browserLeft = browserWanted && !browser?.connected;
 
   const steps: SetupStep[] = [];

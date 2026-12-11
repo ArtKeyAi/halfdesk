@@ -87,15 +87,18 @@ function Waiting({ item, position, total }: { item: AttentionItem; position: num
   const { services: listed, put } = useServices(services.length > 0 ? item.suiteId : null);
   // Shown in the order the run named them; one already connected leaves with its own ✓.
   const cards = useMemo(() => services.map((need) => listed?.find((service) => service.id === need.name)).filter((service) => service !== undefined), [services, listed]);
-  // Only services an action or a script asked for are optional: the run can't go on without its browser or own keys.
-  const optional = own.length === 0 && !browser;
+  // Services an action or a script asked for, and the browser, are optional: the run can't go on without its own keys.
+  const optional = own.length === 0;
   const [skipping, setSkipping] = useState(false);
 
-  // Optional needs (a service an action or a script asked for) can be skipped: the run goes on without them.
+  // Optional needs can be skipped: the run goes on without them. The browser for this run only; a service until it's connected.
   const goOn = async () => {
     setSkipping(true);
     wentOn.add(item.id);
-    await Promise.all(services.map((need) => call('services.later', { suiteId: item.suiteId, service: need.name, later: true }).catch(() => null)));
+    await Promise.all([
+      ...services.map((need) => call('services.later', { suiteId: item.suiteId, service: need.name, later: true }).catch(() => null)),
+      ...(browser && item.runId ? [call('runs.withoutBrowser', { runId: item.runId }).catch(() => null)] : []),
+    ]);
   };
 
   return (
@@ -152,9 +155,18 @@ function Waiting({ item, position, total }: { item: AttentionItem; position: num
       <div className="mt-1 flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 py-3">
         <p className="min-w-0 text-caption text-fg-tertiary">It goes on by itself once it’s connected.</p>
         {optional && (
-          <Button size="sm" variant="ghost" className="shrink-0" disabled={skipping} onClick={() => void goOn()}>
-            Go on without it
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button size="sm" variant="ghost" className="shrink-0" disabled={skipping} onClick={() => void goOn()}>
+                {browser && services.length === 0 ? 'Run without it' : 'Go on without it'}
+              </Button>
+            </TooltipTrigger>
+            {browser && (
+              <TooltipContent side="top" align="end" className="max-w-56">
+                This run does that part another way. The next run asks again when it needs your browser.
+              </TooltipContent>
+            )}
+          </Tooltip>
         )}
       </div>
     </div>

@@ -161,6 +161,8 @@ export const RunRecord = z.object({
   held: z.object({ until: z.number().nullable(), agentId: AgentId, reason: z.string() }).nullable().optional(),
   /** M11: what the run waits for the user to connect (a key, an MCP sign-in), while it waits. */
   connect: ConnectWait.nullable().optional(),
+  /** The person chose "Run without it" when the run waited for their browser: this run's browser calls are refused. */
+  withoutBrowser: z.boolean().optional(),
   /** The outcome you recorded (`outcomes:` fields). A null field was cleared. */
   outcome: OutcomeValues.nullable().optional(),
   /** Step-card answers given with a message (a deny's reason): kept for the learning loop. */

@@ -4,7 +4,6 @@ import { appFileSections, type AppFiles } from './app-files';
 import { contextSections, type PromptContext } from './context';
 import { filesSection, progressSection, toolLines, type SessionTools } from './facts';
 import { browserLines } from './browser';
-import { BROWSER_SERVER } from '../manifest';
 
 export * from './app-files';
 export * from './facts';
@@ -334,7 +333,7 @@ export function setupSection(fields: InputField[], values: InputValues, skipped:
 
 function suiteSections(suite: Suite, setup: InputValues, skipped?: string[]): string[] {
   // M10: the person's own browser, for a suite with `browser:`.
-  const browser = browserLines(suite.declares.browser, { skipped: skipped?.includes(BROWSER_SERVER) ?? false });
+  const browser = browserLines(suite.declares.browser);
   return [skillsSection(suite.declares.skills), setupSection(suite.declares.setup, setup, skipped), browser.length > 0 ? `## Your browser\n\n${browser.join('\n')}` : null].filter(
     (section): section is string => section !== null,
   );

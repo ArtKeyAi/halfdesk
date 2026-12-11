@@ -46,6 +46,7 @@ export type SuiteMethods =
   | 'runs.start'
   | 'runs.stop'
   | 'runs.resume'
+  | 'runs.withoutBrowser'
   | 'runs.list'
   | 'runs.get'
   | 'runs.answer'

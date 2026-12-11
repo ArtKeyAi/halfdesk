@@ -52,6 +52,8 @@ export interface Live {
   blocked: string | null;
   /** M11: the run's wait for the user to connect what it needs (`connect.ts`), shared by every call that needs it. */
   connecting: Promise<ConnectResult> | null;
+  /** While it waits: looks again at what's connected now (after "Run without it" for the browser). */
+  recheck: (() => void) | null;
   done: Promise<void>;
   /** Files its agents reported editing, relative to the folder: the other runs' notes name them (best-effort). */
   touched: Set<string>;
@@ -83,6 +85,7 @@ export function newLive(): Live {
     held: false,
     blocked: null,
     connecting: null,
+    recheck: null,
     done: Promise.resolve(),
     touched: new Set(),
     routes: new Map(),

@@ -876,12 +876,17 @@ browser:
   behind the person's windows: nothing comes to the front. A link that opens a new tab opens it in the group, where
   `browser_tabs` lists it.
 - **Nothing to copy, nothing asks per click.** The person installs Halfdesk's extension once and it connects by itself.
-  A run that needs the browser while it isn't connected waits ("Waiting for your browser", with a popup and a
-  notification) and goes on by itself once it is; so does a run whose browser stops answering midway. Your SOP needs
-  nothing for this.
-- **In setup:** with a setup (`setup.questions`, `features` or `services`), the setup chat's connect step shows the
-  browser card next to the service cards, and `<SetupChecklist/>` lists "Connect your browser" until it's connected. A
-  feature that needs the browser lists `browser` in its `needs`.
+  The browser's tools are there even before that, and no run or action waits for it at its start: only when an agent
+  calls a browser tool while it isn't connected does the run wait ("Waiting for your browser", with a popup and a
+  notification), and it goes on by itself once it is; so does a run whose browser stops answering midway. "Run without
+  it" there holds for that run only: its browser calls are refused, so write the step to do without (or skip it and
+  say so). Your SOP needs nothing else for this.
+- **Optional unless a picked feature needs it.** A feature that needs the browser lists `browser` in its `needs`; the
+  browser counts as needed only while such a feature is on. Keep browser features `recommended: false` with an
+  `unlocks` line that says what they add: while one is off, the setup chat and the checklist show that line as a hint,
+  never as something to do first. With a setup (`setup.questions`, `features` or `services`), the setup chat's connect
+  step shows the browser card next to the service cards when it's wanted, and `<SetupChecklist/>` lists "Connect your
+  browser" until it's connected.
 - **Sending, buying, publishing and deleting still ask.** The agents are told to use the suite's gated action or
   `ask_approval` before such a click. Say it in your `AGENTS.md` too, at the step that does it ("Before you click
   Publish, ask for approval: publish"), or make that step a gated subagent.

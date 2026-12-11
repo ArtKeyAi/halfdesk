@@ -368,6 +368,22 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
     },
   });
 
+  /**
+   * "Run without it" for the browser, for this run only: its wait ends (when the browser was all it waited for) and its
+   * browser calls are refused from now on, so its agent does that part another way. The next run asks again.
+   */
+  async function withoutBrowser({ runId }: { runId: string }): Promise<RunInfo> {
+    const record = history.findRun(runId);
+    const state = live.get(runId);
+    if (!state) throw new Error(`Run ${record.number} isn't going.`);
+    if (!record.withoutBrowser) {
+      record.withoutBrowser = true;
+      changed(record);
+    }
+    state.recheck?.();
+    return info(record);
+  }
+
   async function stop({ runId }: { runId: string }): Promise<RunInfo> {
     const record = history.findRun(runId);
     const state = live.get(runId);
@@ -615,6 +631,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
       'runs.start': start,
       'runs.stop': stop,
       'runs.resume': resume,
+      'runs.withoutBrowser': withoutBrowser,
       'runs.list': list,
       'runs.get': ({ runId }: { runId: string }) => info(history.findRun(runId)),
       'runs.answer': answer,

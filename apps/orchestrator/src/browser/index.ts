@@ -54,8 +54,9 @@ type Handlers = HandlerGroup<
 export interface BrowserService {
   handlers: Handlers;
   /**
-   * The Playwright MCP server for a suite's session, or null when it isn't set up (not paired, no code). The secret
-   * rides in its environment; the proxy holds it, and agents only ever see the proxy's URL.
+   * The Playwright MCP server for a suite's session, set up or not: it lists its tools without the browser, and the
+   * proxy calls none until the browser is connected. Null only when the pairing secret can't be read. The secret rides
+   * in its environment; the proxy holds it, and agents only ever see the proxy's URL.
    */
   upstream(options: { suiteId: string; suiteName: string; vision: boolean }): Promise<ReturnType<typeof browserLaunch> | null>;
   /** Where setup stands, without which suites use it (requirements read this: it never calls back into the suites). */
@@ -258,11 +259,12 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     open(executable, [...(test ? [`--user-data-dir=${test.userData}`] : []), ...(profile ? [`--profile-directory=${profile}`] : []), url]);
   }
 
-  async function launchFor(options: { name: string; color: string; vision: boolean; background: boolean; key: string }) {
+  /** `unpaired`: a launch even before the extension paired (the proxy's, which lists the tools first). */
+  async function launchFor(options: { name: string; color: string; vision: boolean; background: boolean; key: string; unpaired?: boolean }) {
     const { browser, profile } = choice();
     const paired = pairedWith(browser);
     const code = await savedCode();
-    if (code === null && !paired) return null;
+    if (code === null && !paired && !options.unpaired) return null;
     let token = code;
     if (token === null) {
       try {
@@ -374,7 +376,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       await changed();
     },
     // Runs and chats work in the background: the person keeps working while an agent uses their browser.
-    upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, background: true, key: suiteId }),
+    upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, background: true, key: suiteId, unpaired: true }),
     async start() {
       pairing ??= openPairing({ dataDir: context.dataDir, onHello: hello, log }).catch((error: unknown) => {
         log(`couldn't listen for the extension (${(error as Error).message}).`);

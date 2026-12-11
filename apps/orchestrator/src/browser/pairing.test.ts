@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BROWSER_EXTENSION_DEV_ID } from '@halfdesk/types';
+import { BROWSER_EXTENSION_DEV_ID, BROWSER_EXTENSION_ID } from '@halfdesk/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context';
 import type { Keychain } from '../keychain';
@@ -79,13 +79,16 @@ describe('M12: the extension pairs through the native messaging host', () => {
   });
 
   it("answers Halfdesk's extension with the pairing secret, and records the hello", async () => {
-    expect(await browser.upstream({ suiteId: 's1', suiteName: 'Sales', vision: false })).toBeNull();
+    // Before the extension pairs, the proxy still gets a launch: it lists the tools, and calls wait for the browser.
+    const unpaired = await browser.upstream({ suiteId: 's1', suiteName: 'Sales', vision: false });
+    expect(unpaired?.env['PLAYWRIGHT_MCP_EXTENSION_ID']).toBe(BROWSER_EXTENSION_ID);
     expect((await browser.state()).state).toBe('install');
     await browser.start();
 
     const [answer] = await runHost(dataDir, ORIGIN, { type: 'hello', version: '0.7.0' });
     const secret = keys.get(PAIRING_ENTRY);
     expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(unpaired?.env['PLAYWRIGHT_MCP_EXTENSION_TOKEN']).toBe(secret);
     expect(answer).toEqual({ ok: true, secret, app: '9.9.9' });
     expect(settings.browser?.paired?.chrome).toMatchObject({ extensionId: BROWSER_EXTENSION_DEV_ID, version: '0.7.0', browser: 'chrome' });
     // The failure recorded before the hello no longer stands: the setup is ready to test.

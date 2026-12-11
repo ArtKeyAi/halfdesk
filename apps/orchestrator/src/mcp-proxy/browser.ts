@@ -4,6 +4,10 @@ import { BROWSER_REQUIREMENT, BROWSER_RULES } from '@halfdesk/suite';
 
 export { BROWSER_REQUIREMENT };
 
+/** What a browser call gets after the person chose "Run without it" for this run. */
+export const WITHOUT_BROWSER =
+  "The person chose to run this run without their browser. Don't use it again in this run: do that part another way, or skip it and say so in your result.";
+
 /**
  * Tools the agents don't get: running arbitrary Playwright code, and the network log, can reach the person's cookies
  * and the headers their sessions send.

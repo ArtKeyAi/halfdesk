@@ -346,6 +346,11 @@ export const orchestratorApi = {
   'runs.stop': { params: run, result: RunInfo },
   /** Continues a stopped or failed run: the orchestrator gets "Earlier in this run". */
   'runs.resume': { params: run, result: RunInfo },
+  /**
+   * "Run without it" for a run waiting for the person's browser: this run goes on without it (its browser calls are
+   * refused, so its agent does that part another way). Only this run: the next one still asks when it needs the browser.
+   */
+  'runs.withoutBrowser': { params: run, result: RunInfo },
   /** Newest first. */
   'runs.list': { params: suite, result: z.array(RunInfo) },
   'runs.get': { params: run, result: RunInfo },

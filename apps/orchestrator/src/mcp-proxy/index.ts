@@ -13,8 +13,9 @@ import { createReentry } from '../runs/reentry';
 import { suiteLaunch } from '../suites/launch';
 import { effectiveForRun } from '../runs/approve-all';
 import { effectiveFor } from '../suites/safety';
+import { browserConnected } from '../suites/requirements';
 import { linkedServer, readSetup } from '../suites/setup';
-import { BROWSER_REQUIREMENT, BROWSER_INSTRUCTIONS, HIDDEN_BROWSER_TOOLS, browserTrouble } from './browser';
+import { BROWSER_INSTRUCTIONS, HIDDEN_BROWSER_TOOLS, WITHOUT_BROWSER, browserTrouble } from './browser';
 import { connectUpstream, toolFailure, type Upstream } from './upstream';
 
 /**
@@ -58,6 +59,8 @@ interface Scope {
   taken: Set<string>;
   /** M11: servers whose sign-in was refused: their next connection reads the token again. */
   stale: Set<string>;
+  /** The browser launch its connection started with, to start a fresh one once the setup changed. */
+  browserLaunch: string | null;
 }
 
 /** Live runs' scopes, by context and run id. */
@@ -76,7 +79,7 @@ function noteListed(scope: Scope, server: string, tools: McpToolDescription[]): 
 }
 
 function newScope(context: ServiceContext, options: { suiteId: string; suite: Suite; folder: string; effective: EffectiveSafety; run: ProxyRun | null }): Scope {
-  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set() };
+  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set(), browserLaunch: null };
 }
 
 function connect(scope: Scope, server: string): Promise<Upstream> {
@@ -100,20 +103,33 @@ function connect(scope: Scope, server: string): Promise<Upstream> {
 
 /** What a new connection to the server starts: the browser's launch as it is now, or the session's spec. */
 async function launchOf(scope: Scope, server: string): Promise<McpLaunch> {
-  if (isBrowser(scope, server)) return browserSpec(scope);
+  if (isBrowser(scope, server)) {
+    const launch = await browserSpec(scope);
+    scope.browserLaunch = JSON.stringify(launch);
+    return launch;
+  }
   const spec = scope.specs.get(server);
   if (!spec) throw new Error(`The MCP server ${server} isn't available here.`);
   return freshSpec(scope, server, spec);
 }
 
 /**
- * M12: the person's browser, launched as it's set up now. Read again for each new connection (the first, or the next
- * after the extension couldn't be reached), so a run that waited for the browser goes on with its new pairing or code.
+ * M12: the person's browser, launched as it's set up now, even before it is: the driver lists its tools without the
+ * browser, and no call reaches it until the browser is connected (`browserReady`). Read again for each new connection,
+ * so a run that waited for the browser goes on with its new pairing or code.
  */
 async function browserSpec(scope: Scope): Promise<McpLaunch> {
   const launch = await scope.context.browser?.upstream({ suiteId: scope.suiteId, suiteName: scope.suite.name, vision: scope.effective.browser === 'vision' });
-  if (!launch) throw new Error("The person's browser isn't set up in Halfdesk yet: browser_setup shows them the setup card.");
+  if (!launch) throw new Error("Halfdesk can't start the person's browser here.");
   return launch;
+}
+
+/** Closes the browser's connection: the next call starts it again with the launch as it is then. */
+function dropBrowser(scope: Scope): void {
+  const conn = scope.conns.get(BROWSER_SERVER);
+  scope.conns.delete(BROWSER_SERVER);
+  scope.browserLaunch = null;
+  void conn?.then((upstream) => upstream.close()).catch(() => {});
 }
 
 /** M11: a server whose sign-in was refused gets the token it has now (after the user signed in again). */
@@ -295,6 +311,8 @@ async function browserCall(scope: Scope, tool: string, args: Record<string, unkn
   if (HIDDEN_BROWSER_TOOLS.has(tool)) return toolFailure(`${tool} isn't available: it could read the person's cookies or saved data.`);
   const held = scope.run ? await connectHold(scope.run, signal) : null;
   if (held) return held;
+  const ready = await browserReady(scope, tool, signal);
+  if (ready) return ready;
   const result = await (await connect(scope, BROWSER_SERVER)).call(tool, args, signal);
   const trouble = result.isError ? browserTrouble(textOf(result)) : null;
   return trouble ? browserLost(scope, tool, trouble, signal) : result;
@@ -307,9 +325,7 @@ async function browserCall(scope: Scope, tool: string, args: Record<string, unkn
  * A chat's agent is told to show the setup card.
  */
 async function browserLost(scope: Scope, tool: string, trouble: string, signal: AbortSignal): Promise<ToolResult> {
-  const conn = scope.conns.get(BROWSER_SERVER);
-  scope.conns.delete(BROWSER_SERVER);
-  void conn?.then((upstream) => upstream.close()).catch(() => {});
+  dropBrowser(scope);
   // Noted first, so the run's wait sees the browser isn't connected.
   await scope.context.browser?.noteFailure(trouble).catch(() => {});
   const run = scope.run;
@@ -318,9 +334,34 @@ async function browserLost(scope: Scope, tool: string, trouble: string, signal: 
       `${trouble}\nHalfdesk: the person's browser isn't connected. Call browser_setup to show them the setup card, and wait for them to finish it before you use the browser again.`,
     );
   }
-  const waiting = connectFirst(run.kit, run.record, run.state, { before: `${BROWSER_SERVER}: ${tool}` });
+  const waiting = connectFirst(run.kit, run.record, run.state, { before: `${BROWSER_SERVER}: ${tool}`, browser: true });
   const held = await connectHold(run, signal, waiting);
-  return held ?? toolFailure(`${trouble}\nHalfdesk: call ${tool} again with the same arguments.`);
+  if (held) return held;
+  if (run.record.withoutBrowser) return toolFailure(WITHOUT_BROWSER);
+  return toolFailure(`${trouble}\nHalfdesk: call ${tool} again with the same arguments.`);
+}
+
+/**
+ * Just in time: the browser is needed when an agent calls one of its tools, not before. Until it's connected a run
+ * waits for it (the popup and the notification, as for a key) and then goes on, and a chat's agent is told to show the
+ * setup card. Null once it's connected, with a fresh launch when the setup changed since the tools were listed.
+ */
+async function browserReady(scope: Scope, tool: string, signal: AbortSignal): Promise<ToolResult | null> {
+  const { run, context } = scope;
+  // The wait may be one for something else that ends first, so it looks again (twice at most, then the call goes on).
+  for (let pass = 0; pass < 3; pass += 1) {
+    if (run?.record.withoutBrowser) return toolFailure(WITHOUT_BROWSER);
+    const state = context.browser ? (await context.browser.state().catch(() => null))?.state : null;
+    if (browserConnected(state) || pass === 2) break;
+    if (!run) {
+      return toolFailure("Halfdesk: the person's browser isn't connected yet. Call browser_setup to show them the setup card, and wait for them to finish it before you use the browser.");
+    }
+    const waiting = connectFirst(run.kit, run.record, run.state, { before: `${BROWSER_SERVER}: ${tool}`, browser: true });
+    const held = await connectHold(run, signal, waiting);
+    if (held) return held;
+  }
+  if (scope.browserLaunch && scope.browserLaunch !== JSON.stringify(await browserSpec(scope).catch(() => null))) dropBrowser(scope);
+  return null;
 }
 
 async function serverTools(scope: Scope, server: string): Promise<BridgeTool[]> {
@@ -413,13 +454,12 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
 
 /**
  * M10: whether the session gets the person's own browser: the suite declares `browser:` and its pinned settings allow
- * it, unless the person chose "Run without it". M12: its launch is read when it connects (`browserSpec`), so a run
- * that waited for the browser (a requirement it can connect on the spot) has it once it's connected.
+ * it, set up or not. Its tools are listed before it's connected, so an agent can call one; the call then waits for the
+ * person to connect it (`browserReady`). A run whose person chose "Run without it" is refused at the call.
  */
 async function browserOffered(context: ServiceContext, options: ProxyOptions): Promise<boolean> {
   const { suiteId, suite, run } = options;
   if (!suite.declares.browser || !context.browser) return false;
-  if (readSetup(context.dataDir, suiteId).skip?.includes(BROWSER_REQUIREMENT)) return false;
   const effective = options.effective ?? (run ? await effectiveForRun(run.kit, run.record, suite) : await effectiveFor(context.dataDir, suiteId, suite));
   return !!effective.browser;
 }

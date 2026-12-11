@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkInputs } from '@halfdesk/suite';
+import { BROWSER_REQUIREMENT, checkInputs } from '@halfdesk/suite';
 import { InputValues, KeyName, type KeyUse, type McpServer, type SuiteDeclares, type SuiteSetup } from '@halfdesk/types';
 import { z } from 'zod';
 import type { ServiceContext } from '../context';
@@ -34,12 +34,16 @@ export const boundKey = (setup: SetupFile, name: string): string | null => (Obje
 
 export const setupFile = (dataDir: string, suiteId: string) => join(dataDir, 'suites', suiteId, 'setup.json');
 
-/** The saved setup, or an empty one when there is none. A damaged file is reported and read as empty. */
+/**
+ * The saved setup, or an empty one when there is none. A damaged file is reported and read as empty. A browser saved
+ * as "Run without it" (before that applied to one run only) no longer counts.
+ */
 export function readSetup(dataDir: string, suiteId: string): SetupFile {
   const file = setupFile(dataDir, suiteId);
   if (!existsSync(file)) return emptySetup();
   try {
-    return SetupFile.parse(JSON.parse(readFileSync(file, 'utf8')));
+    const setup = SetupFile.parse(JSON.parse(readFileSync(file, 'utf8')));
+    return setup.skip?.includes(BROWSER_REQUIREMENT) ? { ...setup, skip: setup.skip.filter((id) => id !== BROWSER_REQUIREMENT) } : setup;
   } catch (error) {
     const issue = (error as z.ZodError).issues?.[0];
     console.error(`[orchestrator] Read a damaged setup file as empty, ${file} (${issue ? `${issue.path.join('.')}: ${issue.message}` : (error as Error).message}).`);

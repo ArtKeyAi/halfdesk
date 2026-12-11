@@ -7,7 +7,7 @@ import { BROWSER_SERVER } from '../manifest';
  * through the suite's gates. The same rules reach the agent as the browser server's MCP instructions.
  */
 
-/** The requirement the person meets in setup (Connect's Browser row), and may set to "Run without it". */
+/** The requirement the person meets in setup (Connect's Browser row); "Run without it" sets it aside for one run only. */
 export const BROWSER_REQUIREMENT = `browser:${BROWSER_SERVER}`;
 
 export const BROWSER_RULES = [
@@ -23,9 +23,8 @@ const GATED_IN_BROWSER =
 const GATED_IN_CHAT = 'In the browser, ask the person in the chat before a click that sends, buys, pays, publishes, posts or deletes, and go on only if they say yes.';
 
 /** The prompt's lines for a session that has the browser (`chat`: the suite's chat, which has no run to hold a gate). */
-export function browserLines(browser: DeclaredBrowser | undefined, options: { chat?: boolean; skipped?: boolean } = {}): string[] {
+export function browserLines(browser: DeclaredBrowser | undefined, options: { chat?: boolean } = {}): string[] {
   if (!browser) return [];
-  if (options.skipped) return ["The suite's browser tools aren't connected for this run (the person chose to run without them): don't try to browse."];
   return [
     `Your browser tools are the \`mcp__${BROWSER_SERVER}__…\` tools (\`browser_navigate\`, \`browser_click\`, \`browser_type\`, \`browser_file_upload\`, \`browser_tabs\`${browser.vision ? ', and `browser_mouse_click_xy` to click at a position' : ''}).`,
     ...BROWSER_RULES,

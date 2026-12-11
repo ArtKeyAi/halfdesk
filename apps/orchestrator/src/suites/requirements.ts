@@ -2,11 +2,12 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { findOnPath } from '@halfdesk/agents';
 import { findBash } from '@halfdesk/host';
-import { BROWSER_REQUIREMENT, BROWSER_SERVER, checkInputs, loadSuite, type Suite } from '@halfdesk/suite';
+import { BROWSER_REQUIREMENT, BROWSER_SERVER, browserUse, checkInputs, loadSuite, type Suite } from '@halfdesk/suite';
 import { AGENT_PROGRAMS, RpcError, ToolId, type AgentId, type BrowserState, type McpServer, type SuiteDeclares, type RequirementFix, type RequirementItem, type ToolCheck } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import { transportKeys } from '../env/mcp-test';
 import { checkTools } from '../env/tools';
+import { readOnboarding } from '../services/store';
 import { findPackages, type PackageState } from './deps';
 import { bundledKeys } from './launch';
 import { boundKey, linkedServer, readSetup, type SetupFile } from './setup';
@@ -51,11 +52,14 @@ export interface RequirementsInput {
   agentsInstalled?: boolean;
   /** M10: where the browser setup stands, for a suite with `browser:`. */
   browser?: BrowserState | null;
+  /** The features the person picked in the setup chat; null (or absent) until they choose. */
+  features?: string[] | null;
 }
 
 /**
  * M10, M12: what's left of the browser setup, in words; null once it counts as connected: the extension paired or a
- * code is saved (`test`, not tried yet), or the last test or connection worked (`ready`). A run waits for the rest.
+ * code is saved (`test`, not tried yet), or the last test or connection worked (`ready`). A run waits for the rest
+ * only when one of its agents calls a browser tool (`runs/connect.ts`), never at its start.
  */
 const BROWSER_DETAIL: Record<BrowserState, string | null> = {
   'no-browser': 'Chrome or Edge isn\'t on this computer',
@@ -128,13 +132,7 @@ export function checkRequirements(input: RequirementsInput): RequirementItem[] {
     add(base, detail, fixes, sourceHas(id));
   }
 
-  if (declares.browser) {
-    add(
-      { id: BROWSER_REQUIREMENT, kind: 'browser', name: BROWSER_SERVER, title: 'Your browser', why: declares.browser.why, required: true },
-      BROWSER_DETAIL[input.browser ?? 'install'],
-      [fix('browser', 'Set up your browser')],
-    );
-  }
+  if (declares.browser) items.push(browserItem(declares, input.browser ?? 'install', input.features ?? null));
 
   for (const key of declares.keys) {
     const id = `key:${key.name}`;
@@ -183,9 +181,31 @@ export function checkRequirements(input: RequirementsInput): RequirementItem[] {
   return items;
 }
 
+/**
+ * The browser: required only while a picked feature needs it, else optional, with a hint saying what turning its
+ * feature on adds. Never a wall: it has no "Run without it" here (that's for one run, when it waits for the browser),
+ * and a run waits for it only when an agent calls a browser tool.
+ */
+function browserItem(declares: SuiteDeclares, state: BrowserState, features: string[] | null): RequirementItem {
+  const { needed, off } = browserUse(declares.onboarding, features);
+  const hint = !needed && off[0] ? `${off[0].title}, when you turn it on${off[0].unlocks ? `: ${off[0].unlocks}` : ''}` : null;
+  const detail = BROWSER_DETAIL[state];
+  return {
+    id: BROWSER_REQUIREMENT,
+    kind: 'browser',
+    name: BROWSER_SERVER,
+    title: 'Your browser',
+    why: hint ?? declares.browser?.why ?? null,
+    required: needed,
+    state: detail === null ? 'met' : needed ? 'missing' : 'warning',
+    detail,
+    fixes: detail === null ? [] : [fix('browser', 'Set up your browser')],
+  };
+}
+
 const folderText = (folder: string) => (folder === '.' ? 'the suite folder' : `${folder}/`);
 
-/** The ids `setup.skip` may hold: every requirement the suite has now, met or not. */
+/** The ids `setup.skip` may hold: every requirement the suite has now, met or not, but the browser (skipped per run). */
 export function requirementIds(declares: SuiteDeclares, packages: PackageState[]): Set<string> {
   return new Set([
     ...(declares.requirements.mcp ?? []).map((need) => `mcp:${need.name}`),
@@ -194,7 +214,6 @@ export function requirementIds(declares: SuiteDeclares, packages: PackageState[]
     ...declares.requirements.tools.map((name) => `tool:${name}`),
     ...(declares.requirements.files ?? []).map((path) => `file:${path}`),
     ...packages.map((pkg) => `deps:${pkg.folder}`),
-    ...(declares.browser ? [BROWSER_REQUIREMENT] : []),
   ]);
 }
 
@@ -344,7 +363,7 @@ export async function requirementsInput(context: ServiceContext, suiteId: string
     packages: findPackages(folder),
     ...(sourceHas ? { sourceHas: (id: string) => sourceHas(suiteId, id) } : {}),
     agentsInstalled: deps.agentsInstalled?.() ?? false,
-    ...(declares.browser && context.browser ? { browser: (await context.browser.state()).state } : {}),
+    ...(declares.browser && context.browser ? { browser: (await context.browser.state()).state, features: readOnboarding(context.dataDir, suiteId).features } : {}),
   };
 }
 

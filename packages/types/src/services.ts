@@ -101,6 +101,8 @@ export const SetupFeature = z.object({
   on: z.boolean(),
   /** Its services, by id, connected or not (any one of a group meets it). */
   services: z.array(ServiceId),
+  /** It works in the person's browser (`needs: [browser]`): the browser is needed only while a feature like it is on. */
+  browser: z.boolean(),
 });
 export type SetupFeature = z.infer<typeof SetupFeature>;
 
