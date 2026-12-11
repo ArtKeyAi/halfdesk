@@ -77,7 +77,7 @@ In `halfdesk dev` and `halfdesk run`, services connect by key only: a service is
 
 ## The catalog
 
-The app ships this catalog and refreshes it from `https://api.halfdesk.io/v1/services`, so a changed key page is fixed without an app update. Catalog of 2026-12-10:
+The app ships this catalog and refreshes it from `https://api.halfdesk.io/v1/services`, so a changed key page is fixed without an app update. Catalog of 2026-12-11:
 
 | id | Service | MCP sign-in | Key names | Free plan |
 |---|---|---|---|---|
@@ -97,6 +97,7 @@ The app ships this catalog and refreshes it from `https://api.halfdesk.io/v1/ser
 | `linear` | Linear: Issues and projects for software teams. | yes | `LINEAR_API_KEY` [key page](https://linear.app/settings/account/security) | yes |
 | `pexels` | Pexels: Free stock photos and videos. | no | `PEXELS_API_KEY` [key page](https://www.pexels.com/api/) | yes |
 | `pixabay` | Pixabay: Free stock images and videos. | no | `PIXABAY_API_KEY` [key page](https://pixabay.com/api/docs/) | yes |
+| `tinyfish` | TinyFish: Web search, page reading and browser automation for agents. | yes | `TINYFISH_API_KEY` [key page](https://agent.tinyfish.ai/api-keys) | yes |
 | `smtp` | Mail server: Sends email through any mail server. | no | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`  | yes |
 
 A service missing here? Declare it as your own service (`title`, `link`, `steps`), and ask for it to be added to the catalog.

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-10",
+  "updated": "2026-12-11",
   "services": [
     {
       "id": "elevenlabs",
@@ -582,6 +582,44 @@
           "headers": {}
         },
         "docs": "https://pixabay.com/api/docs/"
+      }
+    },
+    {
+      "id": "tinyfish",
+      "title": "TinyFish",
+      "about": "Web search, page reading and browser automation for agents.",
+      "domain": "tinyfish.ai",
+      "free": true,
+      "note": "Free plan: 12,000 searches and 1,000 page reads a day. Web automation is paid per step from your TinyFish wallet.",
+      "mcp": {
+        "url": "https://agent.tinyfish.ai/mcp",
+        "transport": "http",
+        "docs": "https://docs.tinyfish.ai/mcp-integration",
+        "note": "Search and page reading are free; web automation draws from your TinyFish wallet."
+      },
+      "key": {
+        "fields": [
+          {
+            "env": "TINYFISH_API_KEY",
+            "title": "API key",
+            "secret": true,
+            "placeholder": "sk-tinyfish-…"
+          }
+        ],
+        "link": "https://agent.tinyfish.ai/api-keys",
+        "steps": [
+          "Sign in to TinyFish and open API Keys.",
+          "Click Create API Key.",
+          "Copy the key now. It's shown only once."
+        ],
+        "check": {
+          "method": "GET",
+          "url": "https://agent.tinyfish.ai/v1/runs?limit=1",
+          "headers": {
+            "X-API-Key": "{{TINYFISH_API_KEY}}"
+          }
+        },
+        "docs": "https://docs.tinyfish.ai/authentication"
       }
     },
     {
