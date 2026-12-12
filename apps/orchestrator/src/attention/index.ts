@@ -1,4 +1,4 @@
-import { connectNames, isDashboardReview, type AttentionItem, type RunInfo } from '@halfdesk/types';
+import { connectTitle, isDashboardReview, type AttentionItem, type RunInfo } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { readRuns } from '../runs/files';
@@ -101,7 +101,7 @@ export function createAttention(context: ServiceContext, now: () => number = Dat
     const id = `connect:${run.id}`;
     const connect: AttentionItem[] =
       going && run.connect
-        ? [{ ...base, id, kind: 'connect', title: `Needs ${connectNames(run.connect.needs)} to continue · Run ${run.number}`, since: since(id, run.connect.since), connect: run.connect.needs }]
+        ? [{ ...base, id, kind: 'connect', title: `${connectTitle(run.connect.needs)} · Run ${run.number}`, since: since(id, run.connect.since), connect: run.connect.needs }]
         : [];
     set(`run:${run.id}`, [...connect, ...gates, ...requests]);
   }

@@ -351,6 +351,8 @@ export const orchestratorApi = {
    * refused, so its agent does that part another way). Only this run: the next one still asks when it needs the browser.
    */
   'runs.withoutBrowser': { params: run, result: RunInfo },
+  /** browser-ready: the person did what the run's agent asked them to do in their browser (`browser_ask_person`). */
+  'runs.browserDone': { params: run, result: RunInfo },
   /** Newest first. */
   'runs.list': { params: suite, result: z.array(RunInfo) },
   'runs.get': { params: run, result: RunInfo },

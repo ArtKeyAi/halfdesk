@@ -1,9 +1,10 @@
 import { connectNames, type AttentionItem, type ConnectNeed } from '@halfdesk/types';
-import { Check, X } from 'lucide-react';
+import { AppWindow, Check, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, cn, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
+import { Button, cn, LoadingButton, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { useAttention } from '@/attention/use-attention';
 import { BrowserConnectCard } from '@/browser/browser-card';
+import { browserName, useBrowser } from '@/browser/use-browser';
 import { call } from '@/lib/data';
 import { Connect } from '@/onboarding/connect';
 import { useRequirements } from '@/onboarding/use-requirements';
@@ -15,6 +16,8 @@ import { useServices } from './use-services';
 const DONE_MS = 1600;
 /** Items whose run was told to go on without the service, so the last word says so rather than "Connected". */
 const wentOn = new Set<string>();
+/** browser-ready: items the person answered with Done (they did what the agent asked in their browser). */
+const doneAsks = new Set<string>();
 
 /**
  * M11 just in time: a run waiting for the person to connect what it needs, as a popup at the bottom right, like the
@@ -72,7 +75,9 @@ function Connected({ item }: { item: AttentionItem }) {
   return (
     <p role="status" className="appear flex min-w-0 items-center gap-2 p-4 text-body text-fg">
       <Check className="size-4 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
-      <span className="min-w-0 truncate">{wentOn.has(item.id) ? `${runOf(item)} goes on without it.` : `Connected. ${runOf(item)} goes on.`}</span>
+      <span className="min-w-0 truncate">
+        {wentOn.has(item.id) ? `${runOf(item)} goes on without it.` : doneAsks.has(item.id) ? `Thanks. ${runOf(item)} goes on.` : `Connected. ${runOf(item)} goes on.`}
+      </span>
     </p>
   );
 }
@@ -81,6 +86,84 @@ const runOf = (item: AttentionItem) => /· (Run \d+)$/.exec(item.title)?.[1] ?? 
 
 function Waiting({ item, position, total }: { item: AttentionItem; position: number; total: number }) {
   const needs = item.connect ?? [];
+  const ask = needs.find((need) => need.ask)?.ask;
+  if (ask) return <AskWaiting item={item} ask={ask} position={position} total={total} />;
+  return <ConnectWaiting item={item} needs={needs} position={position} total={total} />;
+}
+
+/** The popup's top: the run, and what it needs in one line. */
+function Head({ item, title, position, total }: { item: AttentionItem; title: string; position: number; total: number }) {
+  return (
+    <div className="flex shrink-0 items-start justify-between gap-3 px-4 pt-4">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-caption text-fg-secondary tabular-nums">
+          <StatusDot tone="waiting" />
+          <span className="truncate">
+            {item.suiteName} · {runOf(item)}
+            {total > 1 && position >= 0 ? ` · ${position + 1} of ${total}` : ''}
+          </span>
+        </p>
+        <h2 className="mt-1.5 text-body font-medium text-fg [overflow-wrap:anywhere]">{title}</h2>
+      </div>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="sm" className="-mt-1 -mr-1.5 h-6 w-6 shrink-0 px-0" aria-label="Later" onClick={() => setConnectAside(item.id)}>
+            <X strokeWidth={1.75} aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="end" className="max-w-56">
+          Later. The run keeps waiting, and this stays in the waiting list at the top.
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
+/**
+ * browser-ready: the agent asks the person to do something themselves in their browser (sign in, a CAPTCHA, a code).
+ * What to do and where (the suite's tab group), then Done, which lets the run go on; or Run without it.
+ */
+function AskWaiting({ item, ask, position, total }: { item: AttentionItem; ask: NonNullable<ConnectNeed['ask']>; position: number; total: number }) {
+  const { status } = useBrowser();
+  const [busy, setBusy] = useState<'done' | 'without' | null>(null);
+  const answer = async (what: 'done' | 'without') => {
+    if (!item.runId) return;
+    setBusy(what);
+    (what === 'done' ? doneAsks : wentOn).add(item.id);
+    await call(what === 'done' ? 'runs.browserDone' : 'runs.withoutBrowser', { runId: item.runId }).catch(() => setBusy(null));
+  };
+  return (
+    <div className="flex min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0">
+      <Head item={item} title={`${item.suiteName} needs you in your browser`} position={position} total={total} />
+      <div className="mt-3 flex min-w-0 items-start gap-3 px-4 pb-3">
+        <AppWindow className="mt-0.5 size-4 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
+        <div className="min-w-0">
+          <p className="text-body text-fg [overflow-wrap:anywhere]">{ask.task}</p>
+          <p className="mt-0.5 text-caption text-fg-secondary [overflow-wrap:anywhere]">
+            In {status ? browserName(status.browser) : 'your browser'}, in the “{ask.group}” tab group. Press Done when it’s done.
+          </p>
+        </div>
+      </div>
+      <div className="mt-1 flex shrink-0 items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button size="sm" variant="ghost" className="-ml-2 shrink-0" disabled={busy !== null} onClick={() => void answer('without')}>
+              Run without it
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top" align="start" className="max-w-56">
+            This run does that part another way. The next run asks again when it needs your browser.
+          </TooltipContent>
+        </Tooltip>
+        <LoadingButton size="sm" variant="primary" autoFocus loading={busy === 'done'} disabled={busy === 'without'} onClick={() => void answer('done')}>
+          Done
+        </LoadingButton>
+      </div>
+    </div>
+  );
+}
+
+function ConnectWaiting({ item, needs, position, total }: { item: AttentionItem; needs: ConnectNeed[]; position: number; total: number }) {
   const services = needs.filter((need) => need.kind === 'service');
   const browser = needs.some((need) => need.kind === 'browser');
   const own = needs.filter((need) => need.kind === 'key' || need.kind === 'mcp');
@@ -103,30 +186,7 @@ function Waiting({ item, position, total }: { item: AttentionItem; position: num
 
   return (
     <div className="flex min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0">
-      <div className="flex shrink-0 items-start justify-between gap-3 px-4 pt-4">
-        <div className="min-w-0">
-          <p className="flex items-center gap-2 text-caption text-fg-secondary tabular-nums">
-            <StatusDot tone="waiting" />
-            <span className="truncate">
-              {item.suiteName} · {runOf(item)}
-              {total > 1 && position >= 0 ? ` · ${position + 1} of ${total}` : ''}
-            </span>
-          </p>
-          <h2 className="mt-1.5 text-body font-medium text-fg [overflow-wrap:anywhere]">
-            {item.suiteName} needs {connectNames(needs)} to continue
-          </h2>
-        </div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="sm" className="-mt-1 -mr-1.5 h-6 w-6 shrink-0 px-0" aria-label="Later" onClick={() => setConnectAside(item.id)}>
-              <X strokeWidth={1.75} aria-hidden />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top" align="end" className="max-w-56">
-            Later. The run keeps waiting, and this stays in the waiting list at the top.
-          </TooltipContent>
-        </Tooltip>
-      </div>
+      <Head item={item} title={`${item.suiteName} needs ${connectNames(needs)} to continue`} position={position} total={total} />
 
       <div className="mt-3 min-h-0 overflow-y-auto px-4">
         {services.length > 0 &&

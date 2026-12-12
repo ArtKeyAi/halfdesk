@@ -6,7 +6,7 @@ import { BROWSER_SERVER, classifyTool, loadSuite, toolOverride, type EffectiveSa
 import type { AgentId } from '@halfdesk/types';
 import { agentToolName, type BridgeAccess, type BridgeTool, type ToolResult } from '../bridge';
 import type { ServiceContext } from '../context';
-import { connectFirst, connectWaitText } from '../runs/connect';
+import { askInBrowser, connectFirst, connectWaitText, type ConnectResult } from '../runs/connect';
 import { kitOf, nextCallGateId, noteAction, passGate } from '../runs/gates';
 import { trackCall, type Live, type RunKit } from '../runs/kit';
 import { createReentry } from '../runs/reentry';
@@ -15,7 +15,7 @@ import { effectiveForRun } from '../runs/approve-all';
 import { effectiveFor } from '../suites/safety';
 import { browserConnected } from '../suites/requirements';
 import { linkedServer, readSetup } from '../suites/setup';
-import { BROWSER_INSTRUCTIONS, HIDDEN_BROWSER_TOOLS, WITHOUT_BROWSER, browserTrouble } from './browser';
+import { ASK_TOOL, ASK_TOOL_SPEC, BROWSER_INSTRUCTIONS, HIDDEN_BROWSER_TOOLS, WITHOUT_BROWSER, browserTrouble, capBrowserResult, chatAsk } from './browser';
 import { connectUpstream, toolFailure, type Upstream } from './upstream';
 
 /**
@@ -61,6 +61,11 @@ interface Scope {
   stale: Set<string>;
   /** The browser launch its connection started with, to start a fresh one once the setup changed. */
   browserLaunch: string | null;
+  /**
+   * browser-ready: the last thing an agent asked the person to do in their browser, so a repeat call picks it up, until
+   * a browser call starts after its Done.
+   */
+  lastAsk: { task: string; result: Promise<ConnectResult>; settled: boolean } | null;
 }
 
 /** Live runs' scopes, by context and run id. */
@@ -79,7 +84,7 @@ function noteListed(scope: Scope, server: string, tools: McpToolDescription[]): 
 }
 
 function newScope(context: ServiceContext, options: { suiteId: string; suite: Suite; folder: string; effective: EffectiveSafety; run: ProxyRun | null }): Scope {
-  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set(), browserLaunch: null };
+  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set(), browserLaunch: null, lastAsk: null };
 }
 
 function connect(scope: Scope, server: string): Promise<Upstream> {
@@ -309,13 +314,41 @@ export const CHAT_READS_ONLY =
 /** M10: a browser call. M11: one that comes while the run waits for a connection waits too. */
 async function browserCall(scope: Scope, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
   if (HIDDEN_BROWSER_TOOLS.has(tool)) return toolFailure(`${tool} isn't available: it could read the person's cookies or saved data.`);
+  if (tool === ASK_TOOL) return askPerson(scope, args, signal);
+  if (scope.lastAsk?.settled) scope.lastAsk = null;
   const held = scope.run ? await connectHold(scope.run, signal) : null;
   if (held) return held;
   const ready = await browserReady(scope, tool, signal);
   if (ready) return ready;
   const result = await (await connect(scope, BROWSER_SERVER)).call(tool, args, signal);
   const trouble = result.isError ? browserTrouble(textOf(result)) : null;
-  return trouble ? browserLost(scope, tool, trouble, signal) : result;
+  return trouble ? browserLost(scope, tool, trouble, signal) : capBrowserResult(result);
+}
+
+/**
+ * browser-ready: `browser_ask_person`. A run waits for the person's Done (`askInBrowser`: the popup and notification
+ * say what to do and in which tab group); the same task asked again picks up the same wait, done or not. A chat's
+ * agent asks the person itself, with a Done button. Either way the browser must be connected first.
+ */
+async function askPerson(scope: Scope, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
+  const task = typeof args['task'] === 'string' ? args['task'].trim().replace(/\s+/g, ' ').slice(0, 300) : '';
+  if (!task) return toolFailure('Say what the person should do, in one short sentence (task).');
+  const group = scope.suite.name;
+  const run = scope.run;
+  if (!run || scope.lastAsk?.task !== task) {
+    const held = run ? await connectHold(run, signal) : null;
+    if (held) return held;
+    const ready = await browserReady(scope, ASK_TOOL, signal);
+    if (ready) return ready;
+    if (!run) return { content: [{ type: 'text', text: chatAsk(task, group) }] };
+    const asked = { task, result: askInBrowser(run.kit, run.record, run.state, { task, group }), settled: false };
+    void asked.result.finally(() => (asked.settled = true));
+    scope.lastAsk = asked;
+  }
+  const held = await connectHold(run, signal, scope.lastAsk.result);
+  if (held) return held;
+  if (run.record.withoutBrowser) return toolFailure(WITHOUT_BROWSER);
+  return { content: [{ type: 'text', text: `The person pressed Done: ${task}. Go on in your tab group; check the page first (browser_snapshot).` }] };
 }
 
 /**
@@ -369,7 +402,8 @@ async function serverTools(scope: Scope, server: string): Promise<BridgeTool[]> 
   // A chat session has no run to hold a gate: it lists only the tools that never ask.
   const listed = isBrowser(scope, server) ? upstream.tools.filter((tool) => !HIDDEN_BROWSER_TOOLS.has(tool.name)) : upstream.tools;
   const tools = scope.run ? listed : listed.filter((tool) => classOf(scope, upstream, server, tool.name) === 'read');
-  return tools.map((tool) => ({
+  const own: BridgeTool[] = isBrowser(scope, server) ? [{ ...ASK_TOOL_SPEC, raw: true, run: (args, signal) => browserCall(scope, ASK_TOOL, args, signal) }] : [];
+  return [...own, ...tools.map((tool): BridgeTool => ({
     name: tool.name,
     ...(tool.title ? { title: tool.title } : {}),
     description: tool.description ?? '',
@@ -377,7 +411,7 @@ async function serverTools(scope: Scope, server: string): Promise<BridgeTool[]> 
     ...(tool.annotations ? { annotations: tool.annotations as Record<string, unknown> } : {}),
     raw: true,
     run: (args, signal) => proxiedCall(scope, server, tool.name, args, signal),
-  }));
+  }))];
 }
 
 export interface McpProxy {

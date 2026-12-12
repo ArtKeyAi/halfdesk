@@ -384,6 +384,15 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
     return info(record);
   }
 
+  /** The person did what the agent asked in their browser and pressed Done: the agent's `browser_ask_person` returns. */
+  async function browserDone({ runId }: { runId: string }): Promise<RunInfo> {
+    const record = history.findRun(runId);
+    const state = live.get(runId);
+    if (!state?.browserDone) throw new Error(`Run ${record.number} isn't waiting for you in your browser.`);
+    state.browserDone();
+    return info(record);
+  }
+
   async function stop({ runId }: { runId: string }): Promise<RunInfo> {
     const record = history.findRun(runId);
     const state = live.get(runId);
@@ -632,6 +641,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
       'runs.stop': stop,
       'runs.resume': resume,
       'runs.withoutBrowser': withoutBrowser,
+      'runs.browserDone': browserDone,
       'runs.list': list,
       'runs.get': ({ runId }: { runId: string }) => info(history.findRun(runId)),
       'runs.answer': answer,

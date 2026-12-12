@@ -56,7 +56,9 @@ export function createNotifier(options: {
   const notices = new Set<Toast>();
 
   function show(item: AttentionItem): void {
-    const notification = toastOf({ title: notificationTitle(titles[item.kind]), body: `${item.suiteName} · ${item.title}` });
+    // browser-ready: a run asking the person to do something in their browser says so, not "connect".
+    const title = item.connect?.some((need) => need.ask) ? 'Do this in your browser' : titles[item.kind];
+    const notification = toastOf({ title: notificationTitle(title), body: `${item.suiteName} · ${item.title}` });
     notification.on('click', () => {
       shown.delete(item.id);
       options.open(item.suiteId);

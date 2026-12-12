@@ -54,6 +54,8 @@ export interface Live {
   connecting: Promise<ConnectResult> | null;
   /** While it waits: looks again at what's connected now (after "Run without it" for the browser). */
   recheck: (() => void) | null;
+  /** browser-ready: while the run waits for the person in their browser (`askInBrowser`), their Done. */
+  browserDone: (() => void) | null;
   done: Promise<void>;
   /** Files its agents reported editing, relative to the folder: the other runs' notes name them (best-effort). */
   touched: Set<string>;
@@ -86,6 +88,7 @@ export function newLive(): Live {
     blocked: null,
     connecting: null,
     recheck: null,
+    browserDone: null,
     done: Promise.resolve(),
     touched: new Set(),
     routes: new Map(),

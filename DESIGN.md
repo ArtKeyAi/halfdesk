@@ -860,17 +860,18 @@ The Marketplace page (Ctrl+7) is a store inside a tool: calm, dense and greyscal
 - **"How much should it check with you?"** (M11's plain words for the ask level) is first in Settings: "Before anything it does", "Only for important things" (the default for the app and every suite) and "Never", as a single choice with the check at the end, then "Allowed without asking" with Remove on each rule. A suite's settings ask the same question first, above Mode, with "Same as the app" as the first answer. `/ask important | anything | never` sets the app's answer.
 
 ### Browser setup (added in M10, two steps since M12)
-Suites with `browser:` drive the person's own Chrome or Edge through Halfdesk's extension, which pairs with the app by
-itself: nothing to copy. One stepper sets it up wherever it's needed: Settings → Browser, the just-in-time popup, the
+Suites with `browser:` drive the person's own Chrome, Edge or Brave (Automatic: their default browser) through
+Halfdesk's extension, which pairs with the app by itself: nothing to copy. One stepper sets it up wherever it's needed: Settings → Browser, the just-in-time popup, the
 setup chat's connect step, the chat's setup card, Connect's Browser row, and a dialog on a run that failed on it before
 M12 ("Set up browser"; a run now waits for the browser instead).
 - **Two steps, one list:** Install, then Test it. Each is a `StatusMark` (the waiting dot on the install step where the
   surface needs the browser now, a check once done, the failed dot only on a failed test; the test is never amber, since
   runs don't wait for it), a body-medium title, one line of body in `fg-secondary`, and its button at the right (under
   the text below 440px of room). A done step's button fades out in place.
-- **Install:** "Add to Chrome" (or Edge) once the extension is in the store. Until then, "Load the Halfdesk extension":
-  three numbered caption-size steps: open `chrome://extensions` (Open it, the surface's primary until clicked, and an
-  icon Copy), turn on Developer mode, Load unpacked this folder (the path in mono on a `bg-subtle` box, wrapping only
+- **Install:** "Add to Chrome" (Edge, Brave: the browser in use) once the extension is in the store; it opens the store
+  page in that browser. Until then, "Load the Halfdesk extension": three numbered caption-size steps: go to the
+  browser's extensions page (`chrome://extensions`, `edge://extensions`, `brave://extensions`, with an icon Copy: none
+  of them opens it for another program), turn on Developer mode, Load unpacked this folder (the path in mono on a `bg-subtle` box, wrapping only
   after its separators, with Copy). The step ticks itself off on the extension's hello (the app checks every 2 seconds
   and on window focus): "Halfdesk extension connected." fades in (`.appear`), and what's below glides up into place
   (transform only, 220ms) instead of jumping. A found extension that hasn't said hello after 10 seconds gets one quiet
@@ -886,9 +887,16 @@ M12 ("Set up browser"; a run now waits for the browser instead).
   without the profile line. The setup chat counts it done once connected (paired, a code saved or tested); Later puts
   "Connect your browser" on the checklist, which opens the setup chat at this card.
 - **Settings → Browser:** a status line (grey until a suite needs the browser, amber until the extension is in, grey
-  "Connected, not tested yet", green once tested, red when it stopped connecting), the browser and profile selects (the
-  profile starts at Automatic: the one the person browses with, and its caption says which profiles have the store
-  extension), the stepper, and "Used by".
+  "Connected, not tested yet", green once tested, red when it stopped connecting), the browser and profile selects (both
+  start at Automatic: "Automatic (Brave)" names the default browser it uses; the profile is the one the person browses
+  with, and its caption says which profiles have the store extension), the stepper, and "Used by". A default browser
+  Halfdesk can't use (Firefox, Safari) is one plain caption line, "Firefox is your default browser, but Halfdesk works
+  with Chrome, Edge and Brave, so suites use Google Chrome.", never a notice or a wall; the stepper's footer line says
+  it once in the other surfaces.
+- **The person in the browser** (`browser_ask_person`): the just-in-time popup, without a stepper: "Studio needs you in
+  your browser", an `AppWindow` mark, the agent's task in body `fg`, one caption "In Brave, in the “Studio” tab group.
+  Press Done when it's done.", and a footer with "Run without it" (ghost, left) and Done (the primary, right). The
+  notification reads "Do this in your browser" with the task and the group. Done fades to "Thanks. Run 3 goes on."
 - **Import review and Marketplace:** "Your browser" section and the risk line "Uses your browser, with your logins";
   on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
 

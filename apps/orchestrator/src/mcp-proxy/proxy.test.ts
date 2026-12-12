@@ -19,7 +19,7 @@ import { suiteLaunch } from '../suites/launch';
 import { readSetup, saveSetup } from '../suites/setup';
 import { connectFirst } from '../runs/connect';
 import { CHAT_READS_ONLY, callUpstreamTool, openProxy } from '.';
-import { BROWSER_INSTRUCTIONS, WITHOUT_BROWSER } from './browser';
+import { BROWSER_INSTRUCTIONS, BROWSER_RESULT_MAX, WITHOUT_BROWSER, capBrowserResult } from './browser';
 import { connectUpstream } from './upstream';
 
 /**
@@ -381,7 +381,7 @@ describe('a chat session', () => {
       expect(asked).toEqual([{ suiteId: suite.id, suiteName: browserSuite.name, vision: false }]);
       asked.length = 0;
       expect(client.getInstructions()).toBe(BROWSER_INSTRUCTIONS);
-      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['search_accounts', 'get_deal', 'update_deal']);
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['browser_ask_person', 'search_accounts', 'get_deal', 'update_deal']);
       // A write reaches the server (which says it has no sink) instead of the chat's "read-only tools only".
       const write = await call('update_deal', { name: 'Globex renewal', stage: 'won' });
       expect(write.text).toContain("SINK_URL isn't set");
@@ -526,7 +526,7 @@ describe('the browser is optional (needed only when a browser tool is called)', 
       // A picked feature needs it, and it isn't set up: the run still starts without waiting, with its tools listed.
       expect(await connectFirst(kit, first.record, first.live)).toBe('ready');
       expect(first.record.connect).toBeUndefined();
-      expect((await first.tools.client.listTools()).tools.map((tool) => tool.name)).toEqual(['browser_navigate']);
+      expect((await first.tools.client.listTools()).tools.map((tool) => tool.name)).toEqual(['browser_ask_person', 'browser_navigate']);
 
       // A browser call waits for it (the popup and the notification), and the call says so after the bridge's wait.
       expect(await first.tools.call('browser_navigate', { url })).toEqual({ text: waitText, isError: false });
@@ -556,6 +556,69 @@ describe('the browser is optional (needed only when a browser tool is called)', 
     } finally {
       await first.tools.client.close();
       await first.proxy.close();
+      await bridge.stop();
+      fake.close();
+      await remote.stop();
+    }
+  });
+});
+
+describe('browser-ready: the person in the browser, and big pages', () => {
+  it('cuts a big browser result with a note on reading a part, and leaves images and short results alone', () => {
+    const image = { type: 'image', data: 'aGk=', mimeType: 'image/png' };
+    const big = { content: [{ type: 'text', text: 'a'.repeat(25_000) }, image, { type: 'text', text: 'b'.repeat(25_000) }] } as never;
+    const cut = capBrowserResult(big);
+    const texts = cut.content.filter((part) => part.type === 'text').map((part) => part.text);
+    expect(texts[0]).toHaveLength(25_000);
+    expect(texts[1]).toHaveLength(BROWSER_RESULT_MAX - 25_000);
+    expect(texts[2]).toMatch(/^\[Halfdesk cut this result at 30,000 of its 50,000 characters\. .*browser_find.*browser_snapshot.*browser_evaluate/);
+    expect(cut.content).toContainEqual(image);
+    const small = { content: [{ type: 'text' as const, text: 'short' }] };
+    expect(capBrowserResult(small)).toBe(small);
+  });
+
+  it("asks the person through Halfdesk and goes on at Done; the repeat call picks the same wait up; a chat asks in the chat", async () => {
+    const { suite, context } = await open({ sessions: [] }, FILES({}, ['browser: true']));
+    const loaded = await loadSuite(suite.folder);
+    if (!loaded.ok) throw new Error('The suite should load.');
+    const remote = await createBridge();
+    const page = { name: 'browser_snapshot', description: 'Reads the page.', inputSchema: { type: 'object' }, run: async () => 'x'.repeat(40_000) };
+    const fake = remote.open({ label: 'fake-browser', name: 'browser', tools: [page] });
+    const bridge = await createBridge();
+    const withBrowser = {
+      ...context,
+      bridge: async () => bridge,
+      browser: { upstream: async () => fake.launch, state: async () => ({ state: 'ready' }), noteFailure: async () => {} },
+    } as unknown as ServiceContext;
+    const kit = { context: withBrowser, dataDir: context.dataDir, now: () => 1_000, entry: () => ({ id: suite.id, folder: suite.folder }), connect: {}, changed: () => {}, toolWaitMs: 300 } as unknown as RunKit;
+    const options = { suiteId: suite.id, suite: loaded.suite, folder: realpathSync.native(suite.folder), upstreams: [], effective: effectiveSafety(null, safetySettings(loaded.suite)) };
+    const record = { id: 'run-ask', suiteId: suite.id, status: 'running' } as unknown as RunRecord;
+    const live = newLive();
+    const proxy = await openProxy(withBrowser, { ...options, label: 'run:ask', run: { kit, record, state: live } });
+    const tools = await proxied(proxy.servers[0]!);
+    const chatProxy = await openProxy(withBrowser, { ...options, label: 'chat:ask' });
+    const chat = await proxied(chatProxy.servers[0]!);
+    try {
+      const task = { task: 'Sign in to GitHub' };
+      const waiting = await tools.call('browser_ask_person', task);
+      expect(waiting.text).toMatch(/^Waiting for the person to do this in their browser and press Done: Sign in to GitHub\. .*browser_ask_person again/);
+      expect(record.connect?.needs).toEqual([{ id: 'browser:ask', kind: 'browser', name: 'browser', title: 'you in your browser', why: null, ask: { task: 'Sign in to GitHub', group: 'Desk' } }]);
+      expect(record.status).toBe('waiting');
+      // Every call waits behind it.
+      const behind = tools.call('browser_snapshot', {});
+      await new Promise((done) => setTimeout(done, 150));
+      live.browserDone?.();
+      expect(await tools.call('browser_ask_person', task)).toEqual({ text: 'The person pressed Done: Sign in to GitHub. Go on in your tab group; check the page first (browser_snapshot).', isError: false });
+      expect(record.connect).toBeUndefined();
+      expect(record.status).toBe('running');
+      expect((await behind).text).toHaveLength(BROWSER_RESULT_MAX);
+      // A chat has the person right there: its agent asks with a Done button.
+      expect((await chat.call('browser_ask_person', task)).text).toMatch(/in the “Desk” tab group: Sign in to GitHub\. Then offer a Done button with chat_buttons/);
+    } finally {
+      await tools.client.close();
+      await chat.client.close();
+      await proxy.close();
+      await chatProxy.close();
       await bridge.stop();
       fake.close();
       await remote.stop();

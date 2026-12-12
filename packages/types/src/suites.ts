@@ -105,7 +105,7 @@ export const DeclaredDomain = z.object({ host: z.string(), why: z.string().nulla
 export type DeclaredDomain = z.infer<typeof DeclaredDomain>;
 
 /**
- * M10: `browser:` in `suite.yaml`: the agents drive the person's own Chrome or Edge, signed in as them, through
+ * M10: `browser:` in `suite.yaml`: the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them, through
  * Playwright MCP's extension. `vision` adds the tools that click, drag and scroll at a position.
  */
 export const DeclaredBrowser = z.object({ why: z.string().nullable(), vision: z.boolean() });
@@ -579,6 +579,11 @@ export const ConnectNeed = z.object({
   name: z.string(),
   title: z.string(),
   why: z.string().nullable(),
+  /**
+   * browser-ready: the agent asks the person to do something themselves in their browser (sign in, a CAPTCHA, a code,
+   * a consent): what (`task`), and the tab group it's in. The person presses Done (`runs.browserDone`) when it's done.
+   */
+  ask: z.object({ task: z.string().max(300), group: z.string() }).optional(),
 });
 export type ConnectNeed = z.infer<typeof ConnectNeed>;
 
@@ -594,6 +599,15 @@ export type ConnectWait = z.infer<typeof ConnectWait>;
 export function connectNames(needs: readonly Pick<ConnectNeed, 'title'>[]): string {
   const titles = [...new Set(needs.map((need) => need.title))];
   return titles.length <= 1 ? (titles[0] ?? '') : `${titles.slice(0, -1).join(', ')} and ${titles.at(-1)}`;
+}
+
+/**
+ * A waiting run's line ("Needs ElevenLabs to continue"); browser-ready: what the person is asked to do in their
+ * browser, and where ("Sign in to GitHub in your browser, in the “Sales desk” tab group, then press Done").
+ */
+export function connectTitle(needs: readonly ConnectNeed[]): string {
+  const ask = needs.find((need) => need.ask)?.ask;
+  return ask ? `${ask.task.replace(/[.\s]+$/, '')} in your browser, in the “${ask.group}” tab group, then press Done` : `Needs ${connectNames(needs)} to continue`;
 }
 
 /** An ad-hoc task (M5b): an instruction, inputs and the subagents it may use. No subagents: the orchestrator works alone (M5's task). */

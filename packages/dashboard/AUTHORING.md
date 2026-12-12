@@ -871,16 +871,22 @@ browser:
   and every agent (orchestrator, subagents, the suite's chat) reaches it as the MCP server `browser`: `browser_navigate`,
   `browser_snapshot`, `browser_click`, `browser_type`, `browser_fill_form`, `browser_file_upload` (files in the suite
   folder), `browser_tabs`, `browser_take_screenshot`, and with `vision: true` `browser_mouse_click_xy`, `_drag_xy` and
-  `_wheel`. They work in one tab group named after the suite, in the person's own Chrome or Edge (the profile they
-  browse with, unless they pick another), with their logins. The group keeps its tabs between runs, and the agents work
-  behind the person's windows: nothing comes to the front. A link that opens a new tab opens it in the group, where
-  `browser_tabs` lists it.
+  `_wheel`. They work in one tab group named after the suite, in the person's own Chrome, Edge or Brave (their default
+  browser and the profile they browse with, unless they pick others), with their logins. The group keeps its tabs
+  between runs, and the agents work behind the person's windows: nothing comes to the front, and the tab `browser_tabs`
+  calls current is the agent's, not the one the person sees. A link that opens a new tab opens it in the group, where
+  `browser_tabs` lists it. A page's text over 30,000 characters is cut, with a note on reading a part of it.
 - **Nothing to copy, nothing asks per click.** The person installs Halfdesk's extension once and it connects by itself.
   The browser's tools are there even before that, and no run or action waits for it at its start: only when an agent
   calls a browser tool while it isn't connected does the run wait ("Waiting for your browser", with a popup and a
   notification), and it goes on by itself once it is; so does a run whose browser stops answering midway. "Run without
   it" there holds for that run only: its browser calls are refused, so write the step to do without (or skip it and
   say so). Your SOP needs nothing else for this.
+- **When a site needs the person** (to sign in, solve a CAPTCHA, enter a 2FA or email code, or accept a consent), the
+  agent calls `browser_ask_person` with what to do. In a run, Halfdesk's popup and notification say what to do and in
+  which tab group; the person does it in their browser and presses Done, and the run goes on. In the chat, the agent
+  asks there, with a Done button. Write "if the site asks you to sign in, ask the person with `browser_ask_person`" at
+  the step that may hit it.
 - **Optional unless a picked feature needs it.** A feature that needs the browser lists `browser` in its `needs`; the
   browser counts as needed only while such a feature is on. Keep browser features `recommended: false` with an
   `unlocks` line that says what they add: while one is off, the setup chat and the checklist show that line as a hint,

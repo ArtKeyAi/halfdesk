@@ -152,6 +152,52 @@ function waitFor(kit: RunKit, record: RunRecord, state: Live, needs: ConnectNeed
   });
 }
 
+/** browser-ready: the need a run waits on while the person does something in their browser (`askInBrowser`). */
+export const ASK_NEED_ID = 'browser:ask';
+
+/**
+ * browser-ready: the agent needs the person in their browser (sign in, a CAPTCHA, a code, a consent). The run waits like
+ * for a connection, M11's way: the popup and the notification say what to do and in which tab group, and the person's
+ * Done (`runs.browserDone`) ends it; "Run without it" ends it too (the proxy then refuses the browser). Every call
+ * waits behind it, and an ask while one waits shares it, so the agent's repeat call picks it up.
+ */
+export async function askInBrowser(kit: RunKit, record: RunRecord, state: Live, ask: { task: string; group: string }): Promise<ConnectResult> {
+  if (state.browserDone && state.connecting) return state.connecting;
+  // Whatever the run waits for already (its browser, a key) comes first.
+  if (state.connecting) {
+    const first = await state.connecting;
+    if (first !== 'ready') return first;
+  }
+  const need: ConnectNeed = { id: ASK_NEED_ID, kind: 'browser', name: 'browser', title: 'you in your browser', why: null, ask };
+  record.connect = { needs: [need], since: kit.now(), before: 'browser: browser_ask_person' };
+  kit.changed(record);
+  syncWaiting(kit, record, state);
+  const { signal } = state.abort;
+  const waiting = new Promise<ConnectResult>((resolve) => {
+    const end = (result: ConnectResult) => {
+      if (state.browserDone !== done) return;
+      signal.removeEventListener('abort', onAbort);
+      state.connecting = null;
+      state.recheck = null;
+      state.browserDone = null;
+      if (!state.closing) {
+        delete record.connect;
+        kit.changed(record);
+        syncWaiting(kit, record, state);
+      }
+      resolve(result);
+    };
+    const done = () => end('ready');
+    const onAbort = () => end('stopped');
+    state.browserDone = done;
+    state.recheck = () => record.withoutBrowser && end('ready');
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+  state.connecting = waiting;
+  return waiting;
+}
+
 /**
  * What an agent hears when its call waits for a connection: the user was asked, it must not work around it, and calling
  * again with the same arguments picks the call up. Null when the run waits for nothing to be connected.
@@ -159,6 +205,10 @@ function waitFor(kit: RunKit, record: RunRecord, state: Live, needs: ConnectNeed
 export function connectWaitText(record: Pick<RunRecord, 'connect'>): string | null {
   if (!record.connect) return null;
   const { needs } = record.connect;
+  const ask = needs.find((need) => need.ask)?.ask;
+  if (ask) {
+    return `Waiting for the person to do this in their browser and press Done: ${ask.task}. Halfdesk asked them. Don't work around it. Call browser_ask_person again with the same arguments; it returns once they press Done.`;
+  }
   // The agent hears about the person's browser, not its own.
   const names = connectNames(needs.map((need) => (need.kind === 'browser' ? { title: 'their browser' } : need)));
   const other = needs.every((need) => need.kind === 'browser') ? 'another way' : 'another service';

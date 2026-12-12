@@ -123,6 +123,11 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
     description:
       "\"Run without it\" for a run that waits for the user's browser: this run goes on without it, and its browser calls are refused so its agent does that part another way. This run only; the next run asks again when it needs the browser. Only on the user's own words.",
   },
+  {
+    method: 'runs.browserDone',
+    description:
+      "Done, for a run waiting for the user to do something themselves in their browser (sign in, a CAPTCHA, a code): its agent goes on. Only when the user says they've done it.",
+  },
   { method: 'runs.list', description: "Lists a suite's runs, newest first." },
   { method: 'runs.get', description: "Reads a run: status, steps, gates waiting for a decision, open requests, outputs, usage. usage.costUsd is what the tokens cost at API prices: on a subscription (Claude Max, ChatGPT Plus) it isn't charged but counts toward the plan's usage limits; on an API key it's what's charged. A failed run's needsKey names the key it needed: offer keys_set with its suite, then runs_resume." },
   {
