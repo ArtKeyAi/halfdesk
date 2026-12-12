@@ -359,7 +359,7 @@ async function askPerson(scope: Scope, args: Record<string, unknown>, signal: Ab
  * M12: the extension couldn't be reached. The setup shows it failed (Connect, the run card), the next call starts a
  * fresh Playwright MCP with the launch as it is then, and a run waits for the person to connect their browser
  * (`connectFirst`, like a refused sign-in): this call waits like any call while the run waits, then says to call again.
- * A chat's agent is told to show the setup card.
+ * A chat shows its setup card and waits the same way (browser-ready).
  */
 async function browserLost(scope: Scope, tool: string, trouble: string, signal: AbortSignal): Promise<ToolResult> {
   dropBrowser(scope);
@@ -367,6 +367,12 @@ async function browserLost(scope: Scope, tool: string, trouble: string, signal: 
   await scope.context.browser?.noteFailure(trouble).catch(() => {});
   const run = scope.run;
   if (!run) {
+    // A chat shows its setup card and waits for the browser to come back, as before it was set up.
+    if (scope.showBrowserSetup) {
+      scope.setupShown = false;
+      const waited = await chatBrowserWait(scope, signal);
+      return waited ?? toolFailure(`${trouble}\nHalfdesk: the person's browser is connected again. Call ${tool} again with the same arguments.`);
+    }
     return toolFailure(
       `${trouble}\nHalfdesk: the person's browser isn't connected. Call browser_setup to show them the setup card, and wait for them to finish it before you use the browser again.`,
     );

@@ -583,7 +583,15 @@ describe('browser-ready: the person in the browser, and big pages', () => {
     if (!loaded.ok) throw new Error('The suite should load.');
     const remote = await createBridge();
     const page = { name: 'browser_snapshot', description: 'Reads the page.', inputSchema: { type: 'object' }, run: async () => 'x'.repeat(40_000) };
-    const fake = remote.open({ label: 'fake-browser', name: 'browser', tools: [page] });
+    const lost = {
+      name: 'browser_click',
+      description: 'Clicks.',
+      inputSchema: { type: 'object' },
+      run: async () => {
+        throw new Error('Playwright extension did not connect within 30s after opening the connect page.');
+      },
+    };
+    const fake = remote.open({ label: 'fake-browser', name: 'browser', tools: [page, lost] });
     const bridge = await createBridge();
     const withBrowser = {
       ...context,
@@ -632,6 +640,9 @@ describe('browser-ready: the person in the browser, and big pages', () => {
       expect(cards).toBe(1);
       state = 'test';
       expect((await waiting2).text).toHaveLength(BROWSER_RESULT_MAX);
+      // Once it stops answering midway, the chat shows its card again and waits the same way.
+      expect((await setupChat.call('browser_click', {})).text).toMatch(/connected again\. Call browser_click again with the same arguments/);
+      expect(cards).toBe(2);
       await setupChat.client.close();
       await setupProxy.close();
     } finally {
