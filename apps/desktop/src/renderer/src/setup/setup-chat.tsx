@@ -130,7 +130,11 @@ const LaterButton = ({ onClick }: { onClick: () => void }) => (
 
 /** A step already answered (or set to Later), folded to its question and the answer. */
 function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
-  const later = step.state === 'later';
+  // A connect step can be passed with what it asked for set to Later: it reads Later until all of it is connected.
+  const open =
+    step.kind === 'connect' &&
+    setup.left.some((item) => (item.kind === 'browser' && step.browser) || (item.kind === 'service' && item.service !== null && step.services.includes(item.service)));
+  const later = step.state === 'later' || open;
   const text = (() => {
     if (later) return 'Later';
     switch (step.kind) {
