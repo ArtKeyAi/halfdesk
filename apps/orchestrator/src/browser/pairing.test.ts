@@ -101,6 +101,12 @@ describe('M12: the extension pairs through the native messaging host', () => {
     // A second hello gets the same secret: it's made once.
     const [again] = await runHost(dataDir, ORIGIN, { type: 'hello', version: '0.7.1' });
     expect(again).toEqual({ ok: true, secret, app: '9.9.9' });
+
+    // browser-ready: Brave reads Chrome's place, so the extension's own brand names the browser; an unknown one doesn't.
+    await runHost(dataDir, ORIGIN, { type: 'hello', version: '0.7.2', browser: 'brave' });
+    await runHost(dataDir, ORIGIN, { type: 'hello', version: '0.7.3', browser: 'netscape' });
+    expect(settings.browser?.paired?.brave).toMatchObject({ version: '0.7.2', browser: 'brave' });
+    expect(settings.browser?.paired?.chrome).toMatchObject({ version: '0.7.3', browser: 'chrome' });
   });
 
   it("refuses an extension that isn't one of Halfdesk's, and says so when Halfdesk isn't running", async () => {

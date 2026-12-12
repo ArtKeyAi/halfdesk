@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// Modified by Halfdesk (2026): a background tab is painted for its screenshot instead of waiting for a frame.
 
 
 import { checkCdpMethod } from './cdpPolicy';
@@ -47,6 +48,9 @@ export class ClientSession {
   private _attachableTabIds = new Set<number>();
   private _targets = new Map<number, Target>();
   private _autoAttach = false;
+  // Halfdesk: the targets Playwright screencasts itself (a video), and the tabs a screenshot paints for now.
+  private _screencasts = new Set<string>();
+  private _painting = new Set<number>();
   private _lastSessionId = 0;
   private _didInitialize!: () => void;
   // The client gets no response before its first tabs are known.
@@ -100,6 +104,11 @@ export class ClientSession {
       target.childSessionIds.add(params.sessionId);
     else if (method === 'Target.detachedFromTarget')
       target.childSessionIds.delete(params.sessionId);
+    if (method === 'Page.screencastFrame' && this._painting.has(source.tabId!)) {
+      // A frame of the screencast that paints a background tab for its screenshot: acknowledged, not passed on.
+      void chrome.debugger.sendCommand(source, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+      return;
+    }
     this._channel.send({ sessionId: source.sessionId ?? target.sessionId, method, params });
   }
 
@@ -142,7 +151,32 @@ export class ClientSession {
     }
     checkCdpMethod(method);
     const target = this._targetForSession(method, sessionId);
-    return await target.tab.sendCommand(target.sessionId === sessionId ? undefined : sessionId, method, params);
+    const send = (cdpMethod: string, cdpParams?: object) => target.tab.sendCommand(target.sessionId === sessionId ? undefined : sessionId, cdpMethod, cdpParams as { [key: string]: unknown });
+    const key = `${target.tab.tabId}:${sessionId ?? ''}`;
+    if (method === 'Page.startScreencast')
+      this._screencasts.add(key);
+    else if (method === 'Page.stopScreencast')
+      this._screencasts.delete(key);
+    else if (method === 'Page.captureScreenshot' && this.options.background && !this._screencasts.has(key) && !this._painting.has(target.tab.tabId))
+      return await this._paintedScreenshot(target.tab.tabId, send, params);
+    return await send(method, params);
+  }
+
+  // Halfdesk's agents work in background tabs, which don't paint, so a screenshot waits for a frame until Playwright gives
+  // up after 5 seconds (checked in a visible browser: an idle background tab never answered). While a tiny screencast
+  // runs, Chrome paints the tab for it and the screenshot comes at once, without bringing the tab to the front.
+  private async _paintedScreenshot(tabId: number, send: (method: string, params?: object) => Promise<unknown>, params: unknown): Promise<unknown> {
+    this._painting.add(tabId);
+    try {
+      await send('Page.startScreencast', { format: 'jpeg', quality: 1, maxWidth: 16, maxHeight: 16, everyNthFrame: 1000 }).catch(() => {});
+      try {
+        return await send('Page.captureScreenshot', params as object);
+      } finally {
+        await send('Page.stopScreencast').catch(() => {});
+      }
+    } finally {
+      this._painting.delete(tabId);
+    }
   }
 
   private async _createTarget(url: string | undefined, background: boolean | undefined): Promise<{ targetId: string }> {
