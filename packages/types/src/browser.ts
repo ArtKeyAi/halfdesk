@@ -103,7 +103,7 @@ export interface BrowserStoreIds {
   edge: string | null;
 }
 export const BROWSER_STORE_IDS: BrowserStoreIds = {
-  chrome: null,
+  chrome: 'bcildljmhkfiphacajmgpmkgbphfgcai',
   edge: null,
 };
 
