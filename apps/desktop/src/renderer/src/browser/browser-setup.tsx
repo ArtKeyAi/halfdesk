@@ -199,7 +199,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           text={
             status.state === 'ready'
               ? `Connected. Agents work in their own tab group, like “${group}”.`
-              : `Opens one tab in a “${group}” tab group, so you see where agents work.`
+              : `Opens one tab in the “${group}” tab group, so you see where agents work.`
           }
           action={
             step >= 1 && (

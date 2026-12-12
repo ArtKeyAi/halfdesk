@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseUsageLimit, type AgentSession } from '@halfdesk/agents';
-import { loadSuite, type Suite } from '@halfdesk/suite';
+import { BROWSER_SERVER, loadSuite, type Suite } from '@halfdesk/suite';
 import {
   allowedBy,
   modeForAsk,
@@ -29,7 +29,7 @@ import {
   type Suggestion,
 } from '@halfdesk/types';
 import { allowedFor, levelFor, remember } from '../ask';
-import { allowBridgeTools, isBridgeTool, type BridgeAccess, type BridgeTool } from '../bridge';
+import { allowBridgeTools, allowTools, isBridgeTool, type BridgeAccess, type BridgeTool } from '../bridge';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { openProxy, type McpProxy } from '../mcp-proxy';
@@ -303,8 +303,15 @@ export function createChatService(
     context.emit({ name: 'chat.busy', payload: { chatId: chat.id, busy } });
   }
 
+  /**
+   * browser-ready: the person's browser asks nothing per click (M10), in a chat as in a run: its tools are answered
+   * allow, and kept out of the chat, like the app's own. The proxy is the policy (sending, buying and publishing ask in
+   * the chat first, by the browser rules).
+   */
+  const ownBrowserTool = (live: Live, toolName: string) => live.proxy?.owns(live.agentId, toolName, BROWSER_SERVER) === true;
+
   function onEvent(chat: Chat, live: Live, event: AgentEvent): void {
-    if (event.type === 'permission' && isBridgeTool(live.agentId, event.toolName, live.tools)) {
+    if (event.type === 'permission' && (isBridgeTool(live.agentId, event.toolName, live.tools) || ownBrowserTool(live, event.toolName))) {
       live.answered.add(event.requestId);
       return;
     }
@@ -489,7 +496,15 @@ export function createChatService(
     if (problems.length > 0) notice(chat, 'info', `Until the suite's setup is finished, this chat runs without part of it. ${problems.join(' ')}`);
     // M6d: the servers, resolved with their keys, stay in the orchestrator; the agent gets the proxy's endpoints.
     const proxy = loadedSuite
-      ? await openProxy(context, { suiteId: suite.id, suite: loadedSuite, folder: cwd, upstreams: launch.mcpServers, label: `chat:${chat.id}` })
+      ? await openProxy(context, {
+          suiteId: suite.id,
+          suite: loadedSuite,
+          folder: cwd,
+          upstreams: launch.mcpServers,
+          label: `chat:${chat.id}`,
+          // browser-ready: a browser call before it's set up shows the setup card here and waits for it.
+          showBrowserSetup: async () => add(chat, { type: 'browserSetup', suiteId: suite.id, at: now() }),
+        })
       : null;
     return { launch, setup: setup.values, proxy };
   }
@@ -553,6 +568,7 @@ export function createChatService(
     // Ours first: the first listener gets the events the session queued before anyone listened.
     session.onEvent((event) => onEvent(chat, live, event));
     allowBridgeTools(session, tools);
+    allowTools(session, (toolName) => ownBrowserTool(live, toolName));
     return live;
   }
 

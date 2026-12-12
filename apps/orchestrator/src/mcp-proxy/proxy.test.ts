@@ -577,7 +577,7 @@ describe('browser-ready: the person in the browser, and big pages', () => {
     expect(capBrowserResult(small)).toBe(small);
   });
 
-  it("asks the person through Halfdesk and goes on at Done; the repeat call picks the same wait up; a chat asks in the chat", async () => {
+  it("asks the person through Halfdesk and goes on at Done; the repeat call picks the same wait up; a chat asks in the chat, and waits for its setup card", async () => {
     const { suite, context } = await open({ sessions: [] }, FILES({}, ['browser: true']));
     const loaded = await loadSuite(suite.folder);
     if (!loaded.ok) throw new Error('The suite should load.');
@@ -588,8 +588,10 @@ describe('browser-ready: the person in the browser, and big pages', () => {
     const withBrowser = {
       ...context,
       bridge: async () => bridge,
-      browser: { upstream: async () => fake.launch, state: async () => ({ state: 'ready' }), noteFailure: async () => {} },
+      on: () => () => {},
+      browser: { upstream: async () => fake.launch, state: async () => ({ state }), noteFailure: async () => {} },
     } as unknown as ServiceContext;
+    let state: BrowserState = 'ready';
     const kit = { context: withBrowser, dataDir: context.dataDir, now: () => 1_000, entry: () => ({ id: suite.id, folder: suite.folder }), connect: {}, changed: () => {}, toolWaitMs: 300 } as unknown as RunKit;
     const options = { suiteId: suite.id, suite: loaded.suite, folder: realpathSync.native(suite.folder), upstreams: [], effective: effectiveSafety(null, safetySettings(loaded.suite)) };
     const record = { id: 'run-ask', suiteId: suite.id, status: 'running' } as unknown as RunRecord;
@@ -601,6 +603,9 @@ describe('browser-ready: the person in the browser, and big pages', () => {
     try {
       // An agent's permission prompt for it is answered allow, like Playwright's tools: it's the browser server's own.
       expect(proxy.owns('claude', 'mcp__browser__browser_ask_person')).toBe(true);
+      // A chat answers allow for the browser server's tools only (by name), as runs do.
+      expect(proxy.owns('claude', 'mcp__browser__browser_ask_person', 'browser')).toBe(true);
+      expect(proxy.owns('claude', 'mcp__browser__browser_ask_person', 'crm')).toBe(false);
       const task = { task: 'Sign in to GitHub' };
       const waiting = await tools.call('browser_ask_person', task);
       expect(waiting.text).toMatch(/^Waiting for the person to do this in their browser and press Done: Sign in to GitHub\. .*browser_ask_person again/);
@@ -616,6 +621,19 @@ describe('browser-ready: the person in the browser, and big pages', () => {
       expect((await behind).text).toHaveLength(BROWSER_RESULT_MAX);
       // A chat has the person right there: its agent asks with a Done button.
       expect((await chat.call('browser_ask_person', task)).text).toMatch(/in the “Desk” tab group: Sign in to GitHub\. Then offer a Done button with chat_buttons/);
+
+      // A chat's browser call before the browser is set up shows the setup card once and waits, then goes on by itself.
+      state = 'install';
+      let cards = 0;
+      const setupProxy = await openProxy(withBrowser, { ...options, label: 'chat:setup', showBrowserSetup: async () => void (cards += 1) });
+      const setupChat = await proxied(setupProxy.servers[0]!);
+      const waiting2 = setupChat.call('browser_snapshot', {});
+      for (let tries = 0; cards === 0 && tries < 100; tries += 1) await new Promise((done) => setTimeout(done, 20));
+      expect(cards).toBe(1);
+      state = 'test';
+      expect((await waiting2).text).toHaveLength(BROWSER_RESULT_MAX);
+      await setupChat.client.close();
+      await setupProxy.close();
     } finally {
       await tools.client.close();
       await chat.client.close();

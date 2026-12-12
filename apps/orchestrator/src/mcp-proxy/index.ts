@@ -61,6 +61,9 @@ interface Scope {
   stale: Set<string>;
   /** The browser launch its connection started with, to start a fresh one once the setup changed. */
   browserLaunch: string | null;
+  /** A chat's way to show the browser setup card, and whether it showed it already. */
+  showBrowserSetup: (() => Promise<void>) | null;
+  setupShown: boolean;
   /**
    * browser-ready: the last thing an agent asked the person to do in their browser, so a repeat call picks it up, until
    * a browser call starts after its Done.
@@ -84,7 +87,7 @@ function noteListed(scope: Scope, server: string, tools: McpToolDescription[]): 
 }
 
 function newScope(context: ServiceContext, options: { suiteId: string; suite: Suite; folder: string; effective: EffectiveSafety; run: ProxyRun | null }): Scope {
-  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set(), browserLaunch: null, lastAsk: null };
+  return { ...options, context, specs: new Map(), conns: new Map(), refs: 0, closed: false, flights: createReentry<ToolResult>(), taken: new Set(), stale: new Set(), browserLaunch: null, lastAsk: null, showBrowserSetup: null, setupShown: false };
 }
 
 function connect(scope: Scope, server: string): Promise<Upstream> {
@@ -388,7 +391,9 @@ async function browserReady(scope: Scope, tool: string, signal: AbortSignal): Pr
     const state = context.browser ? (await context.browser.state().catch(() => null))?.state : null;
     if (browserConnected(state) || pass === 2) break;
     if (!run) {
-      return toolFailure("Halfdesk: the person's browser isn't connected yet. Call browser_setup to show them the setup card, and wait for them to finish it before you use the browser.");
+      const waited = await chatBrowserWait(scope, signal);
+      if (waited) return waited;
+      break;
     }
     const waiting = connectFirst(run.kit, run.record, run.state, { before: `${BROWSER_SERVER}: ${tool}`, browser: true });
     const held = await connectHold(run, signal, waiting);
@@ -396,6 +401,49 @@ async function browserReady(scope: Scope, tool: string, signal: AbortSignal): Pr
   }
   if (scope.browserLaunch && scope.browserLaunch !== JSON.stringify(await browserSpec(scope).catch(() => null))) dropBrowser(scope);
   return null;
+}
+
+/** How long a chat's browser call waits for the person to set the browser up before it answers. */
+const CHAT_SETUP_MS = 100_000;
+
+/**
+ * browser-ready: a chat's browser call before the browser is set up. The chat shows its setup card (once), and the call
+ * waits for the person to set it up, then goes on by itself (null). If they take longer, the agent hears that the card
+ * is there and to call again. Without a card to show, it's told to show it.
+ */
+async function chatBrowserWait(scope: Scope, signal: AbortSignal): Promise<ToolResult | null> {
+  const { context } = scope;
+  if (!scope.showBrowserSetup) {
+    return toolFailure("Halfdesk: the person's browser isn't connected yet. Call browser_setup to show them the setup card, and wait for them to finish it before you use the browser.");
+  }
+  if (!scope.setupShown) {
+    scope.setupShown = true;
+    await scope.showBrowserSetup().catch(() => {});
+  }
+  const connected = async () => browserConnected(context.browser ? (await context.browser.state().catch(() => null))?.state : null);
+  const done = await new Promise<boolean>((resolve) => {
+    let ended = false;
+    const end = (value: boolean) => {
+      if (ended) return;
+      ended = true;
+      off();
+      clearInterval(poll);
+      clearTimeout(late);
+      resolve(value);
+    };
+    const check = () => void connected().then((yes) => yes && end(true));
+    const off = context.on((event) => event.name === 'browser.changed' && check());
+    const poll = setInterval(check, 2_000);
+    const late = setTimeout(() => end(false), CHAT_SETUP_MS);
+    signal.addEventListener('abort', () => end(false), { once: true });
+  });
+  if (done) {
+    scope.setupShown = false;
+    return null;
+  }
+  return toolFailure(
+    "Halfdesk: the person's browser isn't connected yet. The setup card is in the chat: tell them in one sentence to add Halfdesk's extension there, then call this again with the same arguments.",
+  );
 }
 
 async function serverTools(scope: Scope, server: string): Promise<BridgeTool[]> {
@@ -419,7 +467,7 @@ export interface McpProxy {
   /** The proxied servers to pass to the agent: each an http server on 127.0.0.1 under its own name, with a session token. */
   servers: McpLaunch[];
   /** Whether a permission event's tool is one of these servers' (it's answered allow: the proxy is the policy). */
-  owns(agentId: AgentId, toolName: string): boolean;
+  owns(agentId: AgentId, toolName: string, server?: string): boolean;
   close(): Promise<void>;
 }
 
@@ -434,6 +482,8 @@ export interface ProxyOptions {
   label: string;
   /** The run whose gates apply (its connections are shared by its sessions); none for the chat. */
   run?: ProxyRun;
+  /** browser-ready, a chat: shows the browser setup card in the chat, for a browser call before it's connected. */
+  showBrowserSetup?: () => Promise<void>;
   /** What applies now (`effectiveFor`), when the caller has it. */
   effective?: EffectiveSafety;
 }
@@ -458,6 +508,7 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
     }
   } else {
     scope = newScope(context, { suiteId, suite, folder, run: null, effective: options.effective ?? (await effectiveFor(context.dataDir, suiteId, suite)) });
+    scope.showBrowserSetup = options.showBrowserSetup ?? null;
   }
   const own = scope;
   own.refs += 1;
@@ -475,8 +526,8 @@ export async function openProxy(context: ServiceContext, options: ProxyOptions):
   let closed = false;
   return {
     servers: accesses.map((access) => access.launch),
-    owns(agentId, toolName) {
-      return names.some((name) => (listedTools(context, suiteId)[name] ?? []).some((tool) => agentToolName(agentId, tool.name, name) === toolName));
+    owns(agentId, toolName, server) {
+      return names.some((name) => (!server || name === server) && (listedTools(context, suiteId)[name] ?? []).some((tool) => agentToolName(agentId, tool.name, name) === toolName));
     },
     async close() {
       if (closed) return;
