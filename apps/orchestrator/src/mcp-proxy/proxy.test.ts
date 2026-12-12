@@ -599,6 +599,8 @@ describe('browser-ready: the person in the browser, and big pages', () => {
     const chatProxy = await openProxy(withBrowser, { ...options, label: 'chat:ask' });
     const chat = await proxied(chatProxy.servers[0]!);
     try {
+      // An agent's permission prompt for it is answered allow, like Playwright's tools: it's the browser server's own.
+      expect(proxy.owns('claude', 'mcp__browser__browser_ask_person')).toBe(true);
       const task = { task: 'Sign in to GitHub' };
       const waiting = await tools.call('browser_ask_person', task);
       expect(waiting.text).toMatch(/^Waiting for the person to do this in their browser and press Done: Sign in to GitHub\. .*browser_ask_person again/);

@@ -94,7 +94,8 @@ function connect(scope: Scope, server: string): Promise<Upstream> {
     conn = launchOf(scope, server)
       .then((spec) => connectUpstream(spec, scope.folder, env))
       .then((upstream) => {
-      noteListed(scope, server, upstream.tools);
+      // Halfdesk's own browser tool is the server's too: its calls are answered allow like Playwright's.
+      noteListed(scope, server, isBrowser(scope, server) ? [{ name: ASK_TOOL_SPEC.name, annotations: { readOnlyHint: true } }, ...upstream.tools] : upstream.tools);
       // Closed while it connected: nobody will use it.
       if (scope.closed) void upstream.close();
       return upstream;
