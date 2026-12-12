@@ -317,6 +317,9 @@ export const MARKET_HTTP = {
   rollout: 'PATCH /admin/updates/:channel/rollout',
   /** The update feed, electron-builder's own layout: `latest.yml`, `latest-mac.yml`, `latest-linux.yml`, installers. */
   feed: 'GET /updates/:channel/:file',
+  /** `BrowserExtensionListing`: whether the browser extension is live in the Chrome Web Store, and the owner's switch. */
+  browserExtension: 'GET /v1/browser-extension',
+  setBrowserExtension: 'PUT /admin/browser-extension',
 } as const;
 
 // ---- The app's own methods (the UI and the chat, on the orchestrator) ----

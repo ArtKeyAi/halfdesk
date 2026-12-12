@@ -24,6 +24,8 @@ function statusOf(status: BrowserStatus): { tone: StatusTone; label: string } {
     case 'no-browser':
       return { tone: needed ? 'waiting' : 'idle', label: 'Browser not found' };
     default:
+      // Nothing waits for the person while the store approves the extension.
+      if (!status.extension && status.install.storeWaiting) return { tone: 'idle', label: 'Waiting for store approval' };
       return { tone: needed ? 'waiting' : 'idle', label: status.extension ? 'Found the extension, not connected yet' : 'Not set up' };
   }
 }

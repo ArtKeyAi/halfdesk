@@ -14,9 +14,10 @@ export function useBrowser() {
   const [status, setStatus] = useState<BrowserStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const read = useCallback(async () => {
+  /** `checkStore`: the setup was just shown, so the orchestrator also asks the server about the store listing. */
+  const read = useCallback(async (checkStore = false) => {
     try {
-      setStatus(await call('browser.status', {}));
+      setStatus(await call('browser.status', checkStore === true ? { checkStore: true } : {}));
       setError(null);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -24,7 +25,7 @@ export function useBrowser() {
   }, []);
 
   useEffect(() => {
-    void read();
+    void read(true);
     const off = listen((event) => {
       if (event.name === 'browser.changed') setStatus(event.payload);
     });

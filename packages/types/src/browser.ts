@@ -77,11 +77,12 @@ export const BrowserStatus = z.object({
   lastTest: BrowserTest.nullable(),
   state: BrowserState,
   /**
-   * How to install: the store page for the browser in use once the extension is published, else the unpacked
-   * extension's folder for "Load the Halfdesk extension" (the extensions page → Developer mode → Load unpacked), and
-   * that page's address in this browser.
+   * How to install: the store page for the browser in use once the extension is live there; `storeWaiting` while it's
+   * listed but waiting for the store's approval (the server's switch, `BrowserExtensionListing`), when the setup says
+   * so in place of the button; else the unpacked extension's folder for "Load the Halfdesk extension" (the extensions
+   * page → Developer mode → Load unpacked), and that page's address in this browser.
    */
-  install: z.object({ storeUrl: z.string().nullable(), folder: z.string().nullable(), extensionsPage: z.string() }),
+  install: z.object({ storeUrl: z.string().nullable(), storeWaiting: z.boolean(), folder: z.string().nullable(), extensionsPage: z.string() }),
   /** The suites that declare `browser:`. */
   usedBy: z.array(z.object({ suiteId: SuiteId, name: z.string() })),
 });
@@ -129,11 +130,22 @@ export function browserStoreUrl(browser: BrowserKind, stores: BrowserStoreIds = 
   return stores.chrome ? `https://chromewebstore.google.com/detail/${stores.chrome}` : null;
 }
 
+/**
+ * The server's switch for the store listing (`GET /v1/browser-extension`, set on the admin page): off until Google
+ * approves the extension, so the setup doesn't open a blank store page. A build without a server counts it as on.
+ */
+export const BrowserExtensionListing = z.object({ storeLive: z.boolean() });
+export type BrowserExtensionListing = z.infer<typeof BrowserExtensionListing>;
+
 /** The browser's extensions page, where an unpacked extension is loaded. */
 export const extensionsPage = (browser: BrowserKind) => `${browser === 'msedge' ? 'edge' : browser === 'brave' ? 'brave' : 'chrome'}://extensions`;
 
 export const browserApi = {
-  'browser.status': { params: z.object({}), result: BrowserStatus },
+  /**
+   * `checkStore`: the setup is being shown, so the orchestrator also asks the server whether the extension is live in
+   * the store; a changed answer comes as `browser.changed`.
+   */
+  'browser.status': { params: z.object({ checkStore: z.boolean().optional() }), result: BrowserStatus },
   /** The browser's profile folders, by name only. */
   'browser.profiles': { params: z.object({ browser: BrowserKind }), result: z.object({ found: z.boolean(), profiles: z.array(BrowserProfile) }) },
   /**

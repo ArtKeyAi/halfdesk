@@ -47,7 +47,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
       code,
       lastTest,
       state,
-      install: { storeUrl: null, folder, extensionsPage: extensionsPage(inUse()) },
+      install: { storeUrl: null, storeWaiting: false, folder, extensionsPage: extensionsPage(inUse()) },
       usedBy,
     };
   };

@@ -63,6 +63,7 @@ import { createDevMode } from './devmode';
 import { createDevLogs } from './devmode/log';
 import { appInfoFromEnv, createAgentAccess, type AppInfo } from './agent-access';
 import { createBrowser } from './browser';
+import { openStoreSwitch } from './browser/store-switch';
 
 export interface ServiceOptions {
   /** Called after the shutdown request has been answered and every agent has stopped. */
@@ -197,7 +198,11 @@ export function createService({
   context.catalog = catalog.current;
   // M10: the person's own browser for suites with `browser:` (the proxy starts its server; its setup is Settings → Browser).
   // M12: its extension pairs through a native messaging host run by the app's binary; only the installed app registers it.
-  const browser = createBrowser(context, { app: { exe: app.exe, version: app.version, packaged: process.env['HALFDESK_APP_PACKAGED'] === '1' } });
+  // Its store listing waits for the server's switch until Google approves it.
+  const browser = createBrowser(context, {
+    app: { exe: app.exe, version: app.version, packaged: process.env['HALFDESK_APP_PACKAGED'] === '1' },
+    store: openStoreSwitch({ dataDir, serverUrl: serverUrlOf(marketOptions?.env ?? process.env) }),
+  });
   context.browser = browser;
   // M6d: the old suites' app data goes once, before the suites load (its notice: `cleanupLegacy(…).notice`).
   cleanupLegacy(dataDir);

@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { Button, cn, Dialog, DialogContent, DialogDescription, DialogTitle } from '@halfdesk/ui';
 import { panel } from '@/chat/action-cards';
 import { call } from '@/lib/data';
+import type { Mark } from '@/suites/describe';
 import { StatusMark } from '@/suites/status-mark';
 import { BrowserSteps } from './browser-setup';
 import { browserConnected, browserName, useBrowser } from './use-browser';
@@ -34,12 +35,19 @@ export function BrowserSetupCard({ suiteId, className }: { suiteId: string | nul
   const suiteName = useSuiteName(suiteId);
   const connected = browserConnected(browser.status);
   const name = browser.status ? browserName(browser.status.browser) : 'your browser';
+  // Nothing waits for the person while the store approves the extension.
+  const storeWaiting = browser.status?.state === 'install' && browser.status.install.storeWaiting;
+  const mark: Mark = connected
+    ? { tone: 'idle', done: true, label: 'Connected' }
+    : storeWaiting
+      ? { tone: 'idle', label: 'Waiting for store approval' }
+      : { tone: 'waiting', label: 'Waiting for you' };
 
   return (
     <section role="group" aria-labelledby={titleId} className={cn(panel, className)}>
       <p className="flex items-center gap-2 text-caption text-fg-secondary">
-        <StatusMark mark={connected ? { tone: 'idle', done: true, label: 'Connected' } : { tone: 'waiting', label: 'Waiting for you' }} />
-        {connected ? 'Connected' : 'Waiting for you'}
+        <StatusMark mark={mark} />
+        {mark.label}
       </p>
       <h3 id={titleId} className="mt-2 text-body font-medium text-fg">
         {connected ? 'Your browser' : 'Set up your browser'}

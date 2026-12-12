@@ -1,5 +1,5 @@
 import type { BrowserStatus } from '@halfdesk/types';
-import { Check, CircleAlert, Copy, ExternalLink, Plug } from 'lucide-react';
+import { Check, CircleAlert, Clock, Copy, ExternalLink, Plug } from 'lucide-react';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { Button, cn, Input, LoadingButton, Notice, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
@@ -10,8 +10,9 @@ import { browserName, browserShortName, defaultNote, useBrowser, type BrowserWat
 /**
  * M10, M12: the browser setup, one calm stepper wherever it's needed (Settings → Browser, the just-in-time popup, the
  * setup chat's connect step, the chat's card, a Connect row, an old run's dialog). Two steps:
- * 1. Install Halfdesk's extension: "Add to Chrome" once it's in the store, until then "Load the Halfdesk extension"
- *    (three short steps). It pairs with the app by itself, and the step ticks itself off on its hello.
+ * 1. Install Halfdesk's extension: "Add to Chrome" once it's live in the store; a calm note while the listing waits for
+ *    the store's approval (the server's switch); without a store id, "Load the Halfdesk extension" (three short steps).
+ *    It pairs with the app by itself, and the step ticks itself off on its hello, whatever the store says.
  * 2. Test it: one tab opens in the suite's tab group. Optional: a paired extension already counts as connected.
  * "Use a connection code instead" is the hidden fallback for when a policy blocks the pairing: the code goes from a
  * password field straight to the keychain. Every change comes from the service's answer.
@@ -42,6 +43,8 @@ function currentStep(status: BrowserStatus): number {
 
 const DONE: Mark = { tone: 'idle', done: true, label: 'Done' };
 const NOT_YET: Mark = { tone: 'idle', label: 'Not yet' };
+/** Nothing waits for the person while the store approves the extension. */
+const STORE_WAITING: Mark = { tone: 'idle', label: 'Waiting for store approval' };
 
 interface SetupProps {
   /** The suite the test's tab group is named after; none: "Halfdesk". */
@@ -97,7 +100,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
   // Paired before, but a run or the test couldn't reach it: it may have been removed or turned off, so the way to add
   // it shows again (it reconnects by itself once it's back).
   const reconnect = status.state === 'failed' && !!status.paired;
-  const { storeUrl, folder, extensionsPage } = status.install;
+  const { storeUrl, storeWaiting, folder, extensionsPage } = status.install;
   const note = defaultNote(status);
   // Not here: back to automatic when a picked browser is missing, else nothing to switch to.
   const fallback = status.pick !== null && status.installed.length > 0;
@@ -121,20 +124,24 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
   const errorAt = (where: Where) => (error?.where === where ? <Notice tone="failed" className="mt-2">{error.text}</Notice> : null);
 
   // Amber only where the browser is needed now (the surface gives it the primary): otherwise nothing waits for you.
-  const installMark: Mark = reconnect ? { tone: 'idle', label: 'Not connected' } : installed ? DONE : step === 0 ? (primary ? { tone: 'waiting', label: 'Waiting for you' } : { tone: 'idle', label: 'Next' }) : NOT_YET;
+  const installMark: Mark = reconnect ? { tone: 'idle', label: 'Not connected' } : installed ? DONE : step === 0 && storeWaiting ? STORE_WAITING : step === 0 ? (primary ? { tone: 'waiting', label: 'Waiting for you' } : { tone: 'idle', label: 'Next' }) : NOT_YET;
   // Never amber: runs don't wait for the test. Red only for a failed one.
   const testMark: Mark =
     status.state === 'ready' ? DONE : status.state === 'failed' ? { tone: 'failed', label: 'Failed' } : step === 1 ? { tone: 'idle', label: 'Next' } : NOT_YET;
 
   const installText = reconnect
-    ? `Halfdesk couldn’t reach the extension. If you removed it or turned it off in ${name}, add it again: it reconnects by itself.`
+    ? storeWaiting
+      ? `Halfdesk couldn’t reach the extension. If you turned it off in ${name}, turn it on again: it reconnects by itself.`
+      : `Halfdesk couldn’t reach the extension. If you removed it or turned it off in ${name}, add it again: it reconnects by itself.`
     : installed
     ? status.paired
       ? 'Halfdesk extension connected.'
       : 'Connected with a connection code.'
     : step === 0 && storeUrl && opened
       ? `Click Add to ${short} in the page that opened in ${name}. This step ticks itself off once it’s connected.`
-      : step === 0 && !storeUrl && folder
+      : step === 0 && storeWaiting
+        ? `Halfdesk’s free extension lets agents work in ${name}, signed in as you.`
+        : step === 0 && !storeUrl && folder
         ? `${short} loads it from this computer, in three steps. This step ticks itself off once it’s connected.`
         : `Halfdesk’s free extension lets agents work in ${name}, signed in as you. It connects by itself, nothing to copy.`;
 
@@ -162,7 +169,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
       <ol className="relative flex flex-col gap-4">
         <Step
           mark={installMark}
-          title={storeUrl ? 'Add the Halfdesk extension' : 'Load the Halfdesk extension'}
+          title={storeUrl || storeWaiting ? 'Add the Halfdesk extension' : 'Load the Halfdesk extension'}
           text={installText}
           fresh={installed && waited && !reconnect}
           action={
@@ -175,8 +182,15 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
             )
           }
         >
+          {(step === 0 || reconnect) && storeWaiting && (
+            // In place of "Add to …", whose store page is blank until Google approves the listing. Never a wall.
+            <Notice icon={Clock} className="mt-2">
+              The Halfdesk extension is waiting for Chrome Web Store approval. Suites work without your browser until then.
+            </Notice>
+          )}
           {(step === 0 || reconnect) &&
             !storeUrl &&
+            !storeWaiting &&
             (folder ? (
               <LoadSteps browser={status.browser} address={extensionsPage} folder={folder} />
             ) : (

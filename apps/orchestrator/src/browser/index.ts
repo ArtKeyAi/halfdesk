@@ -25,6 +25,7 @@ import { registerHost } from './host';
 import { browserLaunch, browserState, playwrightCli, sessionColor, tokenEntry, tokenOf } from './launch';
 import { findBrowser, installedBrowsers, listProfiles, realLocate, testBrowser, type LocateDeps } from './locate';
 import { openPairing, type Pairing } from './pairing';
+import type { StoreSwitch } from './store-switch';
 
 /**
  * M10, M12: the person's own browser for suites that declare `browser:`. One browser and profile for the app (Settings →
@@ -116,7 +117,12 @@ export interface BrowserDeps {
   extensionFolder?: () => string | null;
   /** The system's default browser (tests); by default read from the system. */
   systemDefault?: () => Promise<DefaultBrowser | null>;
+  /** Whether the extension is live in the store (the server's switch); by default it is. */
+  store?: StoreSwitch;
 }
+
+/** The chat's answer while the store listing waits for approval (the setup card says it in its own words). */
+const STORE_WAITING = "Halfdesk's browser extension is waiting for Chrome Web Store approval, so there's nothing to add yet. Suites work without the browser until then.";
 
 function openDetached(executable: string, args: string[]): void {
   const child = spawn(executable, args, { detached: true, stdio: 'ignore', windowsHide: false, shell: false });
@@ -151,6 +157,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   const app = deps.app ?? { exe: null, version: '0.0.0', packaged: false };
   const extensionFolder = deps.extensionFolder ?? (() => shippedExtension(app.packaged));
   const readDefault = deps.systemDefault ?? (() => readDefaultBrowser(locate.platform, locate.env));
+  const store = deps.store ?? { live: () => true, refresh: async () => false };
   let usedBy: BrowserStatus['usedBy'] | null = null;
   context.on((event) => {
     if (event.name === 'suites.changed') usedBy = null;
@@ -221,6 +228,8 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     const inFolder = profiles.some((item) => (profile ? item.dir === profile : true) && item.extension);
     const code = (await savedCode(browser, profile)) !== null;
     const lastTest = saved?.lastTest ?? null;
+    const listed = browserStoreUrl(browser);
+    const live = store.live();
     return {
       browser,
       pick,
@@ -234,7 +243,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       code,
       lastTest,
       state: browserState(found, paired !== null, code, lastTest),
-      install: { storeUrl: browserStoreUrl(browser), folder: extensionFolder(), extensionsPage: extensionsPage(browser) },
+      install: { storeUrl: live ? listed : null, storeWaiting: !live && listed !== null, folder: extensionFolder(), extensionsPage: extensionsPage(browser) },
     };
   }
 
@@ -385,7 +394,15 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   };
 
   const handlers: Handlers = {
-    'browser.status': () => status(),
+    'browser.status': ({ checkStore }) => {
+      // The setup is being shown: ask the server too, and let the card know if the answer moved it.
+      if (checkStore) {
+        void store.refresh().then((moved) => {
+          if (moved) void changed().catch((error: unknown) => log(`couldn't tell the app about the store (${(error as Error).message}).`));
+        });
+      }
+      return status();
+    },
     'browser.profiles': ({ browser }) => ({ found: findBrowser(browser, locate) !== null, profiles: listProfiles(browser, locate) }),
     'browser.setProfile': async ({ browser, profile }) => {
       await save({ pick: browser, profile });
@@ -396,6 +413,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       // another program (checked live, it opens a new tab), so the setup shows the address to paste instead.
       const { browser } = await current();
       const url = browserStoreUrl(browser);
+      if (url && !store.live()) throw new RpcError('unavailable', STORE_WAITING);
       if (!url) throw new RpcError('unavailable', `Halfdesk's extension isn't in the store yet. Load it from ${extensionsPage(browser)}: turn on Developer mode, then Load unpacked.`);
       await openPage(url);
       return status();
@@ -437,6 +455,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     // Runs and chats work in the background: the person keeps working while an agent uses their browser.
     upstream: ({ suiteId, suiteName, vision }) => launchFor({ name: suiteName, color: sessionColor(suiteId), vision, background: true, key: suiteId, unpaired: true }),
     async start() {
+      void store.refresh();
       pairing ??= openPairing({ dataDir: context.dataDir, onHello: hello, log }).catch((error: unknown) => {
         log(`couldn't listen for the extension (${(error as Error).message}).`);
         return null;

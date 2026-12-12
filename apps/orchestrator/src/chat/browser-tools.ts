@@ -33,8 +33,9 @@ const browserName = (browser: BrowserKind) => BROWSER_NAMES[browser];
 function forChat(status: BrowserStatus) {
   const next: Record<BrowserStatus['state'], string> = {
     'no-browser': `${browserName(status.browser)} isn't on this computer: pick another browser (browser_set_profile) or install one.`,
-    install:
-      "Step 1: install Halfdesk's browser extension; it pairs with Halfdesk by itself, nothing to copy (browser_setup shows the card; browser_open_store opens the page to add it).",
+    install: status.install.storeWaiting
+      ? "Halfdesk's browser extension is waiting for Chrome Web Store approval, so there's nothing to add yet: suites work without the browser until then. Don't ask the person to install it; browser_setup shows the card, which says so and ticks itself off if they load the extension by hand."
+      : "Step 1: install Halfdesk's browser extension; it pairs with Halfdesk by itself, nothing to copy (browser_setup shows the card; browser_open_store opens the page to add it).",
     test: 'Connected: suites can use the browser. Step 2: test it (browser_test) to see a tab open in its group.',
     ready: 'Ready: suites can use the browser.',
     failed: "The last connection failed: show the setup card (browser_setup) so the person can check the extension is on, then test it (browser_test).",
@@ -86,7 +87,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_open_store',
       description:
-        "Step 1: opens Halfdesk's browser extension's store page (Add to Chrome, Edge or Brave) in the person's browser and profile. While it isn't published this refuses: the setup card shows how to load it from the browser's extensions page.",
+        "Step 1: opens Halfdesk's browser extension's store page (Add to Chrome, Edge or Brave) in the person's browser and profile. While it isn't published, or waits for the store's approval, this refuses: the setup card says what to do.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         yours();
