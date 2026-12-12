@@ -4,6 +4,15 @@ A running log of progress and decisions. Newest entries at the bottom of the log
 
 ## Now
 
+- **One website: halfdesk.io, from `halfdesk website\web`; the server's old `site\` is gone** (2026-12-13,
+  `suites\_fixes\website-migration-brief.md`; your words: "remove the old website next to the server and migrate to the
+  next js website in the halfdesk website folder"). The website already had every page and address of the old site
+  (`/suites`, `/suites/<slug>`, `/publishers/<handle>`, `/download`, sitemap, robots); it gained what the old one still
+  did better (each category's own title and canonical, a Try again that fetches again, 404s for missing suites, the
+  download test and the worst-case API). The app's links already point at halfdesk.io. The server README's "Removing
+  the old site" has the steps for the server, if a copy still runs there. Status:
+  `suites\_fixes\status\website-migration.md`.
+
 - **M9, a chat that does more and asks less: on `main`, not in an installer release yet** (2026-12-10,
   `suites\_fixes\m9-chat-brief.md`; your words: "The app chat is locked in Manual. fix that it should be exactly like
   the rest of the stuff", "About 25 actions always show a confirm card, make those as minimum as possible", "allow
