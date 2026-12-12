@@ -50,7 +50,13 @@ This writes `release/halfdesk-browser-<version>.zip`, the store upload: `manifes
      app on their computer). Certify the three statements (not sold, not used for unrelated purposes, not for credit).
      Privacy policy URL: Halfdesk's privacy page on the website.
 6. **Submit for review.** The `debugger` permission and `<all_urls>` mean an in-depth review, which can take some
-   days.
+   days. Meanwhile the store page is blank, so apps with a server show "The Halfdesk extension is waiting for Chrome
+   Web Store approval" in place of "Add to Chrome" (the server's switch is off by default). A copy loaded by hand still
+   pairs, and its step ticks itself off.
+7. **Once Google approves it,** open the store page to check it shows the extension, then turn the switch on: the
+   admin page → Releases → Browser extension → **Live on the Chrome Web Store** (`PUT /admin/browser-extension`).
+   Every Halfdesk shows "Add to Chrome", "Add to Edge" or "Add to Brave" the next time its browser setup opens, with no
+   app release. A build without a server shows the button from the start.
 
 ## 3. Edge
 
