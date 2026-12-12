@@ -37,6 +37,29 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     an answer; a live progress card for runs the chat starts, and a notification when one ends.
   - **Checked** on a test instance built from `main` (screenshots in `suites\_fixes\m9-shots\`).
 
+- **Browser ready: your main browser, nothing to copy, ready for the Chrome Web Store: on `main`, not in an installer
+  release yet** (2026-12-12, `suites\_fixes\browser-ready-brief.md`; your words: "ok we will use our extension but
+  make sure it works as i asked", "are you sure that half desk now is using the main user browser ?", "don't make using
+  browser is a must … just give it helpfull hints for usecases").
+  - **Automatic is your default browser** (Windows reads the https choice; macOS and Linux their own setting), Brave
+    included. Brave on Windows reads Chrome's registration, checked live; Vivaldi, Opera and Arc aren't supported
+    (broken or missing tab groups, Arc ends this month). A default Halfdesk can't use (Firefox, Safari) gets one plain
+    line, then an installed supported browser.
+  - **Ready to publish:** the store id is one line (`BROWSER_STORE_IDS`); Install becomes Add to Chrome, Edge or Brave
+    and opens the store in that browser. The walk-through with every field's text, the images and the zip are in
+    `suites\_fixes\reports\extension-publish.md`; the website's privacy page has the extension section (pushed, not
+    deployed).
+  - **When a site needs you** (sign in, a CAPTCHA, a code), the agent asks through Halfdesk: the popup says what to do
+    and in which tab group, you do it and press Done, and the run goes on. In a chat it asks there with a Done button.
+  - **Background tabs:** screenshots of an idle background tab never answered (checked in a visible browser); the
+    extension now paints the tab for its screenshot, without bringing it forward. A page's text over 30,000 characters
+    is cut with a note, and agents are told their tab isn't the one you see.
+  - **A chat that needs the browser** shows the setup card and goes on by itself once it's connected, and its browser
+    clicks ask nothing, as in runs.
+  - **Checked** on test instances with throwaway profiles (Brave, Edge, Chrome's program, Playwright's Chromium), never
+    your browsers: the three scenarios, a scheduled run, two profiles, the store flow with a fake id. Screenshots in
+    `suites\_fixes\browser-ready-shots\`.
+
 - **M12, the browser with no code to copy: on `main`, not in an installer release yet** (2026-12-10,
   `suites\_fixes\m12-browser-brief.md`; your words: "find a way to not make the user copy the token he should just
   install the extension then do the fixes and test", and earlier "we need no approval clicks").
