@@ -1,6 +1,6 @@
 # Halfdesk browser extension
 
-Lets Halfdesk's AI Suites work in the person's own Chrome or Edge, signed in as them, each suite in its own tab
+Lets Halfdesk's AI Suites work in the person's own Chrome, Edge or Brave, signed in as them, each suite in its own tab
 group. Halfdesk runs Playwright MCP with `--extension`, and this extension carries its commands to the tabs.
 
 It is a fork of the [Playwright Extension](https://github.com/microsoft/playwright/tree/main/packages/extension) 0.7.0

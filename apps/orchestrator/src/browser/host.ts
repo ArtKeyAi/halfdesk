@@ -1,46 +1,41 @@
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
-import { BROWSER_EXTENSION_IDS, BROWSER_HOST_NAME, type BrowserKind } from '@halfdesk/types';
+import { BROWSER_EXTENSION_IDS, BROWSER_HOST_NAME, BrowserKind } from '@halfdesk/types';
 import { defaultDataDir } from '../agent-access/connect';
 import hostSource from './halfdesk-browser-host.mjs?raw';
+import { HOST_PLACES, hostManifest, hostWrapper, windowsHostKey } from './host-files';
+import { PLACES } from './locate';
 
 /**
  * M12: the native messaging host's registration. The host script is kept at a stable path in the data folder
- * (`browser/host/`), next to one small wrapper per browser that runs it with the app's own binary as Node and tells it
- * which browser ran it, and a manifest that points at the wrapper. The browsers find the manifest through the registry
- * (Windows) or a file in their own folder (macOS, Linux), for the current user only.
+ * (`browser/host/`), next to one small wrapper per place that runs it with the app's own binary as Node and tells it
+ * which browser reads that place, and a manifest that points at the wrapper. The browsers find the manifest through the
+ * registry (Windows) or a file in their folder (macOS, Linux), for the current user only. The extension's hello names
+ * its browser itself, so a place several browsers read is fine.
  */
+
 
 export const HOST_DIR = join('browser', 'host');
 export const HOST_SCRIPT = 'halfdesk-browser-host.mjs';
-
-export interface HostManifest {
-  name: string;
-  description: string;
-  path: string;
-  type: 'stdio';
-  allowed_origins: string[];
-}
-
-/** Chrome's manifest for the host: it runs `path` for these extensions only. */
-export function hostManifest({ path, ids }: { path: string; ids: readonly string[] }): HostManifest {
-  return {
-    name: BROWSER_HOST_NAME,
-    description: 'Halfdesk: pairs its browser extension with the app on this computer.',
-    path,
-    type: 'stdio',
-    allowed_origins: ids.map((id) => `chrome-extension://${id}/`),
-  };
-}
 
 /** Where one browser looks for the host: a registry key whose default value is the manifest's path, or the manifest file. */
 export type HostTarget = { browser: BrowserKind; registry: string } | { browser: BrowserKind; file: string };
 
 /**
- * Where to register. The installed app: Chrome and Edge, for this user. A test instance: its test browser only
- * (Playwright's Chromium reads Chromium's key on Windows, and its own user data folder elsewhere), never Chrome's or
- * Edge's real places; without a test browser, nowhere. A development run: nowhere.
+ * A test instance's host name and which browser its test browser stands in for (`HALFDESK_TEST_HOST_NAME`,
+ * `HALFDESK_TEST_BROWSERS`' first), so a check with a real browser's program and a throwaway profile never writes the
+ * app's own registration.
+ */
+const testInstance = (env: NodeJS.ProcessEnv) => env['HALFDESK_TEST_INSTANCE'] === '1';
+export const hostName = (env: NodeJS.ProcessEnv) => (testInstance(env) && env['HALFDESK_TEST_HOST_NAME']) || BROWSER_HOST_NAME;
+const testKind = (env: NodeJS.ProcessEnv): BrowserKind => BrowserKind.catch('chrome').parse((env['HALFDESK_TEST_BROWSERS'] ?? 'chrome').split(',')[0]?.trim());
+
+/**
+ * Where to register. The installed app: `HOST_PLACES`, for this user. A test instance: its test browser only
+ * (Playwright's Chromium reads Chromium's key on Windows, or the key `HALFDESK_TEST_HOST_KEY` names, and its own user
+ * data folder elsewhere), never a real browser's place under the app's host name; without a test browser, nowhere. A
+ * development run: nowhere.
  */
 export function registrationTargets({
   platform,
@@ -55,47 +50,21 @@ export function registrationTargets({
   packaged: boolean;
   test: { userData: string } | null;
 }): HostTarget[] {
-  const file = `${BROWSER_HOST_NAME}.json`;
-  if (env['HALFDESK_TEST_INSTANCE'] === '1') {
+  const name = hostName(env);
+  const file = `${name}.json`;
+  if (testInstance(env)) {
     if (!test) return [];
-    if (platform === 'win32') return [{ browser: 'chrome', registry: `HKCU\\Software\\Chromium\\NativeMessagingHosts\\${BROWSER_HOST_NAME}` }];
-    return [{ browser: 'chrome', file: posix.join(test.userData, 'NativeMessagingHosts', file) }];
+    const browser = testKind(env);
+    if (platform === 'win32') return [{ browser, registry: `HKCU\\Software\\${env['HALFDESK_TEST_HOST_KEY'] || 'Chromium'}\\NativeMessagingHosts\\${name}` }];
+    return [{ browser, file: posix.join(test.userData, 'NativeMessagingHosts', file) }];
   }
   if (!packaged) return [];
-  if (platform === 'win32') {
-    return [
-      { browser: 'chrome', registry: `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${BROWSER_HOST_NAME}` },
-      { browser: 'msedge', registry: `HKCU\\Software\\Microsoft\\Edge\\NativeMessagingHosts\\${BROWSER_HOST_NAME}` },
-    ];
-  }
-  const folders =
-    platform === 'darwin'
-      ? { chrome: posix.join(home, 'Library', 'Application Support', 'Google', 'Chrome'), msedge: posix.join(home, 'Library', 'Application Support', 'Microsoft Edge') }
-      : { chrome: posix.join(env['XDG_CONFIG_HOME'] || posix.join(home, '.config'), 'google-chrome'), msedge: posix.join(env['XDG_CONFIG_HOME'] || posix.join(home, '.config'), 'microsoft-edge') };
-  return (['chrome', 'msedge'] as const).map((browser) => ({ browser, file: posix.join(folders[browser], 'NativeMessagingHosts', file) }));
-}
-
-/**
- * The wrapper a browser runs: the app's binary as Node on the host script, with which browser ran it, the allowed
- * extension ids, and the data folder when it isn't the default (a test instance). `.cmd` on Windows, `.sh` elsewhere.
- */
-export function hostWrapper(options: { platform: NodeJS.Platform; browser: BrowserKind; exe: string; script: string; ids: readonly string[]; dataDir: string | null }): { file: string; text: string } {
-  const { platform, browser, exe, script, ids, dataDir } = options;
-  const vars: [string, string][] = [
-    ['ELECTRON_RUN_AS_NODE', '1'],
-    ['HALFDESK_BROWSER_KIND', browser],
-    ['HALFDESK_BROWSER_IDS', ids.join(',')],
-    ...(dataDir ? [['HALFDESK_USER_DATA', dataDir] as [string, string]] : []),
-  ];
-  if (platform === 'win32') {
-    // `%` is the only character a quoted batch value can't hold as it is.
-    const batch = (value: string) => value.replace(/%/g, '%%');
-    const lines = ['@echo off', ...vars.map(([name, value]) => `set "${name}=${batch(value)}"`), `"${batch(exe)}" "${batch(script)}" %*`];
-    return { file: `halfdesk-browser-${browser}.cmd`, text: `${lines.join('\r\n')}\r\n` };
-  }
-  const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
-  const lines = ['#!/bin/sh', ...vars.map(([name, value]) => `export ${name}=${quote(value)}`), `exec ${quote(exe)} ${quote(script)} "$@"`];
-  return { file: `halfdesk-browser-${browser}.sh`, text: `${lines.join('\n')}\n` };
+  if (platform === 'win32') return HOST_PLACES.win32.map((browser) => ({ browser, registry: windowsHostKey(browser) }));
+  const root = platform === 'darwin' ? posix.join(home, 'Library', 'Application Support') : env['XDG_CONFIG_HOME'] || posix.join(home, '.config');
+  return HOST_PLACES[platform === 'darwin' ? 'darwin' : 'linux'].map((browser) => ({
+    browser,
+    file: posix.join(root, platform === 'darwin' ? PLACES[browser].macData : PLACES[browser].linuxData, 'NativeMessagingHosts', file),
+  }));
 }
 
 function writeIfChanged(file: string, text: string): void {
@@ -140,6 +109,7 @@ export async function registerHost(options: RegisterOptions): Promise<string[]> 
   writeIfChanged(script, hostSource);
   const targets = registrationTargets(options);
   if (targets.length === 0) return [];
+  const name = hostName(env);
   if (!appExe) throw new Error("this build doesn't know where the Halfdesk app is");
   const custom = samePath(dataDir, defaultDataDir(platform, env, options.home), platform) ? null : dataDir;
   const wrappers = new Map<BrowserKind, string>();
@@ -152,9 +122,9 @@ export async function registerHost(options: RegisterOptions): Promise<string[]> 
   }
   const placed: string[] = [];
   for (const target of targets) {
-    const manifest = `${JSON.stringify(hostManifest({ path: wrappers.get(target.browser)!, ids: BROWSER_EXTENSION_IDS }), null, 2)}\n`;
+    const manifest = `${JSON.stringify(hostManifest({ path: wrappers.get(target.browser)!, ids: BROWSER_EXTENSION_IDS, name }), null, 2)}\n`;
     if ('registry' in target) {
-      const file = join(dir, `${BROWSER_HOST_NAME}.${target.browser}.json`);
+      const file = join(dir, `${name}.${target.browser}.json`);
       writeIfChanged(file, manifest);
       const reg = join(env['SystemRoot'] || env['windir'] || 'C:\\Windows', 'System32', 'reg.exe');
       await run(reg, ['add', target.registry, '/ve', '/t', 'REG_SZ', '/d', file, '/f']);

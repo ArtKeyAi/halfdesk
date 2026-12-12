@@ -1,17 +1,12 @@
-import type { BrowserKind, BrowserProfile, BrowserStatus } from '@halfdesk/types';
+import { BROWSER_NAMES, type BrowserKind, type BrowserProfile, type BrowserStatus } from '@halfdesk/types';
 import { useEffect, useId, useState } from 'react';
 import { Notice, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, StatusDot, useInstant, type StatusTone } from '@halfdesk/ui';
 import { BrowserSteps } from '@/browser/browser-setup';
-import { useBrowser } from '@/browser/use-browser';
+import { browserName, browserShortName, defaultNote, useBrowser } from '@/browser/use-browser';
 import { call, errorMessage } from '@/lib/data';
 
-/** The select's value for the automatic profile (a select can't hold null). */
+/** The selects' value for automatic (a select can't hold null). */
 const AUTOMATIC = 'automatic';
-
-const browsers: Array<{ value: BrowserKind; label: string }> = [
-  { value: 'chrome', label: 'Google Chrome' },
-  { value: 'msedge', label: 'Microsoft Edge' },
-];
 
 /**
  * The section's one status line: grey until a suite needs the browser, then amber until the extension is in. Paired
@@ -34,7 +29,8 @@ function statusOf(status: BrowserStatus): { tone: StatusTone; label: string } {
 }
 
 /**
- * Settings → Browser (M10, M12): the browser and profile suites with `browser:` drive (Automatic by default), the
+ * Settings → Browser (M10, M12): the browser and profile suites with `browser:` drive (Automatic by default:
+ * browser-ready, the system's default browser when Halfdesk supports it, and the profile the person browses with), the
  * setup's two steps (install the extension, test it), and which suites use it. A connection code, the hidden fallback,
  * goes in only through the stepper's password field, and is forgotten there too.
  */
@@ -60,7 +56,7 @@ export function BrowserSection() {
     };
   }, [browser, status?.extension]);
 
-  const choose = async (next: { browser: BrowserKind; profile: string | null }) => {
+  const choose = async (next: { browser: BrowserKind | null; profile: string | null }) => {
     setError(null);
     try {
       set(await call('browser.setProfile', next));
@@ -70,6 +66,9 @@ export function BrowserSection() {
   };
 
   const shown = status ? statusOf(status) : null;
+  // Automatic first (naming the browser it uses now), then the supported browsers here, and a picked one that's gone.
+  const browserList = status ? [...new Set([...status.installed, ...(status.pick ? [status.pick] : [])])] : [];
+  const note = status ? defaultNote(status) : null;
   const withExtension = (profiles ?? []).filter((item) => item.extension).map((item) => item.dir);
   // A picked profile stays in the list even before its folder exists (a fresh browser), so the select never empties.
   const profileList =
@@ -81,7 +80,7 @@ export function BrowserSection() {
         Browser
       </h2>
       <p className="mt-0.5 text-body text-fg-secondary">
-        Suites that use your browser drive your own Chrome or Edge, signed in as you. Agents work in their own tab group, and nothing asks per click.
+        Suites that use your browser drive your own Chrome, Edge or Brave, signed in as you. Agents work in their own tab group, and nothing asks per click.
       </p>
 
       <div className="mt-5 flex items-start justify-between gap-6 border-t border-border pt-4">
@@ -102,14 +101,21 @@ export function BrowserSection() {
         </div>
         {status ? (
           <div className="flex shrink-0 gap-2">
-            <Select value={status.browser} onValueChange={(next) => next !== status.browser && void choose({ browser: next as BrowserKind, profile: null })}>
-              <SelectTrigger id={`${id}-kind`} aria-label="Browser" className="w-40" {...browserMenu.trigger}>
+            <Select
+              value={status.pick ?? AUTOMATIC}
+              onValueChange={(next) => {
+                const browser = next === AUTOMATIC ? null : (next as BrowserKind);
+                if (browser !== status.pick) void choose({ browser, profile: null });
+              }}
+            >
+              <SelectTrigger id={`${id}-kind`} aria-label="Browser" className="w-44" {...browserMenu.trigger}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent instant={browserMenu.instant} {...browserMenu.content}>
-                {browsers.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
+                <SelectItem value={AUTOMATIC}>Automatic ({status.pick ? 'default' : browserShortName(status.browser)})</SelectItem>
+                {browserList.map((kind) => (
+                  <SelectItem key={kind} value={kind}>
+                    {BROWSER_NAMES[kind]}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -118,7 +124,8 @@ export function BrowserSection() {
               value={status.profile ?? AUTOMATIC}
               onValueChange={(next) => {
                 const profile = next === AUTOMATIC ? null : next;
-                if (profile !== status.profile) void choose({ browser: status.browser, profile });
+                // A profile belongs to one browser: naming one keeps the browser in use.
+                if (profile !== status.profile) void choose({ browser: profile ? status.browser : status.pick, profile });
               }}
             >
               <SelectTrigger aria-label="Profile" className="w-36" {...profileMenu.trigger}>
@@ -135,13 +142,20 @@ export function BrowserSection() {
             </Select>
           </div>
         ) : (
-          <Skeleton className="h-8 w-[296px]" />
+          <Skeleton className="h-8 w-[328px]" />
         )}
       </div>
       <p className="mt-1.5 text-caption text-fg-tertiary [overflow-wrap:anywhere]">
+        {note
+          ? `${note} `
+          : status && !status.pick
+            ? status.systemDefault?.kind === status.browser
+              ? `Automatic uses your default browser, ${browserName(status.browser)}. `
+              : `Automatic uses ${browserName(status.browser)}${status.paired ? ', where the extension is' : ''}. `
+            : ''}
         {status?.profile
-          ? 'Agents use this profile’s logins. A profile is the folder at the end of “Profile Path” on the browser’s chrome://version page.'
-          : 'Automatic uses the profile you browse with, signed in as you: the one where you add the extension.'}
+          ? 'Agents use this profile’s logins. A profile is the folder at the end of “Profile Path” on the browser’s version page.'
+          : 'Agents use the profile you browse with, signed in as you: the one where you add the extension.'}
         {withExtension.length > 0 && ` The extension is in ${withExtension.join(', ')}.`}
       </p>
 

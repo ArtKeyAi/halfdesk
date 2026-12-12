@@ -1,16 +1,20 @@
-import type { BrowserKind, BrowserPairing, BrowserStatus, BrowserTest } from '@halfdesk/types';
+import { extensionsPage, type BrowserKind, type BrowserPairing, type BrowserStatus, type BrowserTest } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 
 /**
  * Development only (M10, M12): the browser setup's two steps. "Demo" starts at step 1, unpacked (no store page yet),
- * and the extension "pairs" a few seconds after the extensions page opens; "Worst case" has no Chrome, a long
- * folder, long profile names, and a test that fails with Playwright's long error; "Empty" has no suite using it.
+ * and the extension "pairs" a few seconds after the extensions page opens; Automatic is Brave, the default browser.
+ * "Worst case" has Firefox as the default and picks Chrome, which isn't there, a long folder, long profile names, and a
+ * test that fails with Playwright's long error; "Empty" has no suite using it.
  */
 export function browserDemo(context: DemoContext): Record<string, Handler> {
   const { mode, emit, sleep } = context;
   const worst = mode === 'worst';
-  let browser: BrowserKind = 'chrome';
+  let pick: BrowserKind | null = worst ? 'chrome' : null;
   let profile: string | null = null;
+  const installed: BrowserKind[] = worst ? ['msedge', 'brave'] : ['chrome', 'msedge', 'brave'];
+  const systemDefault = worst ? { kind: null, name: 'Firefox' } : { kind: 'brave' as const, name: 'Brave' };
+  const inUse = (): BrowserKind => pick ?? systemDefault.kind ?? installed[0]!;
   let paired: BrowserPairing | null = null;
   let code = false;
   let lastTest: BrowserTest | null = null;
@@ -23,7 +27,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
             { suiteId: 'seo-studio', name: 'SEO studio' },
           ]
         : [{ suiteId: 'sales-desk', name: 'Sales desk' }];
-  const found = () => !(worst && browser === 'chrome');
+  const found = () => installed.includes(inUse());
 
   const status = (): BrowserStatus => {
     const state = !found() ? 'no-browser' : paired || code ? (!lastTest ? 'test' : lastTest.ok ? 'ready' : 'failed') : 'install';
@@ -31,7 +35,10 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
       ? 'C:\\Users\\Alexandra Konstantinopoulou-Whitfield\\AppData\\Local\\Programs\\Halfdesk\\resources\\browser-extension'
       : 'C:\\Users\\you\\AppData\\Local\\Programs\\Halfdesk\\resources\\browser-extension';
     return {
-      browser,
+      browser: inUse(),
+      pick,
+      systemDefault,
+      installed,
       profile,
       profileInUse: profile,
       found: found(),
@@ -40,7 +47,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
       code,
       lastTest,
       state,
-      install: { storeUrl: null, folder },
+      install: { storeUrl: null, folder, extensionsPage: extensionsPage(inUse()) },
       usedBy,
     };
   };
@@ -62,10 +69,12 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
         : [{ dir: 'Default', extension: false }, { dir: 'Profile 1', extension: false }];
       return { found: !(worst && kind === 'chrome'), profiles };
     }) as Handler,
-    'browser.setProfile': (async (next: { browser: BrowserKind; profile: string | null }) => {
+    'browser.setProfile': (async (next: { browser: BrowserKind | null; profile: string | null }) => {
       await sleep(150);
-      if (next.browser !== browser || next.profile !== profile) {
-        ({ browser, profile } = next);
+      const nextPick = next.browser ?? (next.profile ? inUse() : null);
+      if (nextPick !== pick || next.profile !== profile) {
+        pick = nextPick;
+        profile = next.profile;
         code = false;
         lastTest = null;
       }
@@ -74,7 +83,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
     'browser.openStore': async () => {
       await sleep(200);
       setTimeout(() => {
-        paired = { extensionId: 'doipelipniampojfeofahkabhklhbfjh', version: '0.7.0', browser, at: Date.now() };
+        paired = { extensionId: 'doipelipniampojfeofahkabhklhbfjh', version: '0.7.0', browser: inUse(), at: Date.now() };
         changed();
       }, 3000);
       return status();

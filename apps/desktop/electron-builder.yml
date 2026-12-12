@@ -56,9 +56,6 @@ win:
       to: icons/icon.ico
     - from: build/icon-light.ico
       to: icons/icon-light.ico
-    # M12: the native messaging host's manifests and wrappers, which the installer registers (build/installer.nsh).
-    - from: build/browser-host
-      to: browser-host
 nsis:
   oneClick: true
   perMachine: false

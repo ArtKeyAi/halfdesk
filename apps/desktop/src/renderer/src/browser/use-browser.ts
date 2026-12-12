@@ -1,4 +1,4 @@
-import type { BrowserStatus } from '@halfdesk/types';
+import { BROWSER_NAMES, type BrowserStatus } from '@halfdesk/types';
 import { useCallback, useEffect, useState } from 'react';
 import { call, errorMessage, listen } from '@/lib/data';
 
@@ -48,7 +48,20 @@ export function useBrowser() {
 
 export type BrowserWatch = ReturnType<typeof useBrowser>;
 
-export const browserName = (browser: BrowserStatus['browser']) => (browser === 'msedge' ? 'Microsoft Edge' : 'Google Chrome');
+export const browserName = (browser: BrowserStatus['browser']) => BROWSER_NAMES[browser];
+
+/** The short name on a store's button: "Add to Chrome", "Add to Edge", "Add to Brave". */
+export const browserShortName = (browser: BrowserStatus['browser']) => ({ chrome: 'Chrome', msedge: 'Edge', brave: 'Brave' })[browser];
+
+/**
+ * One plain line when the system's default browser is one Halfdesk can't use and automatic took another; null
+ * otherwise.
+ */
+export function defaultNote(status: BrowserStatus): string | null {
+  if (status.pick !== null || !status.systemDefault || status.systemDefault.kind) return null;
+  const name = status.systemDefault.name;
+  return `${name ? `${name} is your default browser, but ` : ''}Halfdesk works with Chrome, Edge and Brave, so suites use ${browserName(status.browser)}.`;
+}
 
 /** Connected, as runs count it: paired or a code saved (`test`), or the last test worked (`ready`). */
 export const browserConnected = (status: BrowserStatus | null) => status?.state === 'test' || status?.state === 'ready';

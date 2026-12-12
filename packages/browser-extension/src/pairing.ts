@@ -31,11 +31,28 @@ function hello(): Promise<boolean> {
   return pendingHello;
 }
 
+// Which browser this is, by its brand: Brave reads Chrome's native messaging place on Windows and macOS, so the place
+// alone can't tell Halfdesk. Undefined for a plain Chromium (the host then names the place's browser).
+export function browserKind(brands: readonly string[], brave: boolean): string | undefined {
+  if (brands.includes('Microsoft Edge'))
+    return 'msedge';
+  if (brave || brands.includes('Brave'))
+    return 'brave';
+  if (brands.includes('Google Chrome'))
+    return 'chrome';
+  return undefined;
+}
+
+function thisBrowser(): string | undefined {
+  const agent = navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] }, brave?: unknown };
+  return browserKind(agent.userAgentData?.brands?.map(item => item.brand) ?? [], agent.brave !== undefined);
+}
+
 async function sayHello(): Promise<boolean> {
   // { ok: true, secret, app } or { ok: false, error }, from outside the extension.
   let answer: { ok?: unknown, secret?: unknown } | undefined;
   try {
-    answer = await chrome.runtime.sendNativeMessage(HOST, { type: 'hello', version: chrome.runtime.getManifest().version });
+    answer = await chrome.runtime.sendNativeMessage(HOST, { type: 'hello', version: chrome.runtime.getManifest().version, browser: thisBrowser() });
   } catch {
     // The host isn't registered (Halfdesk isn't installed), a policy blocks it, or it failed: not paired for now.
     return false;

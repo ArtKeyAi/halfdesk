@@ -62,7 +62,7 @@ export interface RequirementsInput {
  * only when one of its agents calls a browser tool (`runs/connect.ts`), never at its start.
  */
 const BROWSER_DETAIL: Record<BrowserState, string | null> = {
-  'no-browser': 'Chrome or Edge isn\'t on this computer',
+  'no-browser': 'No supported browser (Chrome, Edge or Brave) is on this computer',
   install: 'Halfdesk\'s browser extension isn\'t installed',
   test: null,
   ready: null,

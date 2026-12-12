@@ -5,7 +5,7 @@ import { Button, cn, Input, LoadingButton, Notice, Tooltip, TooltipContent, Tool
 import { call, errorMessage } from '@/lib/data';
 import { StatusMark } from '@/suites/status-mark';
 import type { Mark } from '@/suites/describe';
-import { browserName, useBrowser, type BrowserWatch } from './use-browser';
+import { browserName, browserShortName, defaultNote, useBrowser, type BrowserWatch } from './use-browser';
 
 /**
  * M10, M12: the browser setup, one calm stepper wherever it's needed (Settings → Browser, the just-in-time popup, the
@@ -92,12 +92,15 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
 
   const group = suiteName?.trim() || 'Halfdesk';
   const name = browserName(status.browser);
-  const edge = status.browser === 'msedge';
+  const short = browserShortName(status.browser);
   const installed = step > 0;
   // Paired before, but a run or the test couldn't reach it: it may have been removed or turned off, so the way to add
   // it shows again (it reconnects by itself once it's back).
   const reconnect = status.state === 'failed' && !!status.paired;
-  const { storeUrl, folder } = status.install;
+  const { storeUrl, folder, extensionsPage } = status.install;
+  const note = defaultNote(status);
+  // Not here: back to automatic when a picked browser is missing, else nothing to switch to.
+  const fallback = status.pick !== null && status.installed.length > 0;
 
   const act = async (what: Busy, where: Where, run: () => Promise<BrowserStatus>) => {
     setBusy(what);
@@ -130,9 +133,9 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
       ? 'Halfdesk extension connected.'
       : 'Connected with a connection code.'
     : step === 0 && storeUrl && opened
-      ? 'Add it in the page that opened. This step ticks itself off once it’s connected.'
+      ? `Click Add to ${short} in the page that opened in ${name}. This step ticks itself off once it’s connected.`
       : step === 0 && !storeUrl && folder
-        ? `${edge ? 'Edge' : 'Chrome'} loads it from this computer, in three steps. This step ticks itself off once it’s connected.`
+        ? `${short} loads it from this computer, in three steps. This step ticks itself off once it’s connected.`
         : `Halfdesk’s free extension lets agents work in ${name}, signed in as you. It connects by itself, nothing to copy.`;
 
   // The fallback is for an extension that can't pair: once it has, the link goes (a saved code still shows).
@@ -145,16 +148,14 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           tone="failed"
           className="mb-3"
           action={
-            <LoadingButton
-              size="sm"
-              loading={busy === 'switch'}
-              onClick={() => void act('switch', 'browser', () => call('browser.setProfile', { browser: edge ? 'chrome' : 'msedge', profile: null }))}
-            >
-              Use {edge ? 'Google Chrome' : 'Microsoft Edge'}
-            </LoadingButton>
+            fallback && (
+              <LoadingButton size="sm" loading={busy === 'switch'} onClick={() => void act('switch', 'browser', () => call('browser.setProfile', { browser: null, profile: null }))}>
+                Use your browser
+              </LoadingButton>
+            )
           }
         >
-          {name} isn’t on this computer. Install it, or use the other browser.
+          {fallback ? `${name} isn’t on this computer. Install it, or let Halfdesk use the browser you have.` : 'Halfdesk works with Chrome, Edge or Brave, and none is on this computer. Install one to use suites that work in your browser.'}
         </Notice>
       )}
       {errorAt('browser')}
@@ -169,7 +170,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
             storeUrl && (
               <LoadingButton size="sm" variant={primary && !opened ? 'primary' : 'secondary'} loading={busy === 'store'} onClick={openStore}>
                 <ExternalLink strokeWidth={1.75} aria-hidden />
-                Add to {edge ? 'Edge' : 'Chrome'}
+                Add to {short}
               </LoadingButton>
             )
           }
@@ -177,7 +178,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           {(step === 0 || reconnect) &&
             !storeUrl &&
             (folder ? (
-              <LoadSteps edge={edge} folder={folder} />
+              <LoadSteps browser={status.browser} address={extensionsPage} folder={folder} />
             ) : (
               <Notice icon={CircleAlert} className="mt-2">
                 This build of Halfdesk doesn’t include the extension, so there’s nothing to load yet.
@@ -185,7 +186,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
             ))}
           {slow && step === 0 && (
             <p role="status" className="appear mt-2 text-caption text-fg-secondary">
-              Found the extension. Waiting for it to connect: is Halfdesk’s extension turned on in {edge ? 'edge://extensions' : 'chrome://extensions'}?
+              Found the extension. Waiting for it to connect: is Halfdesk’s extension turned on in {extensionsPage}?
             </p>
           )}
           {errorAt('install')}
@@ -246,6 +247,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           )}
           {showProfile && (
             <p className="text-caption text-fg-tertiary [overflow-wrap:anywhere]">
+              {note ? `${note} ` : ''}
               {name}, {status.profile ? `profile “${status.profile}”` : status.profileInUse ? `your profile “${status.profileInUse}”` : 'the profile you browse with'}. Settings → Browser
               changes it.
             </p>
@@ -303,11 +305,10 @@ function Step({
 
 /**
  * Until the extension is in the store: go to the extensions page, turn on Developer mode, Load unpacked this folder.
- * The browser won't open a chrome:// page from another program (checked live: it opens a new tab instead), so the
- * address is to copy into the address bar.
+ * Chrome, Edge and Brave won't open their extensions page from another program (checked live with each: they open a
+ * new tab instead), so the address is to copy into the address bar.
  */
-function LoadSteps({ edge, folder }: { edge: boolean; folder: string }) {
-  const address = edge ? 'edge://extensions' : 'chrome://extensions';
+function LoadSteps({ browser, address, folder }: { browser: BrowserStatus['browser']; address: string; folder: string }) {
   return (
     <ol className="mt-3 flex flex-col gap-2.5 text-body text-fg-secondary">
       <SubStep n={1}>
@@ -319,7 +320,7 @@ function LoadSteps({ edge, folder }: { edge: boolean; folder: string }) {
         </div>
       </SubStep>
       <SubStep n={2}>
-        Turn on <span className="text-fg">Developer mode</span>, {edge ? 'on the left' : 'at the top right'}.
+        Turn on <span className="text-fg">Developer mode</span>, {browser === 'msedge' ? 'on the left' : 'at the top right'}.
       </SubStep>
       <SubStep n={3}>
         Click <span className="text-fg">Load unpacked</span> and pick this folder:

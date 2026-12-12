@@ -5,33 +5,60 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   RpcError,
-  BROWSER_EXTENSION_ID,
-  BROWSER_STORE_URL,
+  BROWSER_NAMES,
+  browserStoreUrl,
+  defaultExtensionId,
+  extensionsPage,
   type BrowserKind,
   type BrowserPairing,
   type BrowserProfile,
   type BrowserStatus,
   type BrowserTest,
+  type DefaultBrowser,
 } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import type { Settings } from '../settings';
 import { connectUpstream } from '../mcp-proxy/upstream';
+import { readDefaultBrowser } from './default-browser';
 import { registerHost } from './host';
 import { browserLaunch, browserState, playwrightCli, sessionColor, tokenEntry, tokenOf } from './launch';
-import { findBrowser, listProfiles, realLocate, testBrowser, type LocateDeps } from './locate';
+import { findBrowser, installedBrowsers, listProfiles, realLocate, testBrowser, type LocateDeps } from './locate';
 import { openPairing, type Pairing } from './pairing';
 
 /**
  * M10, M12: the person's own browser for suites that declare `browser:`. One browser and profile for the app (Settings →
- * Browser), and two setup steps: install Halfdesk's extension, which pairs by itself through native messaging (its
+ * Browser; Automatic by default: the system's default browser when Halfdesk supports it), and two setup steps: install Halfdesk's extension, which pairs by itself through native messaging (its
  * hello gets the pairing secret, see `pairing.ts`), and test a connection. A connection code from the extension's page
  * stays as a fallback (the app's own field only). `upstream` gives the MCP proxy the server to start.
  */
 
 type BrowserSetting = NonNullable<Settings['browser']>;
-/** Chrome, and no profile named: the one the person browses with, where they add the extension. */
-export const DEFAULT_BROWSER: BrowserSetting = { browser: 'chrome' };
+type Paired = NonNullable<BrowserSetting['paired']>;
+
+/**
+ * The browser the person picked, null for automatic. M10–M12 saved the browser in use, Chrome unless they chose, so
+ * only Edge or a named profile was a choice there.
+ */
+export function pickOf(saved: BrowserSetting | undefined): BrowserKind | null {
+  if (!saved) return null;
+  if (saved.pick) return saved.pick;
+  return saved.browser && (saved.browser !== 'chrome' || saved.profile) ? saved.browser : null;
+}
+
+/**
+ * Automatic: the system's default browser when Halfdesk supports it and it's here, unless the extension has paired
+ * only in other browsers (the person added it there); then the one it said hello from last; else the first installed.
+ */
+export function automaticBrowser(systemDefault: DefaultBrowser | null, installed: readonly BrowserKind[], paired: Paired): BrowserKind {
+  const helloes = installed.filter((kind) => paired[kind]).sort((a, b) => paired[b]!.at - paired[a]!.at);
+  const main = systemDefault?.kind && installed.includes(systemDefault.kind) ? systemDefault.kind : null;
+  if (main && (paired[main] || helloes.length === 0)) return main;
+  return helloes[0] ?? main ?? installed[0] ?? systemDefault?.kind ?? 'chrome';
+}
+
+/** How long the system's default browser is remembered (it's read with a small program). */
+const DEFAULT_TTL_MS = 30_000;
 /** The keychain's name for the connection code of the automatic profile. */
 const AUTO = 'auto';
 /** The keychain entry of the pairing secret: one per install, the same for every browser and profile. */
@@ -74,7 +101,7 @@ export interface BrowserApp {
   /** The app's binary, which runs the native messaging host as Node. */
   exe: string | null;
   version: string;
-  /** The installed app (not a development run): only it registers the host for Chrome and Edge. */
+  /** The installed app (not a development run): only it registers the host for every supported browser. */
   packaged: boolean;
 }
 
@@ -87,6 +114,8 @@ export interface BrowserDeps {
   app?: BrowserApp;
   /** The unpacked extension's folder (tests); by default the app's copy, or the repo's build in development. */
   extensionFolder?: () => string | null;
+  /** The system's default browser (tests); by default read from the system. */
+  systemDefault?: () => Promise<DefaultBrowser | null>;
 }
 
 function openDetached(executable: string, args: string[]): void {
@@ -121,21 +150,29 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   const node = deps.node ?? process.execPath;
   const app = deps.app ?? { exe: null, version: '0.0.0', packaged: false };
   const extensionFolder = deps.extensionFolder ?? (() => shippedExtension(app.packaged));
+  const readDefault = deps.systemDefault ?? (() => readDefaultBrowser(locate.platform, locate.env));
   let usedBy: BrowserStatus['usedBy'] | null = null;
   context.on((event) => {
     if (event.name === 'suites.changed') usedBy = null;
   });
 
-  const choice = () => {
-    const saved = context.settings.get().browser ?? DEFAULT_BROWSER;
-    return { browser: saved.browser, profile: saved.profile ?? null };
+  let remembered: { at: number; value: Promise<DefaultBrowser | null> } | null = null;
+  const systemDefault = () => {
+    if (!remembered || Date.now() - remembered.at > DEFAULT_TTL_MS) remembered = { at: Date.now(), value: readDefault().catch(() => null) };
+    return remembered.value;
   };
+
+  /** The browser in use and how it was chosen: the person's pick, else automatic's. */
+  async function current() {
+    const saved = context.settings.get().browser;
+    const [found, installed] = [await systemDefault(), installedBrowsers(locate)];
+    const auto = automaticBrowser(found, installed, saved?.paired ?? {});
+    const pick = pickOf(saved);
+    return { browser: pick ?? auto, auto, pick, profile: pick ? (saved?.profile ?? null) : null, systemDefault: found, installed };
+  }
   const pairedWith = (browser: BrowserKind): BrowserPairing | null => context.settings.get().browser?.paired?.[browser] ?? null;
   /** The fallback connection code the person saved for this browser and profile. */
-  const savedCode = async () => {
-    const { browser, profile } = choice();
-    return context.keychain.get(tokenEntry(browser, profile ?? AUTO)).catch(() => null);
-  };
+  const savedCode = async (browser: BrowserKind, profile: string | null) => context.keychain.get(tokenEntry(browser, profile ?? AUTO)).catch(() => null);
 
   /** The pairing secret: made once per install, then kept in the keychain. Never logged or written to a file. */
   let secret: Promise<string> | null = null;
@@ -176,16 +213,19 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   }
 
   async function state(): Promise<Omit<BrowserStatus, 'usedBy'>> {
-    const { browser, profile } = choice();
+    const { browser, pick, profile, systemDefault, installed } = await current();
     const saved = context.settings.get().browser;
     const paired = pairedWith(browser);
     const found = findBrowser(browser, locate) !== null;
     const profiles = listProfiles(browser, locate);
     const inFolder = profiles.some((item) => (profile ? item.dir === profile : true) && item.extension);
-    const code = (await savedCode()) !== null;
+    const code = (await savedCode(browser, profile)) !== null;
     const lastTest = saved?.lastTest ?? null;
     return {
       browser,
+      pick,
+      systemDefault,
+      installed,
       profile,
       profileInUse: profile ?? onlyOne(profiles),
       found,
@@ -194,7 +234,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       code,
       lastTest,
       state: browserState(found, paired !== null, code, lastTest),
-      install: { storeUrl: BROWSER_STORE_URL, folder: extensionFolder() },
+      install: { storeUrl: browserStoreUrl(browser), folder: extensionFolder(), extensionsPage: extensionsPage(browser) },
     };
   }
 
@@ -208,19 +248,32 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     return now;
   }
 
-  /** `profile`: a folder name, null for automatic, absent to keep it. The pairings are the browsers', so they stay. */
-  async function save(change: { browser?: BrowserKind; profile?: string | null; lastTest?: BrowserTest | null; seen?: boolean }): Promise<void> {
-    await context.settings.update((current) => {
-      const before = current.browser ?? DEFAULT_BROWSER;
-      const browser = change.browser ?? before.browser;
-      const profile = change.profile !== undefined ? change.profile : (before.profile ?? null);
+  /**
+   * `pick`: a browser, null for automatic, absent to keep it. `profile`: a folder name, null for automatic, absent to
+   * keep it; a profile belongs to one browser, so naming one pins the browser in use. The pairings are the browsers', so
+   * they stay.
+   */
+  async function save(change: { pick?: BrowserKind | null; profile?: string | null; lastTest?: BrowserTest | null; seen?: boolean }): Promise<void> {
+    const before = await current();
+    await context.settings.update((settings) => {
+      const saved = settings.browser;
+      let pick = change.pick !== undefined ? change.pick : before.pick;
+      const profile = change.profile !== undefined ? change.profile : before.profile;
+      if (profile && !pick) pick = before.browser;
+      const browser = pick ?? before.auto;
       // A new browser or profile has its own extension and code: what the last one proved doesn't carry over.
-      const same = browser === before.browser && profile === (before.profile ?? null);
-      const lastTest = change.lastTest !== undefined ? change.lastTest : same ? (before.lastTest ?? null) : null;
-      const seen = change.seen ?? (same ? before.seen === true : false);
+      const same = browser === before.browser && (pick ? profile : null) === before.profile;
+      const lastTest = change.lastTest !== undefined ? change.lastTest : same ? (saved?.lastTest ?? null) : null;
+      const seen = change.seen ?? (same ? saved?.seen === true : false);
       return {
-        ...current,
-        browser: { browser, ...(profile ? { profile } : {}), ...(lastTest ? { lastTest } : {}), ...(seen ? { seen } : {}), ...(before.paired ? { paired: before.paired } : {}) },
+        ...settings,
+        browser: {
+          ...(pick ? { pick } : {}),
+          ...(pick && profile ? { profile } : {}),
+          ...(lastTest ? { lastTest } : {}),
+          ...(seen ? { seen } : {}),
+          ...(saved?.paired ? { paired: saved.paired } : {}),
+        },
       };
     });
   }
@@ -231,13 +284,17 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
    */
   async function hello(pairing: BrowserPairing): Promise<{ secret: string; app: string }> {
     const value = await pairingSecret();
-    await context.settings.update((current) => {
-      const { lastTest, ...before } = current.browser ?? DEFAULT_BROWSER;
-      const chosen = before.browser === pairing.browser;
-      const stale = chosen && lastTest !== undefined && !lastTest.ok && lastTest.at < pairing.at;
-      const paired: NonNullable<BrowserSetting['paired']> = { ...before.paired };
+    const now = await current();
+    await context.settings.update((settings) => {
+      const { lastTest, seen, ...before } = settings.browser ?? {};
+      const paired: Paired = { ...before.paired };
       paired[pairing.browser] = pairing;
-      return { ...current, browser: { ...before, ...(lastTest && !stale ? { lastTest } : {}), ...(chosen ? { seen: true } : {}), paired } };
+      // Automatic may move to the browser the extension was just added to.
+      const browser = now.pick ?? automaticBrowser(now.systemDefault, now.installed, paired);
+      const moved = browser !== now.browser;
+      const chosen = browser === pairing.browser;
+      const stale = moved || (chosen && lastTest !== undefined && !lastTest.ok && lastTest.at < pairing.at);
+      return { ...settings, browser: { ...before, ...(lastTest && !stale ? { lastTest } : {}), ...(chosen || (seen && !moved) ? { seen: true } : {}), paired } };
     });
     void changed().catch((error: unknown) => log(`couldn't tell the app about the hello (${(error as Error).message}).`));
     return { secret: value, app: app.version };
@@ -247,23 +304,21 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
    * Opens a page in the person's browser: in the profile they browse with (automatic: Chrome opens it in its last used
    * profile, the window they're in), or the one they named. A test instance without a test browser only records it.
    */
-  function openPage(url: string): void {
-    const { browser, profile } = choice();
+  async function openPage(url: string): Promise<void> {
+    const { browser, profile } = await current();
     const test = testBrowser(locate.env);
-    if (!test && locate.env['HALFDESK_TEST_INSTANCE'] === '1') {
-      appendFileSync(join(context.dataDir, 'test-open-urls.jsonl'), `${JSON.stringify({ url, browser, profile, at: Date.now() })}\n`);
-      return;
-    }
+    if (locate.env['HALFDESK_TEST_INSTANCE'] === '1') appendFileSync(join(context.dataDir, 'test-open-urls.jsonl'), `${JSON.stringify({ url, browser, profile, at: Date.now() })}\n`);
+    if (!test && locate.env['HALFDESK_TEST_INSTANCE'] === '1') return;
     const executable = findBrowser(browser, locate);
-    if (!executable) throw new RpcError('unavailable', `${browser === 'chrome' ? 'Google Chrome' : 'Microsoft Edge'} isn't on this computer.`);
+    if (!executable) throw new RpcError('unavailable', `${BROWSER_NAMES[browser]} isn't on this computer.`);
     open(executable, [...(test ? [`--user-data-dir=${test.userData}`] : []), ...(profile ? [`--profile-directory=${profile}`] : []), url]);
   }
 
   /** `unpaired`: a launch even before the extension paired (the proxy's, which lists the tools first). */
   async function launchFor(options: { name: string; color: string; vision: boolean; background: boolean; key: string; unpaired?: boolean }) {
-    const { browser, profile } = choice();
+    const { browser, profile } = await current();
     const paired = pairedWith(browser);
-    const code = await savedCode();
+    const code = await savedCode(browser, profile);
     if (code === null && !paired && !options.unpaired) return null;
     let token = code;
     if (token === null) {
@@ -282,7 +337,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       browser,
       profile: profile ?? onlyOne(listProfiles(browser, locate)),
       token,
-      extensionId: paired?.extensionId ?? BROWSER_EXTENSION_ID,
+      extensionId: paired?.extensionId ?? defaultExtensionId(browser),
       executable: findBrowser(browser, locate),
       session: { name: options.name, color: options.color },
       vision: options.vision,
@@ -298,6 +353,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     if (suiteId) name = (await context.call('suites.get', { suiteId })).name;
     const launch = await launchFor({ name, color: sessionColor(suiteId ?? 'halfdesk'), vision: false, background: false, key: suiteId ?? 'test' });
     if (!launch) throw new RpcError('invalid_params', 'Install the Halfdesk extension first.');
+    const { browser } = await current();
     let result: BrowserTest;
     try {
       const folder = join(context.dataDir, 'browser');
@@ -307,7 +363,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
         const textOf = (answer: Awaited<ReturnType<typeof upstream.call>>) => answer.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
         const opened = await upstream.call('browser_navigate', { url: 'about:blank' }, AbortSignal.timeout(60_000));
         if (opened.isError) {
-          result = { ok: false, at: Date.now(), error: plain(textOf(opened), choice().browser) };
+          result = { ok: false, at: Date.now(), error: plain(textOf(opened), browser) };
         } else {
           // The words are a nicety: a tab that opened is a connection that works.
           await upstream.call('browser_evaluate', { function: TEST_WORDS }, AbortSignal.timeout(15_000)).catch(() => null);
@@ -317,7 +373,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
         await upstream.close();
       }
     } catch (error) {
-      result = { ok: false, at: Date.now(), error: plain((error as Error).message, choice().browser) };
+      result = { ok: false, at: Date.now(), error: plain((error as Error).message, browser) };
     }
     if (!result.ok) await rotateSecret().catch((error: unknown) => log(`couldn't renew the pairing secret (${(error as Error).message}).`));
     await save({ lastTest: result, ...(result.ok ? { seen: true } : {}) });
@@ -332,31 +388,34 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     'browser.status': () => status(),
     'browser.profiles': ({ browser }) => ({ found: findBrowser(browser, locate) !== null, profiles: listProfiles(browser, locate) }),
     'browser.setProfile': async ({ browser, profile }) => {
-      await save({ browser, profile });
+      await save({ pick: browser, profile });
       return changed();
     },
     'browser.openStore': async () => {
-      // Until the extension is published there's no page to open: the browser won't open chrome://extensions from
+      // Until the extension is published there's no page to open: the browser won't open its extensions page from
       // another program (checked live, it opens a new tab), so the setup shows the address to paste instead.
-      if (!BROWSER_STORE_URL) throw new RpcError('unavailable', "Halfdesk's extension isn't in the Chrome Web Store yet. Load it from chrome://extensions: turn on Developer mode, then Load unpacked.");
-      openPage(BROWSER_STORE_URL);
+      const { browser } = await current();
+      const url = browserStoreUrl(browser);
+      if (!url) throw new RpcError('unavailable', `Halfdesk's extension isn't in the store yet. Load it from ${extensionsPage(browser)}: turn on Developer mode, then Load unpacked.`);
+      await openPage(url);
       return status();
     },
     'browser.openManage': async () => {
-      openPage(`chrome-extension://${pairedWith(choice().browser)?.extensionId ?? BROWSER_EXTENSION_ID}/manage.html`);
+      const { browser } = await current();
+      await openPage(`chrome-extension://${pairedWith(browser)?.extensionId ?? defaultExtensionId(browser)}/manage.html`);
       return status();
     },
     'browser.setToken': async ({ token: text }, origin?: CallOrigin) => {
       appOnly(origin);
       const value = tokenOf(text);
       if (!value) throw new RpcError('invalid_params', "That isn't the extension's connection code. Copy it from the Halfdesk extension's page.");
-      const { browser, profile } = choice();
+      const { browser, profile } = await current();
       await context.keychain.set(tokenEntry(browser, profile ?? AUTO), value);
       await save({ lastTest: null });
       return changed();
     },
     'browser.forget': async () => {
-      const { browser, profile } = choice();
+      const { browser, profile } = await current();
       await context.keychain.delete(tokenEntry(browser, profile ?? AUTO)).catch(() => {});
       await save({ lastTest: null });
       return changed();
@@ -372,7 +431,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
     state,
     async noteFailure(error) {
       await rotateSecret().catch((cause: unknown) => log(`couldn't renew the pairing secret (${(cause as Error).message}).`));
-      await save({ lastTest: { ok: false, at: Date.now(), error: plain(error, choice().browser) } });
+      await save({ lastTest: { ok: false, at: Date.now(), error: plain(error, (await current()).browser) } });
       await changed();
     },
     // Runs and chats work in the background: the person keeps working while an agent uses their browser.
@@ -412,7 +471,7 @@ const NO_ANSWER = /did not connect within (\d+)s/i;
 /** A failure in a sentence: Playwright's first line, without its markdown heading, stack or call log. */
 function plain(text: string, browser: BrowserKind): string {
   const late = NO_ANSWER.exec(text);
-  if (late) return `Halfdesk’s extension didn’t answer in ${browser === 'msedge' ? 'Microsoft Edge' : 'Google Chrome'} within ${late[1]} seconds. Check that it’s added and turned on.`;
+  if (late) return `Halfdesk’s extension didn’t answer in ${BROWSER_NAMES[browser]} within ${late[1]} seconds. Check that it’s added and turned on.`;
   const line = text.split(/\r?\n/).find((item) => item.trim() && !/^\s*(at\s|#)/.test(item)) ?? 'The browser did not answer.';
   return line
     .replace(/^(Error:\s*)+/, '')

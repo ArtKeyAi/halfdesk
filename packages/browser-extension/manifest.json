@@ -5,7 +5,6 @@
   "description": "Lets your Halfdesk AI Suites work in your own browser, signed in as you, each in its own tab group.",
   "permissions": [
     "debugger",
-    "activeTab",
     "tabs",
     "tabGroups",
     "storage",

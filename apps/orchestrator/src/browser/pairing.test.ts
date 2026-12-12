@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BROWSER_EXTENSION_DEV_ID, BROWSER_EXTENSION_ID } from '@halfdesk/types';
+import { BROWSER_EXTENSION_DEV_ID } from '@halfdesk/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context';
 import type { Keychain } from '../keychain';
@@ -81,7 +81,7 @@ describe('M12: the extension pairs through the native messaging host', () => {
   it("answers Halfdesk's extension with the pairing secret, and records the hello", async () => {
     // Before the extension pairs, the proxy still gets a launch: it lists the tools, and calls wait for the browser.
     const unpaired = await browser.upstream({ suiteId: 's1', suiteName: 'Sales', vision: false });
-    expect(unpaired?.env['PLAYWRIGHT_MCP_EXTENSION_ID']).toBe(BROWSER_EXTENSION_ID);
+    expect(unpaired?.env['PLAYWRIGHT_MCP_EXTENSION_ID']).toBe(BROWSER_EXTENSION_DEV_ID);
     expect((await browser.state()).state).toBe('install');
     await browser.start();
 

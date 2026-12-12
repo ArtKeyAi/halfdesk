@@ -13,6 +13,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const VERSION = '1';
+/** The browsers Halfdesk supports (BrowserKind). */
+const KINDS = ['chrome', 'msedge', 'brave'];
 const HOST_FILE = join('browser', 'host.json');
 /** A message from the browser, and an answer to it, are at most this big (Chrome's own cap on answers). */
 const MAX_MESSAGE = 1024 * 1024;
@@ -102,12 +104,14 @@ function ask(pipe, request) {
  */
 export async function answer(message, { origin, env, platform, home }) {
   if (!allowedId(origin, env.HALFDESK_BROWSER_IDS)) return { ok: false, error: 'refused' };
-  const hello = /** @type {{ type?: unknown, version?: unknown }} */ (message ?? {});
+  const hello = /** @type {{ type?: unknown, version?: unknown, browser?: unknown }} */ (message ?? {});
   if (hello.type !== 'hello') return { ok: false, error: 'unknown message' };
   const pipe = readPipe(dataDir(env, platform, home));
   if (!pipe) return { ok: false, error: 'not-running' };
   const version = typeof hello.version === 'string' ? hello.version.slice(0, 50) : '';
-  return ask(pipe, { type: 'hello', origin, browser: env.HALFDESK_BROWSER_KIND, version });
+  // The extension names its browser (Brave reads Chrome's place); else the browser whose place ran this host.
+  const browser = typeof hello.browser === 'string' && KINDS.includes(hello.browser) ? hello.browser : env.HALFDESK_BROWSER_KIND;
+  return ask(pipe, { type: 'hello', origin, browser, version });
 }
 
 /**

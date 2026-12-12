@@ -372,10 +372,10 @@ export function DomainsSection({ domains }: { domains: ImportReview['domains'] }
   );
 }
 
-/** M10: `browser:`: the agents drive the person's own Chrome or Edge, signed in as them. */
+/** M10: `browser:`: the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them. */
 export function BrowserSection({ browser }: { browser: NonNullable<ImportReview['browser']> }) {
   return (
-    <Section id="browser" title="Your browser" hint="It works in your own Chrome or Edge, with your logins, cookies and extensions. You connect the browser once, after adding it.">
+    <Section id="browser" title="Your browser" hint="It works in your own browser (Chrome, Edge or Brave), with your logins, cookies and extensions. You connect the browser once, after adding it.">
       <Rows label="Browser">
         <Row>
           <p className="text-body text-fg">Uses your browser, with your logins</p>

@@ -1,4 +1,5 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { build as esbuild } from 'esbuild';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
@@ -76,15 +77,23 @@ function copyPlaywrightMcp(): Plugin {
 
 /**
  * M12: the browser extension's native messaging host. The orchestrator keeps its own copy in the data folder (bundled
- * with `?raw`); this one, next to the bundle, is what the Windows installer's wrappers run (`resources/browser-host`).
+ * with `?raw`); this one, next to the bundle, is what the Windows installer's wrappers run. browser-ready: the
+ * installer's manifests and wrappers (`dist/browser-host`, registered by apps/desktop/build/installer.nsh) are made
+ * here from the extension ids, so publishing to a store changes one line.
  */
 function copyBrowserHost(): Plugin {
   return {
     name: 'copy-browser-host',
     apply: 'build',
-    closeBundle() {
-      mkdirSync('dist', { recursive: true });
+    async closeBundle() {
+      mkdirSync(join('dist', 'browser-host'), { recursive: true });
       copyFileSync(join('src', 'browser', 'halfdesk-browser-host.mjs'), join('dist', 'halfdesk-browser-host.mjs'));
+      // The config can't import the workspace's TypeScript packages, so the files' module is bundled on its own here.
+      const entry = "export { installerHostFiles, HOST_PLACES } from './src/browser/host-files'; export { browserExtensionIds } from '@halfdesk/types';";
+      const built = await esbuild({ stdin: { contents: entry, resolveDir: '.', loader: 'ts' }, bundle: true, platform: 'node', format: 'esm', write: false });
+      const files = (await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0]!.text).toString('base64')}`)) as typeof import('./src/browser/host-files') &
+        typeof import('@halfdesk/types');
+      for (const { file, text } of files.installerHostFiles(files.browserExtensionIds(), files.HOST_PLACES.win32)) writeFileSync(join('dist', 'browser-host', file), text);
     },
   };
 }

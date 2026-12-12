@@ -69,7 +69,8 @@ export function browserLaunch(options: BrowserLaunchOptions): McpLaunch & { type
     options.cli,
     '--extension',
     '--browser',
-    options.browser,
+    // Brave has no Playwright channel: it opens by the program Halfdesk found, as Chromium.
+    options.browser === 'brave' ? 'chrome' : options.browser,
     ...(options.profile ? ['--profile-dir-name', options.profile] : []),
     '--session-name',
     options.session.name,

@@ -61,7 +61,13 @@ export const Settings = z.object({
    */
   browser: z
     .object({
-      browser: BrowserKind,
+      /**
+       * M10–M12: the browser in use then, Chrome unless the person chose (read only for the person's old choice, see
+       * `pickOf`). browser-ready: `pick`, the person's choice; neither: automatic, the system's default browser.
+       */
+      browser: BrowserKind.optional(),
+      pick: BrowserKind.optional(),
+      /** The profile folder the person picked, in the picked browser. */
       profile: z.string().min(1).max(100).optional(),
       lastTest: BrowserTest.optional(),
       seen: z.boolean().optional(),

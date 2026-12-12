@@ -17,10 +17,12 @@ This writes `release/halfdesk-browser-<version>.zip`, the store upload: `manifes
 1. **Developer account:** the owner's own, at https://chrome.google.com/webstore/devconsole ($5 one-time fee, and
    the account's contact email verified).
 2. **New item:** upload the zip. The item gets its id now, before review.
-3. **Put the id into Halfdesk** before anyone installs from the store: set `BROWSER_EXTENSION_STORE_ID` in
-   `packages/types/src/browser.ts`. That adds it to the native host's `allowed_origins` (Chrome lets only those ids
-   talk to `io.halfdesk.browser`) and gives the app its "Add to Chrome" link. Ship an app release with it: until then
-   a store install can't pair (only the connection code works).
+3. **Put the id into Halfdesk** before anyone installs from the store: one line, `chrome: null` → `chrome: '<id>'` in
+   `BROWSER_STORE_IDS` (`packages/types/src/browser.ts`). That adds it to the native host's `allowed_origins` (the
+   browsers let only those ids talk to `io.halfdesk.browser`; the installer's copies are made from it at build time),
+   gives the app its "Add to Chrome", "Add to Edge" and "Add to Brave" buttons (each opens the store page in that
+   browser), and lets a store install's folder count as installed. Ship an app release with it: until then a store
+   install can't pair (only the connection code works).
 4. **Store listing:**
    - Name: Halfdesk. Category: Productivity (Workflow & planning).
    - Summary: "Lets your Halfdesk AI Suites work in your own browser, signed in as you, each in its own tab group."
@@ -40,8 +42,7 @@ This writes `release/halfdesk-browser-<version>.zip`, the store upload: `manifes
      - `storage`: keeps the pairing secret in memory for the session and remembers each suite's group.
      - `nativeMessaging`: pairs with the Halfdesk app on the same computer (`io.halfdesk.browser`), so the user
        copies no code.
-     - `alarms`: retries the pairing once a minute while the Halfdesk app isn't running.
-     - `activeTab`: the toolbar button opens the extension's page with the connected suites and their tabs.
+     - `alarms`: retries the pairing while the Halfdesk app isn't running (after 1 minute, then less often).
      - Host permission `<all_urls>`: a suite can work on any site the user sends it to; the extension touches only
        the tabs in a suite's group.
    - Remote code: No.
@@ -56,8 +57,10 @@ This writes `release/halfdesk-browser-<version>.zip`, the store upload: `manifes
 - **No second listing needed:** Edge installs Chrome Web Store extensions once the person turns on "Allow extensions
   from other stores" (Edge asks on the store page). The id is the same, so pairing works as in Chrome.
 - **One click in Edge too (optional):** list the same zip on Edge Add-ons (Partner Center, free). That listing gets
-  its own id: add it to `BROWSER_EXTENSION_IDS` in `packages/types/src/browser.ts` (so it joins the host's
-  `allowed_origins`) and ship an app release before linking to it.
+  its own id: `edge: null` → `edge: '<id>'` in `BROWSER_STORE_IDS` (it joins the host's `allowed_origins`, and Edge's
+  "Add to Edge" opens Edge Add-ons) and ship an app release before linking to it.
+
+The full walk-through with every field's text is kept with the owner's notes (`extension-publish.md`).
 
 ## Updating
 

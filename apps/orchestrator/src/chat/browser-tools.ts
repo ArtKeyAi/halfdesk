@@ -1,4 +1,4 @@
-import { BrowserKind, SuiteId, type BrowserStatus } from '@halfdesk/types';
+import { BROWSER_NAMES, BrowserKind, SuiteId, type BrowserStatus } from '@halfdesk/types';
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { askFirst, type ChatToolHooks } from './tools';
@@ -15,30 +15,37 @@ import { askFirst, type ChatToolHooks } from './tools';
 export const ONLY_YOU_BROWSER = "Only you set up the browser: a dashboard's message can't. Ask in your own words, or use Settings → Browser.";
 
 const SuiteParams = z.object({ suite: SuiteId.optional().describe("The suite it's for (its tab group's name). Default: this chat's suite.") });
-const ProfilesParams = z.object({ browser: BrowserKind.describe('chrome (Google Chrome) or msedge (Microsoft Edge).') });
+const KINDS = 'chrome (Google Chrome), msedge (Microsoft Edge) or brave (Brave).';
+const ProfilesParams = z.object({ browser: BrowserKind.describe(KINDS) });
 const ProfileParams = z.object({
-  browser: BrowserKind.describe('chrome (Google Chrome) or msedge (Microsoft Edge).'),
+  browser: BrowserKind.nullable().describe(`${KINDS} null for automatic: the system's default browser when Halfdesk supports it (the default).`),
   profile: z
     .string()
     .min(1)
     .max(100)
     .nullable()
-    .describe('A profile folder from browser_profiles, such as "Default" or "Profile 1"; null for automatic: the profile the person browses with (the default).'),
+    .describe('A profile folder from browser_profiles, such as "Default" or "Profile 1"; null for automatic: the profile the person browses with (the default). Naming one keeps the browser in use.'),
 });
 
-const browserName = (browser: string) => (browser === 'msedge' ? 'Microsoft Edge' : 'Google Chrome');
+const browserName = (browser: BrowserKind) => BROWSER_NAMES[browser];
 
 /** What the agent gets: the state and what to do next, never a code. */
 function forChat(status: BrowserStatus) {
   const next: Record<BrowserStatus['state'], string> = {
-    'no-browser': `${browserName(status.browser)} isn't on this computer: pick the other browser (browser_set_profile) or install it.`,
+    'no-browser': `${browserName(status.browser)} isn't on this computer: pick another browser (browser_set_profile) or install one.`,
     install:
       "Step 1: install Halfdesk's browser extension; it pairs with Halfdesk by itself, nothing to copy (browser_setup shows the card; browser_open_store opens the page to add it).",
     test: 'Connected: suites can use the browser. Step 2: test it (browser_test) to see a tab open in its group.',
     ready: 'Ready: suites can use the browser.',
     failed: "The last connection failed: show the setup card (browser_setup) so the person can check the extension is on, then test it (browser_test).",
   };
-  return { ...status, browserName: browserName(status.browser), next: next[status.state] };
+  const unsupported = status.pick === null && status.systemDefault && !status.systemDefault.kind ? status.systemDefault.name ?? 'The default browser' : null;
+  return {
+    ...status,
+    browserName: browserName(status.browser),
+    ...(unsupported ? { note: `${unsupported} is the person's default browser, which Halfdesk can't use: it uses ${browserName(status.browser)}.` } : {}),
+    next: next[status.state],
+  };
 }
 
 export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
@@ -56,7 +63,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_status',
       description:
-        "Where the person's browser stands for suites that use it (browser: in suite.yaml): which browser and profile, whether Halfdesk's extension is installed and paired, whether a fallback connection code is saved (never the code itself), the last test, the setup state (no-browser, install, test, ready, failed), what to do next, and the suites that use it.",
+        "Where the person's browser stands for suites that use it (browser: in suite.yaml): which browser and profile (automatic: the system's default browser when Halfdesk supports it), whether Halfdesk's extension is installed and paired, whether a fallback connection code is saved (never the code itself), the last test, the setup state (no-browser, install, test, ready, failed), what to do next, and the suites that use it.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         return forChat(await status());
@@ -79,7 +86,7 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'browser_open_store',
       description:
-        "Step 1: opens Halfdesk's browser extension's Chrome Web Store page (Add to Chrome) in the person's browser and profile. While it isn't published this refuses: the setup card shows how to load it from chrome://extensions.",
+        "Step 1: opens Halfdesk's browser extension's store page (Add to Chrome, Edge or Brave) in the person's browser and profile. While it isn't published this refuses: the setup card shows how to load it from the browser's extensions page.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         yours();
@@ -129,10 +136,16 @@ export function browserTools(hooks: ChatToolHooks): BridgeTool[] {
           'browser.setProfile',
           params,
           {
-            title: params.profile ? `Use ${browserName(params.browser)}, profile ${params.profile}` : `Use ${browserName(params.browser)}, the profile you browse with`,
+            title: !params.browser
+              ? params.profile
+                ? `Use profile ${params.profile}`
+                : 'Use your default browser'
+              : params.profile
+                ? `Use ${browserName(params.browser)}, profile ${params.profile}`
+                : `Use ${browserName(params.browser)}, the profile you browse with`,
             detail: "Suites that use your browser act with this profile's logins.",
           },
-          () => ({ method: 'browser.setProfile', params: { browser: before.browser, profile: before.profile } }),
+          () => ({ method: 'browser.setProfile', params: { browser: before.pick, profile: before.profile } }),
           'security',
         );
       },

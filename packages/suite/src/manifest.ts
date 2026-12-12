@@ -216,7 +216,7 @@ const ManifestBrowser = z
   .meta({
     title: 'Browser access',
     description:
-      "Lets the agents drive the person's own Chrome or Edge, signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with its browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.",
+      "Lets the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with its browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.",
     'x-rules': [
       'A suite with `browser:` can\'t name an MCP server `browser`: that name is the browser\'s.',
       'Sending, buying, publishing and deleting in the browser still go through the suite\'s gated actions or `ask_approval`: the agents are told so.',

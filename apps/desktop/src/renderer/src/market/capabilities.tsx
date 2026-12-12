@@ -54,7 +54,7 @@ export function Capabilities({ permissions }: { permissions: MarketPermissions }
             </Group>
           )}
           {browser && (
-            <Group icon={AppWindow} title="Uses your browser, with your logins" note="Works in your own Chrome or Edge, in its own tab group. You connect the browser once after installing.">
+            <Group icon={AppWindow} title="Uses your browser, with your logins" note="Works in your own browser (Chrome, Edge or Brave), in its own tab group. You connect the browser once after installing.">
               <p dir="auto" className="text-fg [overflow-wrap:anywhere]">
                 {browser.why ?? 'The publisher didn’t say what it does there.'}
               </p>
