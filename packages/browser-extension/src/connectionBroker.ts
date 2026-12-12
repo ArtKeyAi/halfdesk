@@ -122,6 +122,7 @@ export class ConnectionBroker {
     return [...this._sessions].map(([id, session]) => ({
       id,
       clientName: session.options.clientName,
+      title: session.options.tabGroup?.title || null,
       tabIds: this._registry.tabIdsOf(session),
     }));
   }

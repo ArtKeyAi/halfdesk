@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Modified by Halfdesk (2026): the Halfdesk pairing status, and Halfdesk's words.
+// Modified by Halfdesk (2026): the Halfdesk pairing status, and Halfdesk's words; a client shows its tab group's name (the
+// suite's), and once paired the connection code stays folded away.
 
 import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -25,12 +26,12 @@ import type { PageMessage, SessionStatus } from '../types';
 
 type Connection = {
   id: number;
-  clientName: string;
+  name: string;
   tabs: chrome.tabs.Tab[];
 };
 
 // Whether Halfdesk answers the extension's hello right now.
-const PairingStatus: React.FC = () => {
+function usePairing(): boolean | undefined {
   const [paired, setPaired] = useState<boolean | undefined>();
 
   useEffect(() => {
@@ -38,7 +39,10 @@ const PairingStatus: React.FC = () => {
         response => setPaired(response?.paired === true),
         () => setPaired(false));
   }, []);
+  return paired;
+}
 
+const PairingStatus: React.FC<{ paired: boolean | undefined }> = ({ paired }) => {
   return (
     <div className='card'>
       <div className={`status-banner ${paired ? 'connected' : 'empty'}`}>
@@ -55,13 +59,15 @@ const PairingStatus: React.FC = () => {
 
 const ManageApp: React.FC = () => {
   const [connections, setConnections] = useState<Connection[]>([]);
+  const paired = usePairing();
+  const [showCode, setShowCode] = useState(false);
 
   const loadStatus = async () => {
     const response = await chrome.runtime.sendMessage<PageMessage>({ type: 'getStatus' });
     const sessions = response.sessions as SessionStatus[];
-    const loaded = await Promise.all(sessions.map(async ({ id, clientName, tabIds }) => {
+    const loaded = await Promise.all(sessions.map(async ({ id, clientName, title, tabIds }) => {
       const tabs = await Promise.all(tabIds.map(tabId => chrome.tabs.get(tabId).catch(() => undefined)));
-      return { id, clientName, tabs: tabs.filter(tab => !!tab) };
+      return { id, name: title || clientName, tabs: tabs.filter(tab => !!tab) };
     }));
     setConnections(loaded);
   };
@@ -92,13 +98,13 @@ const ManageApp: React.FC = () => {
   return (
     <div className='page'>
       <PageHeader />
-      <PairingStatus />
-      <h2 className='section-title'>Connected clients</h2>
+      <PairingStatus paired={paired} />
+      <h2 className='section-title'>Connected suites</h2>
       {connections.map(connection => (
         <div className='card connection' key={connection.id}>
           <div className='card-header'>
             <div>
-              <h2 className='card-title'>{connection.clientName}</h2>
+              <h2 className='card-title'>{connection.name}</h2>
               <div className='muted'>{connection.tabs.length === 1 ? '1 tab' : `${connection.tabs.length} tabs`}</div>
             </div>
             <Button variant='default' onClick={() => disconnect(connection.id)}>Disconnect</Button>
@@ -117,7 +123,11 @@ const ManageApp: React.FC = () => {
           </div>
         </div>
       )}
-      <AuthTokenSection />
+      {paired === false || showCode ? (
+        <AuthTokenSection />
+      ) : (
+        <button type='button' className='link-button' onClick={() => setShowCode(true)}>Use a connection code instead</button>
+      )}
     </div>
   );
 };

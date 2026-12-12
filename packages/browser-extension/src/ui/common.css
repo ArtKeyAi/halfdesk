@@ -13,6 +13,7 @@
   See the License for the specific language governing permissions and
   limitations under the License.
 */
+/* Modified by Halfdesk (2026): the quiet text button (.link-button). */
 
 :root {
   color-scheme: light dark;
@@ -124,6 +125,25 @@ body {
   font-size: 12px;
   line-height: 18px;
   color: var(--color-fg-muted);
+}
+
+/* Halfdesk: a quiet text button, like the app's caption links. */
+.link-button {
+  align-self: flex-start;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--color-fg-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.link-button:hover {
+  color: var(--color-fg-default);
 }
 
 /* Status banner */

@@ -46,6 +46,8 @@ export type Candidates = {
 export type SessionStatus = {
   id: number;
   clientName: string;
+  // Halfdesk: the client's tab group title (the suite's name), when it has one.
+  title: string | null;
   tabIds: number[];
 };
 
