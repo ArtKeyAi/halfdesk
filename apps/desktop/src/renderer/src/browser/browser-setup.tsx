@@ -552,17 +552,16 @@ function useGlide<T extends HTMLElement>(trigger: unknown) {
 function NoBrowserText() {
   return (
     <>
-      No supported browser was found on this computer. Suites that work in your browser need Google Chrome, Microsoft Edge or Brave: install one
-      {' ('}
+      No supported browser was found on this computer. For suites that work in your browser, install{' '}
       {BROWSER_DOWNLOADS.map((item, index) => (
         <Fragment key={item.url}>
-          {index > 0 && ', '}
+          {index > 0 && (index === BROWSER_DOWNLOADS.length - 1 ? ' or ' : ', ')}
           <a href={item.url} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 hover:text-fg">
             {item.name}
           </a>
         </Fragment>
       ))}
-      {') and Halfdesk finds it by itself.'}
+      {': Halfdesk finds it by itself.'}
       {platform === 'linux' && ' Chromium from the Snap Store can’t connect to other apps, so it doesn’t work.'}
     </>
   );

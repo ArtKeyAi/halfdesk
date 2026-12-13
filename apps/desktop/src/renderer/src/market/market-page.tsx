@@ -266,8 +266,8 @@ function Market() {
       <div ref={root} hidden={top !== null} className="px-6 pt-5 pb-16">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <p className="max-w-[640px] text-body text-fg-secondary">
-            AI Suites from Halfdesk and publishers it has checked. Every package is signed, and nothing is added until
-            you’ve reviewed it.
+            AI Suites from Halfdesk and publishers it has checked. Every package is signed, and every file is checked
+            against it before the suite is added.
           </p>
           {/* Until the totals come, a bar of their width holds the line, so the row wraps as it will when they arrive. */}
           <p className="text-caption text-fg-tertiary tabular-nums">

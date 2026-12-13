@@ -68,7 +68,8 @@ export function SetupChat({
   // The strip counts steps (answered or set to Later), not the checklist's things (`progress`).
   const total = setup.steps.length;
   const done = setup.steps.filter((step) => step.state !== 'todo').length;
-  const { minutesLeft } = setup.progress;
+  // About 15 s a step still to answer (the last one counts as one), so the strip never promises minutes at the end.
+  const minutesLeft = total - done <= 0 ? 0 : Math.max(1, Math.round(((total - done) * 15) / 60));
   return (
     <div className="flex h-full min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0 motion-reduce:duration-120">
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-border px-6">
