@@ -121,8 +121,11 @@ jobs:
           done
           flags=()
           if [ "${{ matrix.dist }}" = mac ] && [ "$APPLE_SIGNING" = true ]; then
+            # The dmg is signed too (dmg.sign), and notarized in the next step, so the file people download passes
+            # Gatekeeper's own check (`spctl -t open`), not only the app inside it.
             flags+=(-c.mac.identity="Developer ID Application" -c.mac.hardenedRuntime=true
-              -c.mac.entitlements=build/entitlements.mac.plist -c.mac.entitlementsInherit=build/entitlements.mac.plist)
+              -c.mac.entitlements=build/entitlements.mac.plist -c.mac.entitlementsInherit=build/entitlements.mac.plist
+              -c.dmg.sign=true)
           fi
           if [ "${{ matrix.dist }}" = win ] && [ "$AZURE_SIGNING" = true ]; then
             # The publisher name also goes into app-update.yml, so updates are checked against it before they install.
@@ -139,6 +142,35 @@ jobs:
           ls apps/desktop/release
           # The update feed files, so a run shows what the app will read (the dmg and deb entries, the sizes).
           cat apps/desktop/release/latest*.yml
+
+      # electron-builder notarizes and staples the app, not the dmg around it. The dmg goes to Apple's notary service
+      # with the same credentials, then gets its own ticket. Stapling changes its bytes, so its entry in latest-mac.yml
+      # (sha512, size) is written again.
+      - name: Notarize the dmg
+        if: matrix.dist == 'mac' && env.APPLE_SIGNING == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "${APPLE_API_KEY:-}" ] && [ -n "$APPLE_API_KEY_ID" ]; then
+            auth=(--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID")
+            [ -n "$APPLE_API_ISSUER" ] && auth+=(--issuer "$APPLE_API_ISSUER")
+          else
+            auth=(--apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          fi
+          for dmg in apps/desktop/release/*.dmg; do
+            codesign -dv --verbose=2 "$dmg"
+            xcrun notarytool submit "$dmg" "${auth[@]}" --wait
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl -a -t open --context context:primary-signature -vv "$dmg"
+            node apps/desktop/scripts/refresh-feed-entry.mjs apps/desktop/release/latest-mac.yml "$dmg"
+          done
+          cat apps/desktop/release/latest-mac.yml
 
       - name: Check the packaged Git
         shell: bash

@@ -13,6 +13,7 @@ import { appUserModelId, isTestInstance } from './identity';
 import { forwardHandlers, registerApi } from './ipc';
 import { installAppImageEntry } from './linux-desktop';
 import { HIDDEN_ARG, setStartAtLogin, startsHidden } from './login';
+import { offerMoveToApplications } from './mac-move';
 import { setAppMenu } from './menu';
 import { openSignInUrl } from './open-url';
 import { createOrchestrator } from './orchestrator';
@@ -190,9 +191,16 @@ if (updateSelfTest) {
     await orchestrator.request('system.settingsDone', { requestId, ...answer }).catch(() => {});
   };
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     // Once ready: Electron sets its default menu then, unless one is set already (null counts as none).
-    setAppMenu();
+    setAppMenu({ showShortcuts: () => windows.showMain(undefined, 'shortcuts') });
+    // macOS, first start from the disk image: offer to move to Applications before anything starts. Moving quits and
+    // opens Halfdesk again from there.
+    if (await offerMoveToApplications(settings, startsHidden(process.argv))) return;
+    // An AppImage writes its desktop entry before its first window, so a dock that reads new entries matches the window
+    // to it from the start (a fresh account has no applications folder yet). Never longer than a moment.
+    const appImageEntry = mayRegisterProtocol() && process.platform === 'linux' ? installAppImageEntry() : Promise.resolve();
+    await Promise.race([appImageEntry.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 1_500))]);
     background = createBackground({
       request: orchestrator.request,
       isWindowActive: windows.isActive,
@@ -208,6 +216,7 @@ if (updateSelfTest) {
         'app.setSettings': (change) => changeSettings(change),
         'app.about': () => ({
           version: app.getVersion(),
+          commit: __HALFDESK_COMMIT__ || null,
           electron: process.versions.electron,
           chrome: process.versions.chrome,
           node: process.versions.node,
@@ -261,7 +270,7 @@ if (updateSelfTest) {
     // An AppImage first writes its own desktop entry, which the link registration and the dock's icon both need.
     if (mayRegisterProtocol() && process.platform === 'win32') app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, ['--']);
     else if (mayRegisterProtocol() && process.platform === 'linux') {
-      void installAppImageEntry()
+      void appImageEntry
         .catch((error: unknown) => console.warn(`[main] Writing the AppImage's desktop entry failed: ${(error as Error).message}`))
         .finally(() => app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME));
     }

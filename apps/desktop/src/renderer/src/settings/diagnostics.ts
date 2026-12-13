@@ -16,7 +16,7 @@ export function diagnosticsText(about: AppAbout, status: OrchestratorStatus | nu
       ? `${status.state}, version ${version(status.info.version)} on Node ${version(status.info.nodeVersion)}`
       : status.state;
   return [
-    `Halfdesk ${version(about.version)}`,
+    `Halfdesk ${version(about.version)}${about.commit ? ` (${version(about.commit)})` : ''}`,
     `${systems[about.platform] ?? version(about.platform)} ${version(about.osVersion)} (${version(about.arch)})`,
     `Electron ${version(about.electron)}, Chrome ${version(about.chrome)}, Node ${version(about.node)}`,
     `Orchestrator: ${orchestrator}`,

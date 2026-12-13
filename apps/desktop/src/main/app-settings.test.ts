@@ -27,7 +27,7 @@ describe('app settings', () => {
   it('start with the defaults when the file is missing or broken, and keep what was saved', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const updates = { autoCheck: true, channel: 'stable' };
-    const defaults = { startAtLogin: undefined, startAtLoginDefaulted: false, trayNoticeShown: false, theme: 'system', updates };
+    const defaults = { startAtLogin: undefined, startAtLoginDefaulted: false, trayNoticeShown: false, moveAsked: false, theme: 'system', updates };
     expect(readAppSettings(dir)).toEqual(defaults);
 
     files.set(file, '{"startAtLogin": "yes"');

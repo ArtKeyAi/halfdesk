@@ -111,8 +111,19 @@ export function takeDevPanel(suiteId: SuiteId): boolean {
 }
 
 const SUITE_HASH =/^#suite=([a-z0-9]{8})$/;
-/** A suite's own window asked for Environment ("Open Environment" on a failed run's notice), or M9: an app chat notice for Chat. */
-const PAGE_HASH = /^#page=(environment|chat)$/;
+/**
+ * A suite's own window asked for Environment ("Open Environment" on a failed run's notice), M9: an app chat notice for
+ * Chat, or macOS's Help menu for the keyboard shortcuts.
+ */
+const PAGE_HASH = /^#page=(environment|chat|shortcuts)$/;
+
+const shortcutListeners = new Set<() => void>();
+
+/** The shortcuts dialog listens with this (main's Help → Keyboard Shortcuts); returns the cleanup. */
+export function onShortcutsAsked(listener: () => void): () => void {
+  shortcutListeners.add(listener);
+  return () => shortcutListeners.delete(listener);
+}
 
 /**
  * Main opens the window on a suite with `#suite=<id>` (the tray menu, a notification): on a new window at load,
@@ -128,6 +139,7 @@ export function followSuiteHash(): () => void {
     url.hash = '';
     window.history.replaceState(null, '', url);
     if (match) openSuite(match[1]!);
+    else if (page![1] === 'shortcuts') for (const listener of shortcutListeners) listener();
     else openAppPage(page![1] as 'environment' | 'chat');
   };
   read();

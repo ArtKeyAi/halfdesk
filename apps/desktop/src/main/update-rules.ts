@@ -61,6 +61,58 @@ export function feedUrl(server: string, channel: UpdateChannel): string {
   return `${server}/updates/${channel}/`;
 }
 
+/** The feed file electron-updater reads for this system (its `getChannelFilePrefix`): `latest-mac.yml` and so on. */
+export function feedFile(platform: NodeJS.Platform, arch: string): string {
+  if (platform === 'darwin') return 'latest-mac.yml';
+  if (platform === 'linux') return arch === 'x64' ? 'latest-linux.yml' : `latest-linux-${arch}.yml`;
+  return 'latest.yml';
+}
+
+/** The `version:` line of a feed file, or null when there's none. */
+export function feedVersion(text: string): string | null {
+  const match = /^version:[ \t]*['"]?([0-9A-Za-z.+-]+)['"]?[ \t]*$/m.exec(text);
+  return match?.[1] ?? null;
+}
+
+/**
+ * Semantic version order (build metadata ignored): negative when `a` is older than `b`, 0 when equal, positive when
+ * newer. Null when either isn't a version.
+ */
+export function compareVersions(a: string, b: string): number | null {
+  const parse = (value: string) => /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(value.trim());
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return null;
+  for (let index = 1; index <= 3; index++) {
+    const difference = Number(x[index]) - Number(y[index]);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  // A pre-release is older than its release; pre-releases compare part by part, numbers below words.
+  if (!x[4] || !y[4]) return x[4] ? -1 : y[4] ? 1 : 0;
+  const left = x[4].split('.');
+  const right = y[4].split('.');
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    if (left[index] === undefined) return -1;
+    if (right[index] === undefined) return 1;
+    const [l, r] = [left[index]!, right[index]!];
+    const numeric = /^\d+$/.test(l) && /^\d+$/.test(r);
+    const order = numeric ? Math.sign(Number(l) - Number(r)) : /^\d+$/.test(l) ? -1 : /^\d+$/.test(r) ? 1 : l < r ? -1 : l > r ? 1 : 0;
+    if (order !== 0) return order;
+  }
+  return 0;
+}
+
+/**
+ * The quick check: whether the feed offers nothing newer than this version, read straight from the feed file. True
+ * means "up to date" with no more work; false or null hand over to electron-updater's full check (which also applies
+ * the staged rollout and reports errors).
+ */
+export function feedOffersNothing(text: string, current: string): boolean | null {
+  const latest = feedVersion(text);
+  const order = latest ? compareVersions(latest, current) : null;
+  return order === null ? null : order <= 0;
+}
+
 /** Why this run can't update itself, or null when it can. */
 export function unsupportedReason(options: {
   server: string | null;

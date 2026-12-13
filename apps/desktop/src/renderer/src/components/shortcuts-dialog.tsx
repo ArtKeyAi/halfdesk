@@ -4,7 +4,7 @@ import { Button, Dialog, DialogClose, DialogContent, DialogDescription, DialogTi
 import { pages, settingsPage } from '@/components/sidebar';
 import { windowSuite } from '@/lib/suite-window';
 import { platform } from '@/lib/api';
-import { openAppPage } from '@/lib/navigate';
+import { onShortcutsAsked, openAppPage } from '@/lib/navigate';
 import { isTyping } from '@/lib/use-hotkey';
 
 const mac = platform === 'darwin';
@@ -171,6 +171,7 @@ export function ShortcutsDialog() {
   useEffect(() => {
     const show = (instant: boolean) => setState({ open: true, instant });
     listeners.add(show);
+    const offAsked = onShortcutsAsked(() => show(false));
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.defaultPrevented || event.altKey) return;
       const mod = event.ctrlKey || event.metaKey;
@@ -188,6 +189,7 @@ export function ShortcutsDialog() {
     window.addEventListener('keydown', onKey);
     return () => {
       listeners.delete(show);
+      offAsked();
       window.removeEventListener('keydown', onKey);
     };
   }, []);

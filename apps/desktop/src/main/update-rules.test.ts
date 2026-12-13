@@ -1,7 +1,10 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  compareVersions,
   DEFAULT_UPDATE_SETTINGS,
+  feedFile,
+  feedOffersNothing,
   feedUrl,
   initialStatus,
   launchEnv,
@@ -122,5 +125,33 @@ describe('launch environment', () => {
   it('gives the self-test a fresh data folder, and leaves a normal build alone', () => {
     expect(launchEnv({ flavour: 'updatetest', selfTest: true, env: {}, folders })).toMatchObject({ HALFDESK_TEST_INSTANCE: '1', HALFDESK_USER_DATA: 'T' });
     expect(launchEnv({ flavour: undefined, selfTest: false, env: {}, folders })).toEqual({});
+  });
+});
+
+describe('the quick check', () => {
+  it('reads the right feed file for each system', () => {
+    expect(feedFile('darwin', 'arm64')).toBe('latest-mac.yml');
+    expect(feedFile('win32', 'x64')).toBe('latest.yml');
+    expect(feedFile('linux', 'x64')).toBe('latest-linux.yml');
+    expect(feedFile('linux', 'arm64')).toBe('latest-linux-arm64.yml');
+  });
+
+  it('orders versions, pre-releases before their release', () => {
+    expect(compareVersions('0.1.4', '0.1.3')).toBe(1);
+    expect(compareVersions('0.1.3', '0.1.3')).toBe(0);
+    expect(compareVersions('0.1.10', '0.1.9')).toBe(1);
+    expect(compareVersions('0.2.0-beta.2', '0.2.0')).toBe(-1);
+    expect(compareVersions('0.2.0-beta.10', '0.2.0-beta.2')).toBe(1);
+    expect(compareVersions('0.2.0-beta', '0.2.0-beta.1')).toBe(-1);
+    expect(compareVersions('nonsense', '0.1.3')).toBeNull();
+  });
+
+  it('says up to date only when the feed has nothing newer, and hands anything unclear to the full check', () => {
+    const feed = (version: string) => `version: ${version}\nfiles:\n  - url: Halfdesk-${version}-arm64-mac.zip\n    sha512: abc\nreleaseDate: '2026-12-13T10:00:00.000Z'\n`;
+    expect(feedOffersNothing(feed('0.1.3'), '0.1.3')).toBe(true);
+    expect(feedOffersNothing(feed('0.1.2'), '0.1.3')).toBe(true);
+    expect(feedOffersNothing(feed('0.1.4'), '0.1.3')).toBe(false);
+    expect(feedOffersNothing("version: '0.1.4'\n", '0.1.3')).toBe(false);
+    expect(feedOffersNothing('<html>Not found</html>', '0.1.3')).toBeNull();
   });
 });

@@ -8,6 +8,9 @@ interface ImportMetaEnv {
   readonly MAIN_VITE_MAC_SIGNED?: string;
 }
 
+/** The short commit the build was made from (`electron.vite.config.ts`), or '' when git wasn't there. */
+declare const __HALFDESK_COMMIT__: string;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

@@ -10,6 +10,8 @@ import {
   checkWouldInterrupt,
   downloadKind,
   errorText,
+  feedFile,
+  feedOffersNothing,
   feedUrl,
   FIRST_CHECK_MS,
   initialStatus,
@@ -26,6 +28,9 @@ import {
  * clicks Download; the download runs in the background; "Restart to update" stops the orchestrator first and then
  * installs (the user's answer, 2026-11-30). The UI calls main; the chat asks through the orchestrator.
  */
+
+/** The quick check waits this long for the feed before handing over to the full check. */
+const QUICK_CHECK_MS = 10_000;
 
 type UpdaterMethod = 'app.updates' | 'app.updatesCheck' | 'app.updatesDownload' | 'app.updatesInstall' | 'app.updatesSetSettings';
 
@@ -66,10 +71,12 @@ function linuxPackage(): 'appimage' | 'deb' | null {
  * adds `x-user-staging-id` (a random id kept on this machine, for staged rollouts) to every request; it's removed
  * here, as are cookies. The rollout still works: the id is compared with the feed's percentage on this machine.
  */
+const userAgent = () => `Halfdesk/${app.getVersion()} (${process.platform})`;
+
 function keepRequestsPrivate(): void {
   // The same partition and options electron-updater opens (`getNetSession`), so this is the session it uses.
   const updates = session.fromPartition('electron-updater', { cache: false });
-  const agent = `Halfdesk/${app.getVersion()} (${process.platform})`;
+  const agent = userAgent();
   updates.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(details.requestHeaders)) {
@@ -157,14 +164,35 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     return made;
   }
 
+  /**
+   * The quick check reads the feed file with Node's own HTTP, as curl does: about a second where electron-updater's
+   * check took 10–18 s on a test Mac (0.8 s on Linux, same feed). Only when the feed offers something newer, or the
+   * quick read fails, does electron-updater's full check run (the staged rollout, the download's details, the errors).
+   * Same privacy as the updater's own requests: the version and system in the User-Agent, no id, no cookie.
+   */
+  async function quickCheckSaysNone(): Promise<boolean> {
+    try {
+      const response = await fetch(new URL(feedFile(process.platform, process.arch), feed()), {
+        headers: { 'User-Agent': userAgent(), 'Cache-Control': 'no-cache' },
+        signal: AbortSignal.timeout(QUICK_CHECK_MS),
+      });
+      if (!response.ok) return false;
+      return feedOffersNothing((await response.text()).slice(0, 200_000), app.getVersion()) === true;
+    } catch {
+      return false;
+    }
+  }
+
   function check(): Promise<UpdateStatus> {
-    if (unsupported || checkWouldInterrupt(status)) return checking ?? Promise.resolve(status);
-    checking = get()
-      .checkForUpdates()
-      .then(
-        () => status,
-        (error: unknown) => apply({ type: 'error', message: errorText(error) }),
-      )
+    if (checking) return checking;
+    if (unsupported || checkWouldInterrupt(status)) return Promise.resolve(status);
+    checking = (async () => {
+      apply({ type: 'checking' });
+      if (await quickCheckSaysNone()) return apply({ type: 'none' });
+      await get().checkForUpdates();
+      return status;
+    })()
+      .catch((error: unknown) => apply({ type: 'error', message: errorText(error) }))
       .finally(() => {
         checking = null;
       });

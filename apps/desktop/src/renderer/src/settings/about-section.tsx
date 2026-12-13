@@ -48,7 +48,15 @@ export function AboutSection() {
         About
       </h2>
       {about ? (
-        <p className="mt-0.5 text-body text-fg-secondary tabular-nums">Halfdesk {about.version}</p>
+        <p className="mt-0.5 text-body text-fg-secondary tabular-nums">
+          Halfdesk {about.version}
+          {about.commit && (
+            <span className="font-mono text-caption text-fg-tertiary select-text" title="The build’s commit, to tell builds apart">
+              {' '}
+              · {about.commit}
+            </span>
+          )}
+        </p>
       ) : (
         !loadError && <Skeleton className="mt-1.5 h-3.5 w-28" />
       )}

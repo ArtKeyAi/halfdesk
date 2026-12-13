@@ -43,6 +43,8 @@ export type ForwardedApi = typeof forwardedApi;
 /** Settings → About: what main knows about the app and where it runs. */
 export const AppAbout = z.object({
   version: z.string(),
+  /** The commit this build was made from (short), baked in at build time; null when the build didn't know it. */
+  commit: z.string().nullable(),
   electron: z.string(),
   chrome: z.string(),
   node: z.string(),

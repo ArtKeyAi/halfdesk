@@ -54,7 +54,7 @@ export function createWindows(deps: {
    * Opens the main window, or brings it to the front. With a suite, the window opens on it (`#suite=<id>`); with a page,
    * on that page (`#page=environment`, or M9's `#page=chat` for the app chat's notifications).
    */
-  function showMain(suiteId?: SuiteId, page?: 'environment' | 'chat'): void {
+  function showMain(suiteId?: SuiteId, page?: 'environment' | 'chat' | 'shortcuts'): void {
     const hash = suiteId ? `suite=${suiteId}` : page ? `page=${page}` : undefined;
     if (alive(main)) {
       front(main);

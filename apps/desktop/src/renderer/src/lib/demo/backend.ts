@@ -176,6 +176,7 @@ function createBackend(mode: Exclude<DataMode, 'live'>): DemoBackend {
       await sleep(120);
       return {
         version: '0.1.0',
+        commit: 'd5c3a17',
         electron: '45.2.1',
         chrome: '142.0.7444.59',
         node: '22.20.0',

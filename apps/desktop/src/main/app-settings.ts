@@ -13,6 +13,8 @@ export interface StoredSettings {
   startAtLoginDefaulted: boolean;
   /** The one-time "Halfdesk keeps running in the tray" notice was shown. */
   trayNoticeShown: boolean;
+  /** macOS: the one-time "Move to Applications?" question was asked (answered either way). */
+  moveAsked: boolean;
   /** Light, dark, or the system's (the default). */
   theme: AppTheme;
   /** M8: automatic update checks (on by default) and the channel (stable by default). */
@@ -42,6 +44,7 @@ export function readAppSettings(dir: string): StoredSettings {
     startAtLogin: login === true || (login === false && value['startAtLoginChosen'] === true) ? login : undefined,
     startAtLoginDefaulted: value['startAtLoginDefaulted'] === true,
     trayNoticeShown: value['trayNoticeShown'] === true,
+    moveAsked: value['moveAsked'] === true,
     theme,
     updates: { autoCheck: updates['autoCheck'] !== false, channel: updates['channel'] === 'beta' ? 'beta' : 'stable' },
   };

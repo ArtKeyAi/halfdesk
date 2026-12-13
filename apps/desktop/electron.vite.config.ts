@@ -1,11 +1,23 @@
+import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'electron-vite';
 
+/** The commit a build is made from, for Settings → About: CI's own, else git's, else none. */
+function buildCommit(): string {
+  const fromCi = process.env['GITHUB_SHA']?.slice(0, 7);
+  if (fromCi && /^[0-9a-f]{7}$/.test(fromCi)) return fromCi;
+  try {
+    return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
+
 // Everything is bundled (all packages are devDependencies), so the installed app carries no node_modules.
 export default defineConfig({
-  main: {},
+  main: { define: { __HALFDESK_COMMIT__: JSON.stringify(buildCommit()) } },
   preload: {
     // Sandboxed preloads can't require packages, so bundle everything into one CommonJS file.
     build: { externalizeDeps: false },
