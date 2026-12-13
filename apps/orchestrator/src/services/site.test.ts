@@ -1,0 +1,294 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AgentAdapter, AgentSession, McpLaunch, SessionOptions } from '@halfdesk/agents';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { AgentEvent, RequestAnswer, SiteRead, ToolKind } from '@halfdesk/types';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createActivity } from '../activity';
+import { createRegistry } from '../agents/registry';
+import { agentToolName, createBridge, type Bridge } from '../bridge';
+import type { ServiceContext } from '../context';
+import type { Lookup } from '../env/find/fetch';
+import { createRouting } from '../routing';
+import { defaultSettings, type SettingsStore } from '../settings';
+import { createSiteReader } from './site-read';
+import { checkProfile, sitePolicy, type SiteSeen } from './site-session';
+
+/** "Drop your website link": the agent's proposal and its checks, its tools, and the fallback to the head read. */
+
+const PUBLIC = '93.184.216.34';
+const lookup: Lookup = async (host) => ({ 'intranet.acme.example': ['10.0.0.5'] })[host] ?? [PUBLIC];
+
+const EMPTY = { name: '', description: '', country: '', audience: '', voice: { tone: '', words: [] }, logo: '' };
+const GOOD = {
+  name: 'Acme',
+  description: 'Acme makes light shoes for trail runners, sold online and in two shops.',
+  country: 'Germany',
+  audience: 'Trail runners who want lighter shoes.',
+  voice: { tone: 'plain, warm, a little playful', words: ['trail', 'Run lighter', 'weekend warriors'] },
+  logo: 'https://acme.example/img/logo.svg',
+};
+const seen = (extra: Partial<SiteSeen> = {}): SiteSeen => ({
+  pages: ['https://acme.example/'],
+  text: 'Acme. Run lighter on every trail. Shoes for weekend warriors.',
+  logos: ['https://acme.example/img/logo.svg'],
+  ...extra,
+});
+
+describe('the profile proposal', () => {
+  it('takes "" for what the site doesn\'t say, and leaves it empty', () => {
+    const checked = checkProfile(EMPTY, seen());
+    expect(checked).toEqual({ ok: true, dropped: [], found: EMPTY });
+  });
+
+  it('refuses a field the profile has no place for, instead of keeping it', () => {
+    const top = checkProfile({ ...GOOD, phone: '+49 30 1234' }, seen());
+    const inVoice = checkProfile({ ...GOOD, voice: { ...GOOD.voice, slogan: 'Run lighter' } }, seen());
+    expect(top.ok).toBe(false);
+    expect(inVoice.ok).toBe(false);
+    if (!top.ok) expect(top.problems.join('\n')).toMatch(/phone/);
+  });
+
+  it('refuses what goes past the limits', () => {
+    expect(checkProfile({ ...GOOD, description: 'x'.repeat(1501) }, seen()).ok).toBe(false);
+    expect(checkProfile({ ...GOOD, country: 'x'.repeat(101) }, seen()).ok).toBe(false);
+    expect(checkProfile({ ...GOOD, voice: { tone: '', words: Array.from({ length: 13 }, (_, i) => `w${i}`) } }, seen()).ok).toBe(false);
+  });
+
+  it('refuses a profile before any page was read', () => {
+    const checked = checkProfile(GOOD, seen({ pages: [], text: '' }));
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(checked.problems[0]).toMatch(/Read it with web_fetch first/);
+  });
+
+  it('keeps only the words a page has and a logo a page showed', () => {
+    const checked = checkProfile({ ...GOOD, voice: { tone: 'plain', words: ['Run lighter', 'run  LIGHTER', 'world-class'] }, logo: 'https://cdn.example/made-up.png' }, seen());
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) return;
+    expect(checked.found.voice.words).toEqual(['Run lighter']);
+    expect(checked.found.logo).toBe('');
+    expect(checked.dropped).toHaveLength(2);
+  });
+});
+
+describe("the reading session's tools", () => {
+  const tools = [{ name: 'web_fetch' }, { name: 'propose_profile' }];
+  const site = { hosts: ['acme.example'], lookup };
+  const ask = (toolName: string, kind: ToolKind, title = toolName): AgentEvent => ({ type: 'permission', requestId: 'r', toolName, kind, title, detail: null, paths: [] });
+  const decision = async (event: AgentEvent) => ((await sitePolicy('claude', event, tools, site)) as { decision: string } | null)?.decision;
+
+  it('allows web_fetch, propose_profile and the agent\'s own web search', async () => {
+    expect(await decision(ask(agentToolName('claude', 'web_fetch'), 'other'))).toBe('allow');
+    expect(await decision(ask(agentToolName('claude', 'propose_profile'), 'other'))).toBe('allow');
+    expect(await decision(ask('WebSearch', 'search', 'acme running shoes'))).toBe('allow');
+  });
+
+  it("allows the agent's own fetch only for an https page of this site on a public host", async () => {
+    expect(await decision(ask('WebFetch', 'fetch', 'https://www.acme.example/about'))).toBe('allow');
+    expect(await decision(ask('WebFetch', 'fetch', 'https://other.example/acme'))).toBe('deny');
+    expect(await decision(ask('WebFetch', 'fetch', 'http://acme.example/'))).toBe('deny');
+    expect(await decision(ask('WebFetch', 'fetch', 'https://intranet.acme.example/'))).toBe('deny');
+  });
+
+  it.each([
+    ['Write', 'edit'],
+    ['Edit', 'edit'],
+    ['Bash', 'execute'],
+    ['Read', 'read'],
+    ['Grep', 'search'],
+    ['mcp__other__web_fetch', 'other'],
+  ] as const)('denies %s', async (toolName, kind) => {
+    expect(await decision(ask(toolName, kind))).toBe('deny');
+  });
+});
+
+// ---- The reader, end to end, on a fake agent and a fake web ------------------------------------------------------
+
+const HOME = `<html lang="en"><head><title>Acme | Shoes</title><meta name="description" content="Light shoes."><link rel="icon" href="/favicon.png"></head>
+  <body><img src="/img/logo.svg" alt="Acme logo"><h1>Run lighter on every trail.</h1><a href="/about">About</a></body></html>`;
+const ABOUT = '<html><head><title>About</title></head><body><p>We are a small team in Berlin making shoes for weekend warriors.</p></body></html>';
+const SPA = '<html><head><script src="/app.js"></script></head><body><div id="root"></div></body></html>';
+const PAGES: Record<string, string> = { 'https://acme.example/': HOME, 'https://acme.example/about': ABOUT, 'https://spa.example/': SPA };
+
+const fakeFetch = (async (input: string | URL | Request) => {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  const page = PAGES[url.href];
+  return page ? new Response(page, { headers: { 'content-type': 'text/html' } }) : new Response('not found', { status: 404 });
+}) as typeof fetch;
+
+/** What the fake agent does in its turn: read pages, then propose; or fail, or never end. */
+interface Script {
+  reads: string[];
+  proposal: Record<string, unknown> | null;
+  fail?: boolean;
+  hang?: boolean;
+  replies: string[];
+  options: SessionOptions[];
+}
+
+async function bridgeClient(launch: McpLaunch) {
+  if (launch.type !== 'http') throw new Error('Expected the http bridge.');
+  const client = new Client({ name: 'fake-reader', version: '0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: launch.headers } }));
+  return {
+    call: async (name: string, args: object) => ((await client.callTool({ name, arguments: args as Record<string, unknown> })) as { content: Array<{ text: string }> }).content[0]?.text ?? '',
+    close: () => client.close(),
+  };
+}
+
+function fakeAdapter(script: Script): AgentAdapter {
+  return {
+    id: 'claude',
+    name: 'Fake Claude',
+    detect: async () => ({ installed: true, path: 'fake', version: '1', source: 'user' as const }),
+    inspect: async () => ({ auth: { state: 'signedIn', method: null, plan: null }, providers: [], usage: null, models: [] }),
+    defaultTiers: () => ({ strong: 'big', standard: 'mid', fast: 'small' }),
+    installScript: () => null,
+    signInScript: () => null,
+    async start(_detection, options): Promise<AgentSession> {
+      script.options.push(options);
+      const listeners = new Set<(event: AgentEvent) => void>();
+      const emit = (event: AgentEvent) => listeners.forEach((listener) => listener(event));
+      return {
+        agentId: 'claude',
+        sessionId: null,
+        onEvent(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        async prompt() {
+          if (script.fail) throw new Error('The model is overloaded.');
+          if (script.hang) return new Promise<void>(() => {});
+          const client = await bridgeClient(options.mcpServers![0]!);
+          for (const url of script.reads) script.replies.push(await client.call('web_fetch', { url }));
+          if (script.proposal) script.replies.push(await client.call('propose_profile', script.proposal));
+          script.proposal = null;
+          await client.close();
+          emit({ type: 'text', delta: 'DONE' });
+          emit({ type: 'turnEnd', status: 'completed', error: null });
+        },
+        answer: async (_requestId: string, _answer: RequestAnswer) => {},
+        setMode: async () => {},
+        interrupt: async () => {},
+        close: async () => emit({ type: 'exit', code: 0 }),
+      };
+    },
+  };
+}
+
+let base: string;
+let bridge: Promise<Bridge> | null;
+beforeEach(() => {
+  base = mkdtempSync(join(tmpdir(), 'dash-site-'));
+  bridge = null;
+});
+afterEach(async () => {
+  await bridge?.then((started) => started.stop());
+  rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+function open(script: Script | null, timeoutMs = 30_000) {
+  let current = defaultSettings();
+  const settings: SettingsStore = { get: () => current, update: async (change) => (current = change(current)) };
+  const events: SiteRead[] = [];
+  const emit = (event: { name: string; payload: unknown }) => void (event.name === 'setup.siteChanged' && events.push(event.payload as SiteRead));
+  const registry = createRegistry(script ? [fakeAdapter(script)] : [], settings, emit);
+  const dataDir = join(base, 'data');
+  const reader = createSiteReader({
+    context: {
+      dataDir,
+      emit,
+      call: (async () => {
+        throw new Error('No suites here.');
+      }) as unknown as ServiceContext['call'],
+      registry,
+      routing: createRouting({ registry, settings, dataDir, emit }),
+      bridge: () => (bridge ??= createBridge()),
+      activity: createActivity(emit),
+    },
+    fetch: fakeFetch,
+    lookup,
+    timeoutMs,
+  });
+  async function settled(readId: string): Promise<SiteRead> {
+    for (let i = 0; i < 500; i++) {
+      const read = await reader['setup.siteRead']({ readId });
+      if (read.status !== 'reading') return read;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('The reading never ended.');
+  }
+  return { reader, settled, events };
+}
+
+const script = (extra: Partial<Script> = {}): Script => ({ reads: ['https://acme.example/', 'https://acme.example/about'], proposal: GOOD, replies: [], options: [], ...extra });
+
+describe('reading a website', () => {
+  it("answers with the page's head at once, then fills in the profile from the agent's reading", async () => {
+    const fake = script({ proposal: { ...GOOD, country: 'Germany', voice: { tone: 'plain', words: ['Run lighter', 'award-winning'] } } });
+    const { reader, settled } = open(fake);
+    const first = await reader['setup.readSite']({ url: 'acme.example' });
+    expect(first.status).toBe('reading');
+    expect(first.profile).toMatchObject({ name: 'Acme', description: 'Light shoes.', logo: 'https://acme.example/favicon.png', audience: '' });
+    const done = await settled(first.id);
+    expect(done.status).toBe('done');
+    expect(done.pages).toEqual(['https://acme.example/', 'https://acme.example/about']);
+    expect(done.profile).toMatchObject({
+      name: 'Acme',
+      website: 'https://acme.example',
+      description: GOOD.description,
+      country: 'Germany',
+      audience: GOOD.audience,
+      voice: 'Plain. Words they use: “Run lighter”.',
+      logo: 'https://acme.example/img/logo.svg',
+    });
+    // The agent ran in Manual mode with only the bridge, and its pages came back with the logos they show.
+    expect(fake.options[0]).toMatchObject({ mode: 'manual', shell: false, persist: false });
+    expect(fake.replies[0]).toContain('https://acme.example/img/logo.svg');
+    expect(fake.replies.at(-1)).toMatch(/^Accepted, without "award-winning"/);
+  });
+
+  it("keeps the head read, with a line saying why, when there's no agent", async () => {
+    const { reader } = open(null);
+    const read = await reader['setup.readSite']({ url: 'https://acme.example/' });
+    expect(read.status).toBe('headOnly');
+    expect(read.profile).toMatchObject({ name: 'Acme', description: 'Light shoes.' });
+    expect(read.note).toMatch(/No agent is ready/);
+  });
+
+  it('keeps the head read when the agent fails, times out or is stopped', async () => {
+    const failed = open(script({ fail: true }));
+    const one = await failed.settled((await failed.reader['setup.readSite']({ url: 'acme.example' })).id);
+    expect(one).toMatchObject({ status: 'headOnly', profile: { name: 'Acme' } });
+    expect(one.note).toMatch(/overloaded/);
+
+    const slow = open(script({ hang: true }), 300);
+    const two = await slow.settled((await slow.reader['setup.readSite']({ url: 'acme.example' })).id);
+    expect(two).toMatchObject({ status: 'headOnly', profile: { name: 'Acme' } });
+    expect(two.note).toMatch(/took longer/);
+
+    const stopped = open(script({ hang: true }));
+    const started = await stopped.reader['setup.readSite']({ url: 'acme.example' });
+    const three = await stopped.reader['setup.siteStop']({ readId: started.id });
+    expect(three).toMatchObject({ status: 'headOnly', profile: { name: 'Acme' }, note: 'You stopped the reading.' });
+  });
+
+  it('leaves a page that is only JavaScript to the agent', async () => {
+    const { reader, settled } = open(script({ reads: ['https://spa.example/'], proposal: EMPTY }));
+    const first = await reader['setup.readSite']({ url: 'spa.example' });
+    expect(first.status).toBe('reading');
+    expect(first.profile).toMatchObject({ name: '', description: '' });
+    expect((await settled(first.id)).status).toBe('done');
+  });
+
+  it("refuses an address it can't read at all, and only reads the site's own pages", async () => {
+    const { reader } = open(script());
+    await expect(reader['setup.readSite']({ url: 'https://intranet.acme.example/' })).rejects.toThrow(/private or local/);
+    const other = script({ reads: ['https://other.example/acme'], proposal: null });
+    const second = open(other);
+    await second.settled((await second.reader['setup.readSite']({ url: 'acme.example' })).id);
+    expect(other.replies[0]).toMatch(/Only this site's pages/);
+  });
+});

@@ -3,7 +3,6 @@ import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { browserConnected } from '../suites/requirements';
 import { setupState, type ServiceState } from './state';
-import { readSite } from './site';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
 
 /**
@@ -14,7 +13,7 @@ import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
  * connected counts as done.
  */
 
-type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss' | 'setup.readSite';
+type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss';
 
 export interface SetupDeps {
   context: ServiceContext;
@@ -100,7 +99,5 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
 
     // A dashboard's own checklist may hide itself; it never answers setup.
     'setup.dismiss': ({ suiteId, dismissed }) => change(suiteId, (current) => ({ ...current, dismissed })),
-
-    'setup.readSite': ({ url }) => readSite(url),
   };
 }

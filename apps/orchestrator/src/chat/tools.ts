@@ -1,4 +1,5 @@
 import { servicesTools } from './services-tools';
+import { siteTools } from './site-tools';
 import {
   ALLOWED_ACTION_PREFIX,
   ASK_LEVELS,
@@ -93,8 +94,12 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
     method: 'keys.keychain',
     description: "Checks that the system keychain answers. A problem (on Linux, no keyring) means keys can't be saved, read or deleted, so suites that need them won't run, until the user installs or unlocks one.",
   },
-  { method: 'company.get', description: "Reads the user's company basics that suites use (name, website, description, country, currency, language)." },
-  { method: 'company.set', description: 'Saves the company basics. Send every field.' },
+  {
+    method: 'company.get',
+    description: "Reads the user's About you profile that suites use: name, website, description, country, currency, language, and voice, audience, logo and colours.",
+  },
+  { method: 'company.set', description: 'Saves the About you profile. Send every field. To fill it from their website, use site_read first.' },
+  { method: 'setup.siteStop', description: "Stops site_read's reading of a website (by readId); what the home page said stands." },
   { method: 'mcp.list', description: 'Lists the MCP servers added to the app.' },
   { method: 'mcp.search', description: 'Searches the official MCP Registry. cursor is null for the first page.' },
   { method: 'mcp.add', description: `Adds an MCP server to the app. A secret value is bound to a stored key by name ({ "key": "NAME" }), never written out. ${MAY_ASK}` },
@@ -1216,5 +1221,6 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
     ...planTools(hooks),
     ...browserTools(hooks),
     ...servicesTools(hooks),
+    ...siteTools(hooks),
   ];
 }

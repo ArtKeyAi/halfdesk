@@ -77,7 +77,7 @@ import { appSettingsApi, AppSettingsRequest } from './app-settings';
 import { devApi, devEvents } from './devmode';
 import { AgentAccess, agentAccessApi } from './agent-access';
 import { browserApi, BrowserStatus } from './browser';
-import { servicesApi } from './services';
+import { servicesApi, SiteRead } from './services';
 import { DashboardFrameEvent, DashboardInfo, EditJob, SuiteChange, SuiteParameters } from './dashboards';
 import type { Contract, EventContract } from './rpc';
 
@@ -578,6 +578,8 @@ export const orchestratorEvents = {
   'mcp.openUrl': z.object({ url: z.string() }),
   /** An agent search for an MCP need, as it goes. */
   'mcp.findChanged': McpFind,
+  /** M11: a website read for the About you profile, as it goes (`setup.readSite`). */
+  'setup.siteChanged': SiteRead,
   'runs.event': z.object({ runId: RunId, suiteId: SuiteId, event: RunEvent }),
   /**
    * A new chat item, or a newer version of a confirm or key card (same request id). `index` is the item's place in

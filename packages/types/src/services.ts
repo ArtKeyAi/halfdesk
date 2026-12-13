@@ -149,8 +149,41 @@ export const SiteProfile = z.object({
   logo: z.string(),
   /** Hex colours, most used first. */
   colors: z.array(z.string()),
+  // The agent's reading fills these from the site's pages; the head read leaves them empty.
+  /** The country they're based in, when the site says. */
+  country: z.string(),
+  /** Who they serve. */
+  audience: z.string(),
+  /** Their tone, and words their own copy uses. */
+  voice: z.string(),
 });
 export type SiteProfile = z.infer<typeof SiteProfile>;
+
+/**
+ * "Drop your website link": the page's head gives the card at once, then the person's own agent reads the home page and
+ * a few key pages in the background. `reading`: the agent is at it; `done`: its reading is in `profile`; `headOnly`:
+ * there was no agent, it failed, timed out or was stopped, and `profile` is what the page's head says (`note` says why).
+ */
+export const SiteRead = z.object({
+  id: z.string(),
+  /** The address read (https). */
+  url: z.string(),
+  suiteId: SuiteId.nullable(),
+  status: z.enum(['reading', 'done', 'headOnly']),
+  /** The best so far: the head read, then the agent's. Null while the page itself couldn't be read and the agent reads on. */
+  profile: SiteProfile.nullable(),
+  /** The pages the agent read. */
+  pages: z.array(z.string()),
+  /** What the agent did, as it goes (the last few lines). */
+  progress: z.array(z.string()),
+  modelLabel: z.string().nullable(),
+  /** `headOnly`: why the agent's reading isn't there, in one line. */
+  note: z.string().nullable(),
+  startedAt: z.number(),
+});
+export type SiteRead = z.infer<typeof SiteRead>;
+
+const readId = z.object({ readId: z.string().min(1).max(100) });
 
 const step = z.object({ suiteId: SuiteId, step: z.string().min(1).max(120) });
 
@@ -191,7 +224,15 @@ export const servicesApi = {
   'setup.skip': { params: z.object({ suiteId: SuiteId, skipped: z.boolean() }), result: SetupState },
   /** Hides (or shows again) the dashboard's checklist. */
   'setup.dismiss': { params: z.object({ suiteId: SuiteId, dismissed: z.boolean() }), result: SetupState },
-  /** Reads a website (https, public hosts only) for the profile card: its name, what it does, logo and colours. */
-  'setup.readSite': { params: z.object({ url: z.string().min(3).max(500) }), result: SiteProfile },
+  /**
+   * Reads a website (https, public hosts only) for the About you profile: answers with what the page's head says (name,
+   * what it does, logo, colours), while the person's agent (the suite's, else the default) reads more of the site in
+   * the background; follow it with `setup.siteChanged`. A read of the same address that's still going is answered again.
+   */
+  'setup.readSite': { params: z.object({ url: z.string().min(3).max(500), suiteId: SuiteId.optional() }), result: SiteRead },
+  /** A website read, as it is now. */
+  'setup.siteRead': { params: readId, result: SiteRead },
+  /** Stops the agent's reading: the head read stands. */
+  'setup.siteStop': { params: readId, result: SiteRead },
 } satisfies Contract;
 export type ServicesApi = typeof servicesApi;

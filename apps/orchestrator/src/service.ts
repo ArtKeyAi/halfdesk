@@ -54,6 +54,7 @@ import { openCatalog } from './services/catalog';
 import { createServices } from './services';
 import { createServicesHelper } from './services/helper';
 import { createSetup } from './services/setup';
+import { createSiteReader } from './services/site-read';
 import { serviceStates } from './services/state';
 import { requirementsFor } from './suites/requirements';
 import { createUpdatesHandlers } from './updates/handlers';
@@ -229,6 +230,8 @@ export function createService({
       return { onboarding, services: serviceStates(onboarding, checked.items, catalog.current()), browser: !!checked.suite.declares.browser };
     },
   });
+  // M11: "Drop your website link": the page's head at once, then the person's agent reads more of the site.
+  const { closeAll: closeSiteReads, ...siteHandlers } = createSiteReader({ context });
   // M8: the marketplace hands checked packages to the import review.
   const { closeAll: closeMarket, ...marketHandlers } = createMarketService(context, imports, marketOptions);
   const connect: ReturnType<typeof createConnect> | null = createConnect({ context, suites: internals });
@@ -262,7 +265,7 @@ export function createService({
     folders.close();
     await closeAgentAccess();
     await browser.close();
-    await Promise.all([closeChats(), closeDashboards(), closeLearning(), closeEditing(), closeSuggestions(), closeContext(), closeFinds(), imports.closeAll(), devmode.close(), closeSuites(), closeAgents()]);
+    await Promise.all([closeChats(), closeDashboards(), closeLearning(), closeEditing(), closeSuggestions(), closeContext(), closeFinds(), closeSiteReads(), imports.closeAll(), devmode.close(), closeSuites(), closeAgents()]);
     await bridge?.then((started) => started.stop()).catch(() => {});
     await context.servicesHelper?.close();
   };
@@ -316,6 +319,7 @@ export function createService({
     ...marketHandlers,
     ...serviceHandlers,
     ...setupHandlers,
+    ...siteHandlers,
     ...createUpdatesHandlers(context),
     // The app's own settings (start at login, the theme): the chat asks main.
     ...createAppSettingsHandlers({ emit: context.emit }),

@@ -5,6 +5,7 @@ import { fetchPage, httpsFetcher, systemLookup, type FetchDeps } from '../env/fi
  * M11: the setup chat's "Drop your website link": the page is read the way the agent search reads one (https, public
  * hosts only, no cookies, 300 KB, 15 s), and its head gives the profile card: the name, what it does, the language,
  * a logo and the brand colours. Nothing is guessed: what the page doesn't say stays empty, for the person to fill in.
+ * The agent's reading of the rest of the site (`site-read.ts`) comes after it.
  */
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -71,12 +72,27 @@ export function profileOf(html: string, url: string): SiteProfile {
   }
   const colors = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([color]) => color);
   const language = /<html\b[^>]*\blang\s*=\s*["']?([a-zA-Z-]{2,12})/i.exec(head)?.[1] ?? '';
-  return { name: name.slice(0, 200), website: new URL(url).origin, description: description.slice(0, 1000), language, logo, colors };
+  const empty = { country: '', audience: '', voice: '' };
+  return { name: name.slice(0, 200), website: new URL(url).origin, description: description.slice(0, 1000), language, logo, colors, ...empty };
 }
 
-export async function readSite(raw: string, deps: FetchDeps = { fetcher: httpsFetcher, lookup: systemLookup }): Promise<SiteProfile> {
+/** Images a page marks as its logo (an `<img>` whose src, alt, class or id says "logo"), as https URLs. */
+export function logosOf(html: string, url: string): string[] {
+  const found = tags(html, 'img')
+    .filter((img) => /logo/i.test([img['src'], img['alt'], img['class'], img['id']].join(' ')))
+    .map((img) => httpsUrl(img['src'] ?? '', url))
+    .filter(Boolean);
+  return [...new Set(found)].slice(0, 5);
+}
+
+/** The address as typed, made https ("halfdesk.io" → https://halfdesk.io). */
+export function siteUrl(raw: string): string {
   const typed = raw.trim();
-  const url = /^https?:\/\//i.test(typed) ? typed.replace(/^http:/i, 'https:') : `https://${typed}`;
-  const page = await fetchPage(url, deps);
+  return /^https?:\/\//i.test(typed) ? typed.replace(/^http:/i, 'https:') : `https://${typed}`;
+}
+
+/** The page's head, read at once. */
+export async function readSite(raw: string, deps: FetchDeps = { fetcher: httpsFetcher, lookup: systemLookup }): Promise<SiteProfile> {
+  const page = await fetchPage(siteUrl(raw), deps);
   return profileOf(page.html ?? '', page.url);
 }

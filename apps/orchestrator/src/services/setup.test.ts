@@ -106,6 +106,9 @@ describe("reading a website for the profile card (M11)", () => {
       language: 'en-GB',
       logo: 'https://acme.example/icon-180.png',
       colors: ['#0e7c66', '#f5a623'],
+      country: '',
+      audience: '',
+      voice: '',
     });
   });
 });

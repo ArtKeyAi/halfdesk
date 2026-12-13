@@ -1,11 +1,11 @@
-import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SuiteDetail } from '@halfdesk/types';
+import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SiteRead, SuiteDetail } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, cn, Input, LoadingButton, Notice, Skeleton, Textarea } from '@halfdesk/ui';
+import { Button, cn, Input, LoadingButton, Notice, Skeleton, StatusDot, Textarea } from '@halfdesk/ui';
 import { BrowserConnectCard } from '@/browser/browser-card';
 import { ConnectCard } from '@/connect/connect-card';
 import { useServices } from '@/connect/use-services';
-import { call, errorMessage } from '@/lib/data';
+import { call, errorMessage, listen } from '@/lib/data';
 
 /**
  * M11: the shared setup chat, in place of every suite's own onboarding. One short question at a time, in the order the
@@ -86,7 +86,7 @@ export function SetupChat({
           ))}
           {current ? (
             <div key={current.id} className="appear flex flex-col gap-3">
-              {current.kind === 'profile' && <ProfileStep known={current.known} onDone={() => answer('profile')} onLater={() => later('profile')} />}
+              {current.kind === 'profile' && <ProfileStep suiteId={suite.id} known={current.known} onDone={() => answer('profile')} onLater={() => later('profile')} />}
               {current.kind === 'features' && <FeaturesStep setup={setup} onDone={(ids) => answer('features', { features: ids })} onLater={() => later('features')} />}
               {current.kind === 'connect' && (
                 <ConnectStep
@@ -172,11 +172,29 @@ function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
 
 const looksLikeLink = (text: string) => /^\S+\.[a-z]{2,}(\/\S*)?$/i.test(text.trim().replace(/^https?:\/\//i, ''));
 
+/** The profile fields a website read fills. */
+const SITE_FIELDS = ['name', 'website', 'description', 'country', 'audience', 'voice', 'logo', 'colors'] as const;
+
+/** The draft with what the site says on top; what it doesn't say keeps the draft's. */
+const withSite = (draft: CompanyBasics, site: SiteProfile): CompanyBasics => ({
+  ...draft,
+  name: site.name || draft.name,
+  website: site.website || draft.website,
+  description: site.description || draft.description,
+  country: site.country || draft.country,
+  audience: site.audience || draft.audience,
+  voice: site.voice || draft.voice,
+  logo: site.logo || draft.logo,
+  colors: site.colors.length > 0 ? site.colors.slice(0, 6) : draft.colors,
+});
+
 /**
- * "Drop your website link, or tell me about your business." A link is read for the profile card (Looks good / Edit);
- * words become the description to finish in Edit. A profile known from another suite is offered with one tap.
+ * "Drop your website link, or tell me about your business." A link is read for the profile card (Looks good / Edit):
+ * the page's head at once, then the person's own agent reads more of the site in the background and the card fills in
+ * by itself (fields the person already changed are kept). Words become the description to finish in Edit. A profile
+ * known from another suite is offered with one tap.
  */
-function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () => Promise<void>; onLater: () => void }) {
+function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; known: boolean; onDone: () => Promise<void>; onLater: () => void }) {
   const [company, setCompany] = useState<CompanyBasics | null>(null);
   const [draft, setDraft] = useState<CompanyBasics | null>(null);
   const [mode, setMode] = useState<'ask' | 'review' | 'edit'>(known ? 'review' : 'ask');
@@ -184,6 +202,11 @@ function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () =>
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The website read, and the draft as its head read left it: a field still equal to it is the person's to fill in.
+  const [site, setSite] = useState<SiteRead | null>(null);
+  const base = useRef<CompanyBasics | null>(null);
+  const readingId = useRef<string | null>(null);
+  readingId.current = site?.status === 'reading' ? site.id : null;
 
   useEffect(() => {
     call('company.get', {}).then(
@@ -194,6 +217,39 @@ function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () =>
       (cause: unknown) => setError(errorMessage(cause)),
     );
   }, []);
+
+  // The agent's reading as it goes; a step left while it reads stops it.
+  const siteId = site?.id ?? null;
+  useEffect(() => {
+    if (!siteId) return;
+    return listen((event) => {
+      if (event.name !== 'setup.siteChanged' || event.payload.id !== siteId) return;
+      const next = event.payload;
+      setSite(next);
+      if (next.status === 'done' && next.profile && base.current) {
+        const from = base.current;
+        const filled = withSite(from, next.profile);
+        setDraft((current) => {
+          if (!current) return current;
+          const kept = { ...current };
+          for (const key of SITE_FIELDS) {
+            if (JSON.stringify(current[key] ?? '') === JSON.stringify(from[key] ?? '')) Object.assign(kept, { [key]: filled[key] });
+          }
+          return kept;
+        });
+        base.current = filled;
+      } else if (next.status === 'headOnly' && !next.profile) {
+        setError(`Couldn’t read it: ${next.note ?? 'the site didn’t answer.'} Tell me about it instead, or try the address again.`);
+        setMode('ask');
+        setSite(null);
+      }
+    });
+  }, [siteId]);
+  useEffect(() => () => void (readingId.current && call('setup.siteStop', { readId: readingId.current }).catch(() => {})), []);
+
+  const stop = () => {
+    if (readingId.current) void call('setup.siteStop', { readId: readingId.current }).then(setSite, () => {});
+  };
 
   const read = async (event: FormEvent) => {
     event.preventDefault();
@@ -206,15 +262,11 @@ function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () =>
     }
     setReading(true);
     try {
-      const site: SiteProfile = await call('setup.readSite', { url: text.trim() });
-      setDraft({
-        ...draft,
-        name: site.name || draft.name,
-        website: site.website,
-        description: site.description || draft.description,
-        logo: site.logo || draft.logo,
-        colors: site.colors.length > 0 ? site.colors : draft.colors,
-      });
+      const started = await call('setup.readSite', { url: text.trim(), suiteId });
+      const next = started.profile ? withSite(draft, started.profile) : { ...draft, website: new URL(started.url).origin };
+      base.current = next;
+      setDraft(next);
+      setSite(started);
       setMode('review');
     } catch (cause) {
       setError(`Couldn’t read it: ${errorMessage(cause)} Tell me about it instead, or try the address again.`);
@@ -227,6 +279,7 @@ function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () =>
     if (!draft) return;
     setSaving(true);
     setError(null);
+    stop();
     try {
       await call('company.set', draft);
       await onDone();
@@ -251,8 +304,9 @@ function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () =>
         </form>
       )}
       {reading && <p className="text-caption text-fg-secondary">Reading {text.trim().replace(/^https?:\/\//i, '')}…</p>}
-      {mode === 'review' && <ProfileCard profile={draft} />}
+      {mode === 'review' && <ProfileCard profile={draft} filling={site?.status === 'reading'} />}
       {mode === 'edit' && <ProfileForm profile={draft} onChange={setDraft} />}
+      {mode !== 'ask' && site && <SiteStatus site={site} onStop={stop} />}
       {error && <Notice tone="failed">{error}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
         {mode !== 'ask' && (
@@ -262,22 +316,66 @@ function ProfileStep({ known, onDone, onLater }: { known: boolean; onDone: () =>
         )}
         {mode === 'review' && <Button onClick={() => setMode('edit')}>Edit</Button>}
         {mode === 'review' && known && draft === company && <Button variant="ghost" onClick={() => setMode('ask')}>Use another site</Button>}
-        <LaterButton onClick={onLater} />
+        <LaterButton
+          onClick={() => {
+            stop();
+            onLater();
+          }}
+        />
       </div>
     </>
   );
 }
 
-/** The profile as the suites will use it. The logo is named, not shown: the window loads no outside images. */
-function ProfileCard({ profile }: { profile: CompanyBasics }) {
+/**
+ * The agent's reading, in one line under the card that keeps its height through its states: the running dot, the page
+ * it just read and Stop; then a check and how many pages it read; or, when it couldn't read more, a grey dot and why
+ * (the card keeps what the home page says).
+ */
+function SiteStatus({ site, onStop }: { site: SiteRead; onStop: () => void }) {
+  const latest = site.progress.at(-1) ?? null;
+  const pages = site.pages.length;
+  const line =
+    site.status === 'reading'
+      ? 'Reading more of your site…'
+      : site.status === 'done'
+        ? pages > 0
+          ? `Read ${pages} ${pages === 1 ? 'page' : 'pages'} of your site`
+          : 'Read your site'
+        : (site.note ?? 'Couldn’t read more of your site.');
+  return (
+    <div className="flex min-h-8 min-w-0 items-center gap-2 text-caption">
+      {site.status === 'done' ? (
+        <Check className="size-3.5 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
+      ) : (
+        <StatusDot tone={site.status === 'reading' ? 'running' : 'idle'} pulse={site.status === 'reading'} className="mx-[3px]" />
+      )}
+      <p aria-live="polite" className="line-clamp-2 min-w-0 flex-1 text-fg-secondary [overflow-wrap:anywhere]" title={site.status === 'headOnly' ? line : undefined}>
+        {line}
+        {site.status === 'reading' && latest && <span className="text-fg-tertiary"> · {latest}</span>}
+      </p>
+      {site.status === 'reading' && (
+        <Button variant="ghost" size="sm" onClick={onStop}>
+          Stop
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The profile as the suites will use it. The logo is named, not shown: the window loads no outside images. While the
+ * agent reads, a row it may still fill shows a placeholder line instead of "Not said yet".
+ */
+function ProfileCard({ profile, filling = false }: { profile: CompanyBasics; filling?: boolean }) {
   const rows: Array<[string, string]> = [
     ['What you do', profile.description],
     ['Who you serve', profile.audience ?? ''],
     ['Voice', profile.voice ?? ''],
   ];
   return (
-    <section aria-label="Your profile" className="rounded-md border border-border bg-bg p-4">
-      <p className="truncate text-title-sm text-fg" dir="auto">
+    <section aria-label="Your profile" aria-busy={filling} className="rounded-md border border-border bg-bg p-4">
+      <p key={profile.name} className="appear truncate text-title-sm text-fg" dir="auto">
         {profile.name || 'Your business'}
       </p>
       {profile.website && <p className="truncate text-caption text-fg-secondary">{profile.website.replace(/^https?:\/\//, '')}</p>}
@@ -285,9 +383,15 @@ function ProfileCard({ profile }: { profile: CompanyBasics }) {
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-fg-tertiary">{label}</dt>
-            <dd className={cn('line-clamp-3 [overflow-wrap:anywhere]', value ? 'text-fg' : 'text-fg-tertiary')} dir="auto">
-              {value || 'Not said yet: Edit to add it'}
-            </dd>
+            {!value && filling ? (
+              <dd className="flex h-[1lh] items-center">
+                <Skeleton className="h-2.5 w-3/5" />
+              </dd>
+            ) : (
+              <dd key={value} className={cn('appear line-clamp-3 [overflow-wrap:anywhere]', value ? 'text-fg' : 'text-fg-tertiary')} dir="auto">
+                {value || 'Not said yet: Edit to add it'}
+              </dd>
+            )}
           </div>
         ))}
         {((profile.colors?.length ?? 0) > 0 || profile.logo) && (
