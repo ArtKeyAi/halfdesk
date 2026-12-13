@@ -91,6 +91,9 @@ linux:
   category: Development
   executableName: halfdesk
   syncDesktopName: true
+  # The icon theme's standard sizes (16 to 512 px, made from build/icon.png): a 1024 px one alone isn't in hicolor's list
+  # of sizes, so docks looking up Icon=halfdesk could miss it.
+  icon: build/icons
   # The window's icon and the AppImage's own desktop entry use it (main/app-icon.ts, main/linux-desktop.ts).
   extraResources:
     - from: build/icon.png
