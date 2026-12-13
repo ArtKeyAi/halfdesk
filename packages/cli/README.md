@@ -1,6 +1,6 @@
 # halfdesk
 
-Build AI Suites for [Halfdesk](https://github.com/ArtKeyAi/halfdesk) in your own editor, with your own coding agent
+Build AI Suites for [Halfdesk](https://halfdesk.io) in your own editor, with your own coding agent
 (Claude Code, Codex, OpenCode, Antigravity). An AI Suite is a folder Halfdesk imports and runs: a `suite.yaml`, an
 SOP for its orchestrator agent, scripts for its actions, and a React dashboard that is the suite's own app.
 
@@ -32,3 +32,6 @@ teaches the agent the loop, the rules and what done means, and a skill for every
 
 `npx halfdesk docs` prints everything in one file; `npx halfdesk docs guide` is "your first suite". Requires
 Node.js 22.12 or newer. Apache-2.0.
+
+[halfdesk.io](https://halfdesk.io) · [Build a suite](https://halfdesk.io/docs/build) ·
+[Source](https://github.com/ArtKeyAi/halfdesk/tree/main/packages/cli) · [Issues](https://github.com/ArtKeyAi/halfdesk/issues)

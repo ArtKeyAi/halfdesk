@@ -175,7 +175,6 @@ read or store it. API keys you add go to your system keychain.
 | **Claude Code** | Your own install, signed in by you with your plan |
 | **Codex** | Your own install, with your OpenAI API key |
 | **Antigravity CLI** | Your own install, signed in by you with your plan |
-| **Any ACP agent** | Through the Agent Client Protocol |
 | **OpenCode** (built in) | With your key for OpenRouter or any OpenAI-compatible service, or a model on your computer through Ollama or LM Studio |
 
 Suites are written in open standards (`AGENTS.md`, skills, MCP), so the same suite runs on any of them. Switch agents
@@ -237,8 +236,8 @@ servers always wait for your click in Halfdesk. See [halfdesk.io/docs/mcp](https
 
 ## Install
 
-Download the installer for your computer from [Releases](https://github.com/ArtKeyAi/halfdesk/releases/latest) or
-[halfdesk.io/download](https://halfdesk.io/download).
+Download the installer for your computer from [halfdesk.io/download](https://halfdesk.io/download) or
+[Releases](https://github.com/ArtKeyAi/halfdesk/releases).
 
 | System | File | Then |
 |---|---|---|
@@ -418,7 +417,7 @@ apps/
   desktop/        Electron app and React UI
   orchestrator/   background Node service: runs suites, schedules and approvals
 packages/
-  agents/         one adapter per agent: Claude Code, Codex, ACP, OpenCode
+  agents/         one adapter per agent: Claude Code, Codex, Antigravity (over ACP), OpenCode
   importer/       turns a plugin, skill, repo or .dsuite into a suite folder
   suite/          the suite.yaml manifest, its schema and checks
   host/           what the app does with a suite folder: builds, files and scripts

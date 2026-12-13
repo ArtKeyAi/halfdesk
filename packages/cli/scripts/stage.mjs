@@ -31,6 +31,11 @@ const manifest = {
   version: own.version,
   description: own.description,
   license: own.license,
+  // npmjs.com's sidebar shows these as the Homepage, Repository and Issues links.
+  homepage: 'https://halfdesk.io',
+  repository: { type: 'git', url: 'git+https://github.com/ArtKeyAi/halfdesk.git', directory: 'packages/cli' },
+  bugs: { url: 'https://github.com/ArtKeyAi/halfdesk/issues' },
+  author: 'ArtKey AI (https://artkey.ai)',
   type: 'module',
   bin: { [name]: 'dist/cli.mjs' },
   engines: own.engines,

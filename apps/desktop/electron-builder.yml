@@ -4,7 +4,7 @@ copyright: Copyright © 2026 ArtKey AI
 extraMetadata:
   name: halfdesk
   # The Linux deb target requires a project URL.
-  homepage: https://github.com/ArtKeyAi/halfdesk
+  homepage: https://halfdesk.io
 directories:
   output: release
   buildResources: build
