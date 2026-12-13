@@ -395,7 +395,9 @@ export function createChatService(
    * into a plan card (same id, in its place) whose Approve all runs exactly these calls. Every change to the chat is
    * made before the save, so calls the agent makes side by side see each other.
    */
-  async function confirmCard(chat: Chat, method: Method, params: unknown, ask: ConfirmAsk, always: boolean): Promise<void> {
+  async function confirmCard(chat: Chat, method: Method, given: unknown, ask: ConfirmAsk, always: boolean): Promise<void> {
+    // A card with the mode chooser: the call carries its starting mode, so a plan's Approve all adds it in that mode too.
+    const params = ask.mode ? { ...(given as object), mode: (given as { mode?: unknown }).mode ?? ask.mode } : given;
     const step = { title: ask.title, detail: ask.detail, method, params };
     const group = chat.busy ? chat.group : null;
     if (group && (chat.meta.pending[group.requestId] || chat.meta.plans[group.requestId])) {
@@ -411,7 +413,8 @@ export function createChatService(
     const requestId = randomUUID();
     chat.meta.pending[requestId] = { method, params, title: ask.title };
     if (chat.busy) chat.group = { requestId, steps: [step] };
-    add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', ...(always ? { always: true } : {}), at: now() });
+    const mode = ask.mode ? { mode: ask.mode } : {};
+    add(chat, { type: 'confirm', requestId, title: ask.title, detail: ask.detail, state: 'pending', ...(always ? { always: true } : {}), ...mode, at: now() });
     await saveMeta(chat);
   }
 
@@ -745,9 +748,14 @@ export function createChatService(
     await saveMeta(chat);
   }
 
-  async function answerConfirm(chat: Chat, requestId: string, ok: boolean, always: boolean): Promise<void> {
+  async function answerConfirm(chat: Chat, requestId: string, ok: boolean, always: boolean, picked?: PermissionMode): Promise<void> {
     const { always: offered, ...item } = pendingCard(chat, 'confirm', requestId);
     const action = chat.meta.pending[requestId];
+    // The mode chooser's pick goes into the call; no pick keeps the card's own (Auto unless the user asked for another).
+    if (action && item.mode) {
+      item.mode = picked ?? item.mode;
+      action.params = { ...(action.params as object), mode: item.mode };
+    }
     delete chat.meta.pending[requestId];
     if (!ok || !action) {
       add(chat, { ...item, state: 'cancelled', at: now() });
@@ -1040,7 +1048,7 @@ export function createChatService(
     },
     async 'chat.answer'({ chatId, requestId, answer }) {
       const chat = await load(chatId);
-      if (answer.type === 'confirm') await answerConfirm(chat, requestId, answer.ok, answer.always === true);
+      if (answer.type === 'confirm') await answerConfirm(chat, requestId, answer.ok, answer.always === true, answer.mode);
       else if (answer.type === 'keyInput') await answerKey(chat, requestId, answer.saved);
       else if (answer.type === 'plan') await answerPlan(chat, requestId, answer.ok);
       else if (answer.type === 'undo') await undoDone(chat, requestId);

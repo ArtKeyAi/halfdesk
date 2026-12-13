@@ -17,6 +17,8 @@ export interface CardKind {
   risk: Risk | null;
   safety?: boolean;
   protected?: boolean;
+  /** The card asks the person to choose (the mode of a suite being added): it shows at every level, with no "Always allow". */
+  choice?: boolean;
 }
 
 /** The calls whose card stays under "Only for risky things", by what they risk. Every other card runs at once there. */
@@ -49,7 +51,7 @@ export const SAFETY: CardKind = { risk: 'security', safety: true };
  * it runs at once. A remembered rule for the call's kind of action skips its card, except a safety or protected one.
  */
 export function cardShows(policy: { level: AskLevel; allowed: readonly AllowRule[] }, method: Method, kind: CardKind): { always: boolean } | null {
-  if (kind.protected) return { always: false };
+  if (kind.protected || kind.choice) return { always: false };
   if (policy.level === 'nothing') return null;
   if (policy.level === 'risky' && kind.risk === null) return null;
   if (kind.safety) return { always: false };

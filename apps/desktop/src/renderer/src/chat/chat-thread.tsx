@@ -178,10 +178,10 @@ function Chat({ chatId, autoFocus }: { chatId: ChatId; autoFocus: boolean }) {
           (error: unknown) => mark(requestId, { type: 'question', state: 'pending', error: errorMessage(error) }),
         );
       },
-      answerConfirm: (requestId, ok, always) => {
+      answerConfirm: (requestId, ok, always, mode) => {
         // The card stays busy until the service sends its new state.
         mark(requestId, { type: 'confirm', sending: ok ? 'confirm' : 'cancel', error: null });
-        call('chat.answer', { chatId, requestId, answer: { type: 'confirm', ok, ...(always && ok ? { always: true } : {}) } }).catch((error: unknown) =>
+        call('chat.answer', { chatId, requestId, answer: { type: 'confirm', ok, ...(always && ok ? { always: true } : {}), ...(mode && ok ? { mode } : {}) } }).catch((error: unknown) =>
           mark(requestId, { type: 'confirm', sending: null, error: errorMessage(error) }),
         );
       },

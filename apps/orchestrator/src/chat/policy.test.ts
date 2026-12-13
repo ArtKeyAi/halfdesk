@@ -46,6 +46,15 @@ describe('the chat card policy (M9)', () => {
     for (const args of [keysDelete, runsUndo, importAuto, approveAll]) expect(await card(args, 'nothing')).toBeNull();
   });
 
+  it('shows the folder add card at every level, with the mode chooser on Auto unless the user asked for another', async () => {
+    const { call } = caller();
+    const add = { path: 'C:\\Users\\me\\suites\\blog\\' };
+    for (const level of ['everything', 'risky', 'nothing'] as const) {
+      expect(await cardFor('suites.add', add, call, policy(level, [rule('suites.add')]))).toMatchObject({ title: 'Add blog to your AI Suites', mode: 'auto', always: false });
+    }
+    expect(await cardFor('suites.add', { ...add, mode: 'manual' }, call, policy('risky'))).toMatchObject({ mode: 'manual' });
+  });
+
   it('skips a card that "Always allow this" covers, but never a safety card, and a dashboard\'s turn always asks for those', async () => {
     const { call } = caller();
     const allowed = [rule('keys.delete'), rule('imports.accept'), rule('suites.update')];

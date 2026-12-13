@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { allowedBy, askFromWord, asksLess, commandPrefix, modeForAsk, raisesMode, toolRule, type AllowRule } from './ask';
+import { addedSuite, allowedBy, askFromWord, asksLess, commandPrefix, modeForAsk, raisesMode, toolRule, type AllowRule } from './ask';
 
 const rule = (fields: Partial<AllowRule>): AllowRule => ({ id: 'r1', kind: 'tool', name: 'Bash', prefix: null, label: '', at: 0, ...fields });
 
 describe('ask levels', () => {
+  it('adds a suite in the mode picked (Auto when none), keeping "Only for important things" when the app asks for nothing', () => {
+    expect(addedSuite(undefined, 'risky')).toEqual({ mode: 'auto' });
+    expect(addedSuite('manual', 'everything')).toEqual({ mode: 'manual' });
+    expect(addedSuite(undefined, 'nothing')).toEqual({ mode: 'auto', ask: 'risky' });
+    expect(addedSuite('acceptEdits', 'nothing')).toEqual({ mode: 'acceptEdits', ask: 'risky' });
+  });
+
   it('implies a mode for the app chat', () => {
     expect([modeForAsk('everything'), modeForAsk('risky'), modeForAsk('nothing')]).toEqual(['manual', 'acceptEdits', 'auto']);
   });

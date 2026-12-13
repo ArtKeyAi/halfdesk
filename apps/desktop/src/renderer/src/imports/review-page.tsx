@@ -535,6 +535,7 @@ function AcceptBar({
     <footer aria-label="Decision" className="flex shrink-0 flex-col border-t border-border bg-bg px-6 pt-3 pb-3">
       <div className="flex items-start justify-between gap-6">
         <ModeChooser
+          adding={!update}
           value={mode}
           onChange={(next) => {
             picked.current = true;

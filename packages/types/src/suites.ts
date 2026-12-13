@@ -831,6 +831,11 @@ export const ChatItem = z.discriminatedUnion('type', [
     state: z.enum(['pending', 'confirmed', 'cancelled']),
     /** M9: the card offers "Always allow this" (remembered for the suite, or the app chat); on a confirmed card, it was chosen. */
     always: z.boolean().optional(),
+    /**
+     * The card holds the mode chooser for a suite being added (the chat's folder add), starting at this mode; on a
+     * confirmed card, the mode it was added in.
+     */
+    mode: PermissionMode.optional(),
     at: z.number(),
   }),
   /** The chat agent asked to store a key: the user types the value into this card, never into the chat. */
@@ -911,7 +916,7 @@ export type ChatState = z.infer<typeof ChatState>;
 export const ChatAnswer = z.union([
   RequestAnswer,
   /** M9: `always` with ok: "Always allow this", remembered for the suite (or the app chat) by the card's kind of action. */
-  z.object({ type: z.literal('confirm'), ok: z.boolean(), always: z.boolean().optional() }),
+  z.object({ type: z.literal('confirm'), ok: z.boolean(), always: z.boolean().optional(), mode: PermissionMode.optional() }),
   /** After the card stored the key itself with `keys.set`, or the user cancelled. */
   z.object({ type: z.literal('keyInput'), saved: z.boolean() }),
   /** M9: a plan card's Approve all (ok) or Cancel. */

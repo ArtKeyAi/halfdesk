@@ -370,6 +370,17 @@ describe('market', () => {
     await expect(call('imports.get', { importId: downloading.id })).rejects.toThrow('no longer in the app');
     expect(existsSync(join(base, 'app', 'data', 'imports', downloading.id))).toBe(false);
     expect((await call<{ id: string }[]>('suites.list', {})).length).toBe(2);
+
+    // The chat's folder add follows the same rule once a mode was picked on its card; with none, Manual as before.
+    const folder = join(base, 'never-add', 'sample');
+    cpSync(SAMPLE, folder, { recursive: true });
+    expect((await call<SuiteDetail>('suites.add', { path: folder, mode: 'auto' })).settings).toMatchObject({ mode: 'auto', ask: 'risky' });
+    const plain = join(base, 'never-add', 'plain');
+    cpSync(SAMPLE, plain, { recursive: true });
+    writeFileSync(join(plain, 'suite.yaml'), readFileSync(join(plain, 'suite.yaml'), 'utf8').replace(/^name: .*$/m, 'name: Plain'));
+    const manual = (await call<SuiteDetail>('suites.add', { path: plain })).settings;
+    expect(manual.mode).toBe('manual');
+    expect(manual.ask).toBeUndefined();
     await service.closeAll();
   });
 

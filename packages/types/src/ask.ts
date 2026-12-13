@@ -68,6 +68,16 @@ export function modeForAsk(level: AskLevel): PermissionMode {
   return 'acceptEdits';
 }
 
+/**
+ * A suite being added (a Marketplace install, a `.dsuite` import, the chat's folder add) runs in the mode the person
+ * picked, Auto when none was. When the app asks for nothing, the new suite keeps "Only for important things" as its
+ * own: under "Never" its runs would go in Auto and approve their own gates whatever mode was picked. The mode chooser
+ * says so in one line ("Risky steps still ask you. You can change this later.").
+ */
+export function addedSuite(mode: PermissionMode | undefined, appAsk: AskLevel): { mode: PermissionMode; ask?: AskLevel } {
+  return appAsk === 'nothing' ? { mode: mode ?? 'auto', ask: 'risky' } : { mode: mode ?? 'auto' };
+}
+
 /** A suite's level: its own, else the app's. */
 export const effectiveAsk = (app: AskLevel, suite: AskLevel | null | undefined): AskLevel => suite ?? app;
 

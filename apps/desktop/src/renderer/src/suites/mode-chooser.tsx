@@ -20,20 +20,23 @@ const options = modes.map(({ value, label }) => ({ value, label }));
 
 /**
  * The one mode chooser: Manual, Accept edits or Auto as a segmented control, with the picked mode's hint under it. The
- * import review's footer, a Marketplace Install and the suite header's mode button use it. `aside` sits on the control's
- * line (Install beside it), so the hint runs under both. A null value picks nothing (an update's mode still loading).
+ * import review's footer, a Marketplace Install, the chat's folder add and the suite header's mode button use it.
+ * `aside` sits on the control's line (Install beside it), so the hint runs under both. A null value picks nothing (an
+ * update's mode still loading). `adding`: a suite is being added, so the app's "Never" rule is said under it.
  */
 export function ModeChooser({
   value,
   onChange,
   disabled,
   aside,
+  adding = false,
   className,
 }: {
   value: PermissionMode | null;
   onChange: (mode: PermissionMode) => void;
   disabled?: boolean;
   aside?: ReactNode;
+  adding?: boolean;
   className?: string;
 }) {
   const hint = value ? hints[value] : '';
@@ -48,8 +51,19 @@ export function ModeChooser({
       <p aria-live="polite" className="h-4 max-w-full truncate text-caption text-fg-tertiary" title={hint || undefined}>
         {hint}
       </p>
+      {adding && <NeverNote />}
     </div>
   );
+}
+
+/**
+ * Said, not applied silently (the owner, 2026-12-13): when the app's "How much should it check with you?" is Never, a
+ * suite being added keeps "Only for important things" as its own (`addedSuite`), so its risky steps still ask.
+ */
+function NeverNote() {
+  const { ask } = useAsk();
+  if (ask?.level !== 'nothing') return null;
+  return <p className="appear max-w-full text-caption text-fg-tertiary">Risky steps still ask you. You can change this later.</p>;
 }
 
 /**

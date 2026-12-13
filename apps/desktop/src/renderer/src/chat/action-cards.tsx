@@ -8,6 +8,8 @@ import { cn } from '@halfdesk/ui';
 import { useChatActions } from './chat-context';
 import type { ChatPart } from './chat-log';
 import { freeKeyName, keyNameFor } from '@/suites/setup-schema';
+import { modeLabel } from '@/suites/describe';
+import { ModeChooser } from '@/suites/mode-chooser';
 
 /** A one-line record of a card once it's answered. */
 export function Answered({ icon: Icon, verb, children, className }: { icon: typeof Check; verb: string; children: ReactNode; className?: string }) {
@@ -38,6 +40,11 @@ export const panel = 'appear min-w-0 rounded-md border border-border bg-bg p-4 s
  * of action for the suite (or the app chat), so it runs at once from now on; Settings lists it to take back.
  */
 export function ConfirmCard({ part }: { part: Extract<ChatPart, { type: 'confirm' }> }) {
+  if (part.mode) return <AddSuiteCard part={part} mode={part.mode} />;
+  return <RiskCard part={part} />;
+}
+
+function RiskCard({ part }: { part: Extract<ChatPart, { type: 'confirm' }> }) {
   const { answers, answerConfirm } = useChatActions();
   const titleId = useId();
   // Which confirm is on its way: the answer's state only says "confirm".
@@ -80,6 +87,46 @@ export function ConfirmCard({ part }: { part: Extract<ChatPart, { type: 'confirm
           onClick={() => confirm(false)}
         >
           Confirm
+        </LoadingButton>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The chat adding a suite from a folder: the card says what's added and holds the same compact mode chooser as the
+ * Marketplace and the import review, on Auto unless the person asked for another. Add suite adds it in the mode shown;
+ * picking nothing means that mode.
+ */
+function AddSuiteCard({ part, mode }: { part: Extract<ChatPart, { type: 'confirm' }>; mode: NonNullable<Extract<ChatPart, { type: 'confirm' }>['mode']> }) {
+  const { answers, answerConfirm } = useChatActions();
+  const titleId = useId();
+  const [picked, setPicked] = useState(mode);
+  const answer = answers.get(part.requestId);
+  const local = answer?.type === 'confirm' ? answer : null;
+
+  if (part.state === 'confirmed') return <Answered icon={Check} verb="Added">{`${part.title.replace(/^Add /, '').replace(/ to your AI Suites$/, '')}, in ${modeLabel(mode)}`}</Answered>;
+  if (part.state === 'cancelled') return <Answered icon={Minus} verb="Cancelled">{part.title}</Answered>;
+
+  const sending = local?.sending ?? null;
+  return (
+    <section role="group" aria-labelledby={titleId} className={panel}>
+      <p className="flex items-center gap-2 text-caption text-fg-secondary">
+        <StatusDot tone="waiting" />
+        Waiting for you
+      </p>
+      <h3 id={titleId} className="mt-2 text-body font-medium text-fg [overflow-wrap:anywhere]">
+        {part.title}
+      </h3>
+      {part.detail && <p className="text-body text-fg-secondary [overflow-wrap:anywhere]">{part.detail}</p>}
+      <ModeChooser value={picked} onChange={setPicked} disabled={sending !== null} adding className="mt-3" />
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        {local?.error && <FailedLine>{local.error}</FailedLine>}
+        <LoadingButton loading={sending === 'cancel'} disabled={sending === 'confirm'} onClick={() => answerConfirm(part.requestId, false)}>
+          Cancel
+        </LoadingButton>
+        <LoadingButton variant="primary" loading={sending === 'confirm'} disabled={sending === 'cancel'} onClick={() => answerConfirm(part.requestId, true, false, picked)}>
+          Add suite
         </LoadingButton>
       </div>
     </section>

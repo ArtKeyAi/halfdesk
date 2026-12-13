@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { checkInputs, loadSuite, MANIFEST_FILE, NO_DECLARES, workflowInfo, type LoadResult, type Suite } from '@halfdesk/suite';
+import { addedSuite } from '@halfdesk/types';
 import type {
   AgentId,
   AskLevel,
@@ -15,7 +16,7 @@ import type {
   RunInfo,
   TerminalLaunch,
 } from '@halfdesk/types';
-import { ONLY_YOU_ASK, registerSuiteAllowed, usersOwn } from '../ask';
+import { appLevel, ONLY_YOU_ASK, registerSuiteAllowed, usersOwn } from '../ask';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { typedPath } from '../paths';
@@ -225,7 +226,7 @@ export function createSuiteService(
     );
   }
 
-  async function add({ path }: { path: string }): Promise<SuiteDetail> {
+  async function add({ path, mode }: { path: string; mode?: PermissionMode | undefined }): Promise<SuiteDetail> {
     const source = typedPath(path);
     if (!existsSync(source) || !statSync(source).isDirectory()) throw new Error(`There is no folder at ${source}.`);
     const real = realpathSync.native(source);
@@ -250,7 +251,8 @@ export function createSuiteService(
     const item: SuiteEntry = {
       id: shortId((id) => store.list().some((candidate) => candidate.id === id)),
       folder,
-      settings: { mode: 'manual', autoApprove: false, agentId: null },
+      // A mode the person picked (the chat's card) gets the app's "Never" rule as every add does; none: Manual, as before.
+      settings: mode ? { ...addedSuite(mode, appLevel(context)), autoApprove: false, agentId: null } : { mode: 'manual', autoApprove: false, agentId: null },
       addedAt: now(),
     };
     try {

@@ -1,4 +1,4 @@
-import type { AgentEvent, ChatFile, ChatItem, ChatRef, Question, RequestAnswer, RunId, ToolKind } from '@halfdesk/types';
+import type { AgentEvent, ChatFile, ChatItem, ChatRef, PermissionMode, Question, RequestAnswer, RunId, ToolKind } from '@halfdesk/types';
 import { type PermissionRequest } from '@halfdesk/ui';
 
 /**
@@ -49,8 +49,11 @@ export type ChatPart = { key: string; at: number } & (
   /** M10: the browser setup card; it follows the setup itself. */
   | { type: 'browserSetup'; suiteId: string | null }
   | { type: 'connect'; suiteId: string; service: string }
-  /** M9: `always`: the card offers "Always allow this" (pending), or it was chosen (confirmed). */
-  | { type: 'confirm'; requestId: string; title: string; detail: string | null; state: 'pending' | 'confirmed' | 'cancelled'; always: boolean }
+  /**
+   * M9: `always`: the card offers "Always allow this" (pending), or it was chosen (confirmed). `mode`: the card holds the
+   * mode chooser for a suite being added, starting there (pending), or the mode it was added in (confirmed).
+   */
+  | { type: 'confirm'; requestId: string; title: string; detail: string | null; state: 'pending' | 'confirmed' | 'cancelled'; always: boolean; mode?: PermissionMode }
   | {
       type: 'keyInput';
       requestId: string;
@@ -127,7 +130,7 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
       return known ? log : addPart(log, item.at, { type: 'suggestion', suggestionId: item.suggestionId, suiteId: item.suiteId });
     }
     case 'confirm': {
-      const card = { type: 'confirm' as const, requestId: item.requestId, title: item.title, detail: item.detail, state: item.state, always: item.always ?? false };
+      const card = { type: 'confirm' as const, requestId: item.requestId, title: item.title, detail: item.detail, state: item.state, always: item.always ?? false, ...(item.mode ? { mode: item.mode } : {}) };
       return replaceCard(log, item.requestId, card) ?? addPart(log, item.at, card);
     }
     case 'keyInput': {

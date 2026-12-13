@@ -276,7 +276,7 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
       </Tooltip>
     );
     // A new suite: the mode on Install's line, its hint under both (the caption's place).
-    action = installed ? button : <ModeChooser value={mode} onChange={setMode} disabled={busy} aside={button} className="items-start @min-[800px]:items-end" />;
+    action = installed ? button : <ModeChooser value={mode} onChange={setMode} disabled={busy} aside={button} adding className="items-start @min-[800px]:items-end" />;
     caption =
       busy && installed ? (
         <span className="inline-flex items-center gap-1.5">

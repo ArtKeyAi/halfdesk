@@ -22,6 +22,7 @@ import {
   type SourceSummary,
 } from '@halfdesk/importer';
 import {
+  addedSuite,
   ImportInfo,
   ImportSource,
   MarketOrigin,
@@ -635,7 +636,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
    * M11: a one-click Marketplace install, with no review: the Suites page shows it as a tile from the start. The job
    * is listed before the download: `download` fetches the package into the job's folder and checks its hash and
    * signature (the percent, then Checking); the job reads and builds it as any `.dsuite` (Setting up), then accepts
-   * itself in the mode the user picked (`installAs`). A slug already installing answers with that job; a failed install
+   * itself in the mode the user picked (`addedSuite`). A slug already installing answers with that job; a failed install
    * of it goes once the new one is listed, so its tile turns into the new one (Try again).
    */
   async function startInstall(params: { market: MarketOrigin; label: string; name: string; icon: MarketInstall['icon']; mode: PermissionMode; download: InstallDownload }): Promise<ImportInfo> {
@@ -667,7 +668,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       rmSync(file, { force: true });
     }
     if (job.info.status !== 'ready') return;
-    await settle(job, () => acceptNew(job, installAs(job.info.install!.mode, appLevel(context))));
+    await settle(job, () => acceptNew(job, addedSuite(job.info.install!.mode, appLevel(context))));
   }
 
   /** M8: the marketplace origin of each suite installed from it. */
@@ -706,7 +707,8 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     if (job.info.install) throw new Error('A Marketplace install adds itself once it’s set up: there’s nothing to accept.');
     if (job.info.status !== 'ready' || !job.info.review) throw new Error('Only a ready import can be accepted.');
     if (job.accepting) throw new Error('This import is already being accepted.');
-    const suiteId = await settle(job, () => (job.info.updateOf ? acceptUpdate(job, params) : acceptNew(job, params)));
+    // A new suite gets the app's "Never" rule as every add does (`addedSuite`); an update keeps its suite's settings.
+    const suiteId = await settle(job, () => (job.info.updateOf ? acceptUpdate(job, params) : acceptNew(job, { ...params, ...addedSuite(params.mode, appLevel(context)) })));
     return suites.detail(suiteId);
   }
 
@@ -1056,15 +1058,6 @@ function move(from: string, to: string): void {
     removeTree(from);
   }
   if (!statSync(to).isDirectory()) throw new Error("Couldn't write the suite folder.");
-}
-
-/**
- * How a Marketplace install is added: in the mode the user picked (Auto when none was), which its runs and chat use as
- * it is. When the app asks for nothing the suite keeps "Only for important things" as its own: a stranger's suite never
- * starts on "Never", under which its runs would go in Auto and approve their own gates whatever mode was picked.
- */
-export function installAs(mode: PermissionMode | undefined, appAsk: AskLevel): { mode: PermissionMode; ask?: AskLevel } {
-  return appAsk === 'nothing' ? { mode: mode ?? 'auto', ask: 'risky' } : { mode: mode ?? 'auto' };
 }
 
 /** M11: once its package is in, an install's phase follows the job: reading and building set it up; accepted, it's ready. */

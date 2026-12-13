@@ -429,7 +429,9 @@ No illustrations.
 - **The review is the safety screen.** A banner at the top lists what needs the reviewer's eye: hooks, local MCP servers, scripts, keys, anything the code found that the import didn't declare, and merge clashes. It uses `status-waiting-subtle` with the waiting dot, because it carries a state. Each risky row below carries the waiting dot too.
 - **Commands are shown exactly,** in mono, folded to six lines.
 - **The footer** holds the mode chooser (Auto selected for a new import; an update keeps the suite's own), Discard, and the primary Add or Apply (Ctrl+Enter).
-- **The mode chooser** (the owner's call, 2026-12-13: one simple choice, Auto by default) is the same everywhere a suite is added and in the header's mode popover: a `Segmented` control, Manual | Accept edits | Auto, with the picked mode's hint under it in caption `fg-tertiary`, one line that keeps its height. No tiles, no colour.
+- **The mode chooser** (the owner's call, 2026-12-13: one simple choice, Auto by default) is the same everywhere a suite is added (the Marketplace, the import review, the chat's folder add card) and in the header's mode popover: a `Segmented` control, Manual | Accept edits | Auto, with the picked mode's hint under it in caption `fg-tertiary`, one line that keeps its height. No tiles, no colour.
+  - When a suite is being added and the app's "How much should it check with you?" is Never, one more quiet caption line says the rule instead of applying it silently: "Risky steps still ask you. You can change this later."
+  - **The chat's folder add** is a card: "Waiting for you", "Add <folder> to your AI Suites", where it's copied from, the chooser, then Cancel and Add suite (primary, not red). Answered, it folds to "Added · <folder>, in Auto".
 - **The import dialog is modal, but closing it doesn't stop the import.** Open imports show above the suite list.
 - **The Setup tab** comes before Run while a suite still needs setup. Its form uses the app's own fields, and a key never shows its value.
 

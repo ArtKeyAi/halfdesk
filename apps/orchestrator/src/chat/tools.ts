@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { servicesTools } from './services-tools';
 import { siteTools } from './site-tools';
 import {
@@ -46,6 +48,7 @@ import {
 } from '@halfdesk/types';
 import { z } from 'zod';
 import { contractTools, inputSchema, type BridgeTool, type ToolEntry } from '../bridge';
+import { typedPath } from '../paths';
 import { NOT_YOUR_WORDS } from '../learning';
 import { SKIP_ONLY_YOU } from '../runs';
 import { ONLY_YOU_SCHEDULE } from '../schedules';
@@ -117,7 +120,11 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   { method: 'tools.install', description: `Opens a shared tool's installer in a visible terminal. ${MAY_ASK}` },
   { method: 'suites.list', description: 'Lists the suites, with their settings and the state of their latest run.' },
   { method: 'suites.get', description: "Reads a suite: its workflows (saved tasks; default runs the SOP in AGENTS.md), inputs, subagents, collections, declared actions and settings." },
-  { method: 'suites.add', description: 'Adds a suite from a folder that already holds one (suite.yaml, AGENTS.md or agents/). The folder is copied into the suites folder.' },
+  {
+    method: 'suites.add',
+    description:
+      "Adds a suite from a folder that already holds one (suite.yaml, AGENTS.md or agents/). The folder is copied into the suites folder. A card asks the user to confirm and to pick the suite's mode, Auto unless they pick another. mode: only when the user asked for one in their own words (manual or acceptEdits); the card starts on it.",
+  },
   { method: 'suites.remove', description: `Removes a suite from the app, with its schedules, run history and desktop shortcuts; its folder stays on disk. ${MAY_ASK}` },
   {
     method: 'suites.update',
@@ -474,6 +481,8 @@ const INSTALL_SETTLED = new Set(['failed', 'accepted', 'discarded']);
 export interface ConfirmAsk {
   title: string;
   detail: string | null;
+  /** The card holds the mode chooser (a suite being added), starting at this mode; the pick becomes the call's `mode`. */
+  mode?: PermissionMode;
 }
 
 const onOff = (value: boolean) => (value ? 'on' : 'off');
@@ -534,6 +543,17 @@ export interface CardPolicy {
 /** M9: a card that remains, and whether it offers "Always allow this". */
 export type Card = ConfirmAsk & { always: boolean };
 
+/** The name a folder's suite.yaml gives, for the folder add's card; else the folder's own name. */
+function folderSuiteName(path: string): string {
+  try {
+    const name = /^name:[ \t]*['"]?(.+?)['"]?[ \t]*$/m.exec(readFileSync(join(typedPath(path), 'suite.yaml'), 'utf8'))?.[1];
+    if (name) return name.slice(0, 120);
+  } catch {
+    // No suite.yaml (an AGENTS.md suite) or not readable: the folder's name says it.
+  }
+  return basename(path.replace(/[\\/]+$/, '')) || 'this suite';
+}
+
 /** M9: a call the user can undo from its Done line. */
 export type UndoCall = { method: Method; params: unknown };
 
@@ -584,6 +604,9 @@ async function kindOf(method: Method, params: unknown, call: Call): Promise<Card
       return { risk: (await raisesSuite(call, values)) ? 'security' : null, safety: true };
     case 'imports.accept':
       return importKind(call, values);
+    // The card is where the person picks the new suite's mode, so it shows whatever the chat's level.
+    case 'suites.add':
+      return { risk: 'install', choice: true };
     default:
       return { risk: RISKS[method] ?? null };
   }
@@ -782,6 +805,14 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       if (!asksLess(before, level)) return null;
       const described = ASK_LEVELS.find((item) => item.level === level)?.description ?? null;
       return { title: 'Check with you less', detail: [`How much Halfdesk checks with you: ${askTitle(before)} → ${askTitle(level)}`, ...(described ? [described] : [])].join('\n') };
+    }
+    case 'suites.add': {
+      const path = String(values['path'] ?? '');
+      return {
+        title: `Add ${folderSuiteName(path)} to your AI Suites`,
+        detail: `From ${path}. The folder is copied into your suites folder; the copy is the one that runs.`,
+        mode: (values['mode'] as PermissionMode | undefined) ?? 'auto',
+      };
     }
     case 'market.install': {
       const page = (await call('market.suite', { slug: values['slug'] }).catch(() => null)) as MarketSuitePage | null;
@@ -1211,7 +1242,7 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
     if (refusal) throw new Error(refusal);
     const { card, skipped } = await cardDecision(method, params, hooks.call, fromDashboard(), () => hooks.policy());
     if (card) {
-      await hooks.confirm(method, params, { title: card.title, detail: card.detail }, card.always);
+      await hooks.confirm(method, params, { title: card.title, detail: card.detail, ...(card.mode ? { mode: card.mode } : {}) }, card.always);
       return CONFIRM_REPLY;
     }
     const result = await hooks.call(method, params);

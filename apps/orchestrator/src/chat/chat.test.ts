@@ -192,6 +192,29 @@ describe('chat service', () => {
     await restarted.closeAll();
   });
 
+  it("adds a folder's suite in the mode the user picks on the card, Auto when they pick nothing", async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
+    const agent = fakeAdapter();
+    const fake = fakeContext(dataDir, agent.adapter);
+    const service = createChatService(fake.context);
+    await service['chat.send']({ chatId: 'app', text: 'hello' });
+    await fake.idle();
+    const signal = new AbortController().signal;
+    const cards = () => fake.items().filter((item): item is Extract<ChatItem, { type: 'confirm' }> => item.type === 'confirm');
+    const added = () => fake.calls.filter((call) => call.method === 'suites.add').map((call) => call.params);
+
+    expect(await fake.tool('suites_add').run({ path: SAMPLE }, signal)).toBe(CONFIRM_REPLY);
+    expect(added()).toEqual([]);
+    expect(cards().at(-1)).toMatchObject({ mode: 'auto', state: 'pending' });
+    await service['chat.answer']({ chatId: 'app', requestId: cards().at(-1)!.requestId, answer: { type: 'confirm', ok: true, mode: 'manual' } });
+    expect(added()).toEqual([{ path: SAMPLE, mode: 'manual' }]);
+    expect(cards().at(-1)).toMatchObject({ mode: 'manual', state: 'confirmed' });
+
+    expect(await fake.tool('suites_add').run({ path: SAMPLE }, signal)).toBe(CONFIRM_REPLY);
+    await service['chat.answer']({ chatId: 'app', requestId: cards().at(-1)!.requestId, answer: { type: 'confirm', ok: true } });
+    expect(added().at(-1)).toEqual({ path: SAMPLE, mode: 'auto' });
+  });
+
   it('runs a deleting action only after the user confirms it, and tells the agent', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
     const agent = fakeAdapter();

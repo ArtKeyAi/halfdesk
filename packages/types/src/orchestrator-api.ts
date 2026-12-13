@@ -246,7 +246,11 @@ export const orchestratorApi = {
   'suites.list': { params: none, result: z.array(SuiteSummary) },
   'suites.get': { params: suite, result: SuiteDetail },
   /** Copies a folder that already holds a suite into the suites folder (without its `.git`). */
-  'suites.add': { params: z.object({ path: z.string().min(1) }), result: SuiteDetail },
+  /**
+   * Adds a suite from a folder. `mode`: the one the person picked (the chat's card); with it, the app's "Never" rule
+   * applies as for every add (`addedSuite`). Without it, Manual, as before (tests, other callers).
+   */
+  'suites.add': { params: z.object({ path: z.string().min(1), mode: PermissionMode.optional() }), result: SuiteDetail },
   /** Removes the suite from the app, with its schedules, run history and desktop shortcuts. Its folder stays on disk. */
   'suites.remove': { params: suite, result: none },
   'suites.update': {

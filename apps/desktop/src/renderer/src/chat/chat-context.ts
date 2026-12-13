@@ -1,4 +1,4 @@
-import type { ChatId } from '@halfdesk/types';
+import type { ChatId, PermissionMode } from '@halfdesk/types';
 import { createContext, useContext } from 'react';
 import type { PermissionState } from '@halfdesk/ui';
 import type { QuestionState } from '@halfdesk/ui';
@@ -30,8 +30,8 @@ export interface ChatActions {
   /** M9: `always` with allow: "Always allow this" (the tool, and a command's first words). */
   answerPermission: (requestId: string, decision: 'allow' | 'deny', note?: string, always?: boolean) => void;
   answerQuestion: (requestId: string, answers: Record<string, string>) => void;
-  /** M9: `always` with ok: "Always allow this" (this kind of action). */
-  answerConfirm: (requestId: string, ok: boolean, always?: boolean) => void;
+  /** M9: `always` with ok: "Always allow this" (this kind of action). `mode`: the mode chooser's pick (a suite being added). */
+  answerConfirm: (requestId: string, ok: boolean, always?: boolean, mode?: PermissionMode) => void;
   /** M9: a plan card's Approve all (ok) or Cancel. */
   answerPlan: (requestId: string, ok: boolean) => void;
   /** M9: Undo on a "Done" line. */
