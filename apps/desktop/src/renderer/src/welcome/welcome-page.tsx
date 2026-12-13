@@ -4,6 +4,7 @@ import { Button, cn, formatAgo, Kbd, LoadingButton, Notice } from '@halfdesk/ui'
 import { shortcutKey } from '@/components/sidebar';
 import { openShortcuts } from '@/components/shortcuts-dialog';
 import { Term } from '@/components/term';
+import { trayName } from '@/lib/api';
 import { call, useServiceRunning } from '@/lib/data';
 import { DataScope } from '@/lib/data-scope';
 import { glossary } from '@/lib/glossary';
@@ -59,7 +60,7 @@ function Welcome({ setup, onNavigate }: { setup: Setup | null; onNavigate: (page
         {login.on && (
           <p className="mt-3 text-body text-pretty text-fg-secondary">
             {login.tray
-              ? 'Halfdesk starts with your computer and waits in the tray, with no window, so your schedules run on time.'
+              ? `Halfdesk starts with your computer and waits in the ${trayName}, with no window, so your schedules run on time.`
               : 'Halfdesk starts with your computer, so your schedules run on time.'}{' '}
             You can turn this off in Settings.
           </p>

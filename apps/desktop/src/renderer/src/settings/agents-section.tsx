@@ -3,6 +3,7 @@ import { Plug } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle, LoadingButton, Notice, Segmented, Skeleton, Switch } from '@halfdesk/ui';
 import { call, errorMessage, listen } from '@/lib/data';
+import { trayName } from '@/lib/api';
 
 const clients: Array<{ value: AgentClient; label: string }> = [
   { value: 'claude-code', label: 'Claude Code' },
@@ -90,7 +91,7 @@ export function OtherAgentsSection() {
           <div className="min-w-0">
             <p className="text-body font-medium text-fg">Connect an agent</p>
             <p className="mt-0.5 text-caption text-fg-secondary" role="status">
-              {names.length > 0 ? `Connected now: ${names.join(', ')}.` : 'No agent is connected right now.'} Halfdesk opens in the tray when an agent needs it.
+              {names.length > 0 ? `Connected now: ${names.join(', ')}.` : 'No agent is connected right now.'} Halfdesk opens in the {trayName} when an agent needs it.
             </p>
           </div>
           <Button className="shrink-0" onClick={() => setConnecting(true)}>

@@ -61,8 +61,19 @@ export const browserShortName = (browser: BrowserStatus['browser']) => ({ chrome
 export function defaultNote(status: BrowserStatus): string | null {
   if (status.pick !== null || !status.systemDefault || status.systemDefault.kind) return null;
   const name = status.systemDefault.name;
-  return `${name ? `${name} is your default browser, but ` : ''}Halfdesk works with Chrome, Edge and Brave, so suites use ${browserName(status.browser)}.`;
+  const uses = status.installed.length > 0 ? `so suites use ${browserName(status.browser)}` : 'and none of them is on this computer yet';
+  return `${name ? `${name} is your default browser, but ` : ''}Halfdesk works with Chrome, Edge and Brave, ${uses}.`;
 }
+
+/** No supported browser is installed at all (not just the picked one missing). */
+export const noBrowserAtAll = (status: BrowserStatus | null) => !!status && status.state === 'no-browser' && status.installed.length === 0;
+
+/** Where to get each supported browser, for the "none is on this computer" line. */
+export const BROWSER_DOWNLOADS: ReadonlyArray<{ name: string; url: string }> = [
+  { name: 'Google Chrome', url: 'https://www.google.com/chrome/' },
+  { name: 'Microsoft Edge', url: 'https://www.microsoft.com/edge/download' },
+  { name: 'Brave', url: 'https://brave.com/download/' },
+];
 
 /** Connected, as runs count it: paired or a code saved (`test`), or the last test worked (`ready`). */
 export const browserConnected = (status: BrowserStatus | null) => status?.state === 'test' || status?.state === 'ready';

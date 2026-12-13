@@ -1,3 +1,5 @@
+import { trayName } from './api';
+
 /**
  * The app's own words, each in one plain line: the Welcome page lists them in this order, and `Term` shows one where
  * it appears. The chat's system prompt carries its own short glossary (apps/orchestrator/src/chat/prompts.ts).
@@ -38,7 +40,7 @@ export const glossary = {
   },
   schedule: {
     term: 'Schedules',
-    definition: 'Run a workflow or an action on a timetable, with fixed inputs. They fire while Halfdesk runs, in the tray too.',
+    definition: `Run a workflow or an action on a timetable, with fixed inputs. They fire while Halfdesk runs, in the ${trayName} too.`,
   },
   environment: {
     term: 'Environment',

@@ -20,7 +20,7 @@ import {
   Switch,
   useInstant,
 } from '@halfdesk/ui';
-import { platform } from '@/lib/api';
+import { platform, trayName } from '@/lib/api';
 import { call, errorMessage } from '@/lib/data';
 import { DataScope } from '@/lib/data-scope';
 import { AboutSection } from './about-section';
@@ -160,7 +160,7 @@ function Settings() {
                 Start at login
               </label>
               <p id={`${loginId}-hint`} className="mt-0.5 text-caption text-fg-secondary">
-                {tray ? 'Opens Halfdesk in the tray, without a window,' : 'Opens Halfdesk'} when you {signIn}, so your schedules fire without opening it first.
+                {tray ? `Opens Halfdesk in the ${trayName}, without a window,` : 'Opens Halfdesk'} when you {signIn}, so your schedules fire without opening it first.
               </p>
             </div>
             {settings ? (
@@ -197,7 +197,7 @@ function Settings() {
               <AlertDialogContent>
                 <AlertDialogTitle>Quit Halfdesk?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Runs that are going stop, and schedules don’t fire until you open Halfdesk again.{tray ? ' Closing the window instead keeps it running in the tray.' : ' Closing the window instead keeps it running in the background.'}
+                  Runs that are going stop, and schedules don’t fire until you open Halfdesk again.{tray ? ` Closing the window instead keeps it running in the ${trayName}.` : ' Closing the window instead keeps it running in the background.'}
                 </AlertDialogDescription>
                 <div className="mt-6 flex justify-end gap-2">
                   <AlertDialogCancel asChild>

@@ -433,6 +433,8 @@ function AnsweredLine({ icon: Icon, children }: { icon: LucideIcon; children: Re
 /** How the turn ended, and what it used, as one quiet line. A completed turn shows only its usage. */
 function TurnFooter({ model, usage, end }: { model: string | null; usage: TurnUsage | null; end: TurnEnd | null }) {
   const label = useModelLabel(model);
+  // A subscription isn't charged per turn, so the cost shows only on an API key (or the providers' own keys).
+  const charged = useChargedPerUse(model);
   const { chatId } = useChatActions();
   const details = useDetails(chatId);
   const status = end?.status ?? 'completed';
@@ -460,7 +462,7 @@ function TurnFooter({ model, usage, end }: { model: string | null; usage: TurnUs
     details && model && (label ? <span title={model}>{label}</span> : <span className="font-mono">{model}</span>),
     details && usage?.inputTokens != null && `${formatCount(usage.inputTokens)} input tokens`,
     details && usage?.outputTokens != null && `${formatCount(usage.outputTokens)} output`,
-    details && usage?.costUsd != null && formatUsd(usage.costUsd),
+    details && charged && usage?.costUsd != null && formatUsd(usage.costUsd),
     toggle,
   ].filter(Boolean);
 
@@ -488,13 +490,29 @@ function TurnFooter({ model, usage, end }: { model: string | null; usage: TurnUs
  * The agents' model names by id ("gpt-6-luna@medium" is "GPT-6-Luna (medium)"), from their catalogs: read once for
  * every footer on screen, kept current by `agents.changed`, and dropped when the last footer goes.
  */
+/**
+ * Whether an agent's tokens are charged per use: signed in with an API key, or the model providers' engine on stored
+ * keys. On a subscription (or when it can't be told) the agent's dollar figure is only an API-price equivalent.
+ */
+const chargedPerUse = (agent: AgentInfo) =>
+  agent.id === 'opencode' ? agent.providers.length > 0 : agent.auth.state === 'signedIn' && !agent.auth.plan && /api.?key/i.test(agent.auth.method ?? '');
+
+/** Each model's name, and whether its agent is charged per use (`charged`), from the agents list. */
+interface ModelNames {
+  labels: ReadonlyMap<string, string>;
+  charged: ReadonlySet<string>;
+}
+
 const modelNames = (() => {
-  let names: ReadonlyMap<string, string> | null = null;
+  let names: ModelNames | null = null;
   let stop: (() => void) | null = null;
   let generation = 0;
   const listeners = new Set<() => void>();
   const take = (agents: AgentInfo[]) => {
-    names = new Map(agents.flatMap((agent) => agent.models.map((model) => [model.id, model.label] as const)));
+    names = {
+      labels: new Map(agents.flatMap((agent) => agent.models.map((model) => [model.id, model.label] as const))),
+      charged: new Set(agents.filter(chargedPerUse).flatMap((agent) => agent.models.map((model) => model.id))),
+    };
     for (const listener of listeners) listener();
   };
   return {
@@ -522,5 +540,11 @@ const modelNames = (() => {
 
 function useModelLabel(id: string | null): string | null {
   const names = useSyncExternalStore(modelNames.subscribe, modelNames.get);
-  return id ? (names?.get(id) ?? null) : null;
+  return id ? (names?.labels.get(id) ?? null) : null;
+}
+
+/** True when the model's agent is charged per use, so the turn's dollar figure is what it cost. */
+function useChargedPerUse(id: string | null): boolean {
+  const names = useSyncExternalStore(modelNames.subscribe, modelNames.get);
+  return id !== null && (names?.charged.has(id) ?? false);
 }

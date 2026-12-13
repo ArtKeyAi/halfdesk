@@ -46,5 +46,8 @@ export function onEvent(listener: (event: AppEvent) => void): () => void {
 
 export const platform = window.halfdesk.platform;
 
+/** Where Halfdesk waits with no window: macOS calls it the menu bar, Windows and Linux the tray. */
+export const trayName = platform === 'darwin' ? 'menu bar' : 'tray';
+
 /** Where a dropped `File` is on disk: '' for one made in code, which no import takes. */
 export const pathForFile = (file: File): string => window.halfdesk.pathForFile(file);

@@ -106,7 +106,9 @@ export function createNotifier(options: {
       if (!supported()) return;
       notice = toastOf(
         tray
-          ? { title: notificationTitle('Halfdesk keeps running in the tray'), body: 'Your schedules still run. To quit, use Quit Halfdesk in the tray menu.' }
+          ? process.platform === 'darwin'
+            ? { title: notificationTitle('Halfdesk keeps running in the menu bar'), body: 'Your schedules still run. To quit, use Quit Halfdesk in its menu bar menu.' }
+            : { title: notificationTitle('Halfdesk keeps running in the tray'), body: 'Your schedules still run. To quit, use Quit Halfdesk in the tray menu.' }
           : {
               title: notificationTitle('Halfdesk keeps running in the background'),
               body: 'Your schedules still run. Open it again from the app menu. To quit, use Quit in its Settings.',

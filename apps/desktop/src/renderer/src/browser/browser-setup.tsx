@@ -5,7 +5,8 @@ import { Button, cn, Input, LoadingButton, Notice, Tooltip, TooltipContent, Tool
 import { call, errorMessage } from '@/lib/data';
 import { StatusMark } from '@/suites/status-mark';
 import type { Mark } from '@/suites/describe';
-import { browserName, browserShortName, defaultNote, useBrowser, type BrowserWatch } from './use-browser';
+import { platform } from '@/lib/api';
+import { BROWSER_DOWNLOADS, browserName, browserShortName, defaultNote, noBrowserAtAll, useBrowser, type BrowserWatch } from './use-browser';
 
 /**
  * M10, M12: the browser setup, one calm stepper wherever it's needed (Settings → Browser, the just-in-time popup, the
@@ -162,10 +163,12 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
             )
           }
         >
-          {fallback ? `${name} isn’t on this computer. Install it, or let Halfdesk use the browser you have.` : 'Halfdesk works with Chrome, Edge or Brave, and none is on this computer. Install one to use suites that work in your browser.'}
+          {fallback ? `${name} isn’t on this computer. Install it, or let Halfdesk use the browser you have.` : <NoBrowserText />}
         </Notice>
       )}
       {errorAt('browser')}
+      {/* With no supported browser at all, there's nothing to add the extension to yet: the steps wait for one. */}
+      {!noBrowserAtAll(status) && (
       <ol className="relative flex flex-col gap-4">
         <Step
           mark={installMark}
@@ -239,6 +242,7 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           {errorAt('test')}
         </Step>
       </ol>
+      )}
 
       {(showCode || showProfile) && (
         <div ref={footRef} className="mt-4 flex flex-col gap-3">
@@ -538,4 +542,28 @@ function useGlide<T extends HTMLElement>(trigger: unknown) {
     node.animate([{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }], { duration: GLIDE_MS, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
   });
   return ref;
+}
+
+/**
+ * No supported browser on this computer: which ones work and where to get them. Halfdesk finds a new one by itself.
+ * Linux: Chromium from the Snap Store (Ubuntu's only Chromium) is strictly confined and can't start Halfdesk's
+ * connector, so it isn't one of them.
+ */
+function NoBrowserText() {
+  return (
+    <>
+      No supported browser was found on this computer. Suites that work in your browser need Google Chrome, Microsoft Edge or Brave: install one
+      {' ('}
+      {BROWSER_DOWNLOADS.map((item, index) => (
+        <Fragment key={item.url}>
+          {index > 0 && ', '}
+          <a href={item.url} target="_blank" rel="noreferrer noopener" className="underline underline-offset-2 hover:text-fg">
+            {item.name}
+          </a>
+        </Fragment>
+      ))}
+      {') and Halfdesk finds it by itself.'}
+      {platform === 'linux' && ' Chromium from the Snap Store can’t connect to other apps, so it doesn’t work.'}
+    </>
+  );
 }

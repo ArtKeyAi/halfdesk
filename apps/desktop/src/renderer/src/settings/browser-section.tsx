@@ -2,7 +2,7 @@ import { BROWSER_NAMES, type BrowserKind, type BrowserProfile, type BrowserStatu
 import { useEffect, useId, useState } from 'react';
 import { Notice, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, StatusDot, useInstant, type StatusTone } from '@halfdesk/ui';
 import { BrowserSteps } from '@/browser/browser-setup';
-import { browserName, browserShortName, defaultNote, useBrowser } from '@/browser/use-browser';
+import { browserName, browserShortName, defaultNote, noBrowserAtAll, useBrowser } from '@/browser/use-browser';
 import { call, errorMessage } from '@/lib/data';
 
 /** The selects' value for automatic (a select can't hold null). */
@@ -114,7 +114,7 @@ export function BrowserSection() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent instant={browserMenu.instant} {...browserMenu.content}>
-                <SelectItem value={AUTOMATIC}>Automatic ({status.pick ? 'default' : browserShortName(status.browser)})</SelectItem>
+                <SelectItem value={AUTOMATIC}>{noBrowserAtAll(status) ? 'Automatic' : `Automatic (${status.pick ? 'default' : browserShortName(status.browser)})`}</SelectItem>
                 {browserList.map((kind) => (
                   <SelectItem key={kind} value={kind}>
                     {BROWSER_NAMES[kind]}
@@ -150,6 +150,8 @@ export function BrowserSection() {
       <p className="mt-1.5 text-caption text-fg-tertiary [overflow-wrap:anywhere]">
         {note
           ? `${note} `
+          : noBrowserAtAll(status)
+            ? 'Automatic picks the browser you install. '
           : status && !status.pick
             ? status.systemDefault?.kind === status.browser
               ? `Automatic uses your default browser, ${browserName(status.browser)}. `
