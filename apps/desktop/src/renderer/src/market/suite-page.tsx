@@ -1,4 +1,4 @@
-import { MARKET_CATEGORY_TITLES, type MarketSuitePage, type PermissionMode } from '@halfdesk/types';
+import { MARKET_CATEGORY_TITLES, type MarketSuitePage } from '@halfdesk/types';
 import { Check, ChevronRight, CircleArrowUp, Download, TriangleAlert } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
@@ -20,8 +20,6 @@ import {
 import { call, errorMessage, useDataMode } from '@/lib/data';
 import { openAppPage, openSuite } from '@/lib/navigate';
 import { useHotkey } from '@/lib/use-hotkey';
-import { modeLabel } from '@/suites/describe';
-import { DEFAULT_MODE, ModeChooser } from '@/suites/mode-chooser';
 import { showMarketImport } from './actions';
 import { Capabilities } from './capabilities';
 import { Gallery } from './gallery';
@@ -224,8 +222,9 @@ export function SuitePage({ slug, onName, onOpenPublisher }: { slug: string; onN
 }
 
 /**
- * The page's one primary: Install (I) for a suite not here, with the mode chooser beside it (Auto unless the user picks
- * another), Update (U) when a newer version is listed, else a secondary Open. Install goes straight to the AI Suites page
+ * The page's one primary: Install (I) for a suite not here, which adds it in the default mode, Auto, with no choice
+ * shown (the owner's call, 2026-12-14; the header's mode button changes it later), Update (U) when a newer version is
+ * listed, else a secondary Open. Install goes straight to the AI Suites page
  * (M11), where the suite's tile shows it downloading, checking and setting up; an update opens its review there, which
  * merges it with the user's own changes and keeps the suite's mode.
  */
@@ -234,14 +233,13 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
   // The page's own answer is the freshest: a newer listed version than the one installed here.
   const update = installed && installed.version !== suite.version ? { latest: suite.version } : null;
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<PermissionMode>(DEFAULT_MODE);
 
   const start = () => {
     if (busy || (installed && !update)) return;
     setBusy(true);
     onError(null);
     onStart();
-    const request = installed ? call('market.update', { suiteId: installed.suiteId }) : call('market.install', { slug: suite.slug, mode });
+    const request = installed ? call('market.update', { suiteId: installed.suiteId }) : call('market.install', { slug: suite.slug });
     request.then(
       (info) => {
         setBusy(false);
@@ -270,13 +268,12 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
           </LoadingButton>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="end" className="flex items-center gap-2">
-          {installed ? 'Review what changed, then merge it with your own edits' : `Download it, check its signature and add it to your AI Suites in ${modeLabel(mode)}`}{' '}
+          {installed ? 'Review what changed, then merge it with your own edits' : 'Download it, check its signature and add it to your AI Suites in Auto'}{' '}
           <Kbd variant="inverse">{key}</Kbd>
         </TooltipContent>
       </Tooltip>
     );
-    // A new suite: the mode on Install's line, its hint under both (the caption's place).
-    action = installed ? button : <ModeChooser value={mode} onChange={setMode} disabled={busy} aside={button} adding className="items-start @min-[800px]:items-end" />;
+    action = button;
     caption =
       busy && installed ? (
         <span className="inline-flex items-center gap-1.5">
@@ -285,7 +282,9 @@ function PrimaryAction({ page, onError, onStart }: { page: MarketSuitePage; onEr
         </span>
       ) : installed ? (
         `Installed: ${installed.version}. Your own changes are kept.`
-      ) : null;
+      ) : (
+        'It’s added to your AI Suites in Auto, and gates still wait. Change the mode from its header.'
+      );
   } else {
     action = (
       <Button onClick={() => openSuite(installed.suiteId)}>

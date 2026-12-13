@@ -429,7 +429,7 @@ No illustrations.
 - **The review is the safety screen.** A banner at the top lists what needs the reviewer's eye: hooks, local MCP servers, scripts, keys, anything the code found that the import didn't declare, and merge clashes. It uses `status-waiting-subtle` with the waiting dot, because it carries a state. Each risky row below carries the waiting dot too.
 - **Commands are shown exactly,** in mono, folded to six lines.
 - **The footer** holds the mode chooser (Auto selected for a new import; an update keeps the suite's own), Discard, and the primary Add or Apply (Ctrl+Enter).
-- **The mode chooser** (the owner's call, 2026-12-13: one simple choice, Auto by default) is the same everywhere a suite is added (the Marketplace, the import review, the chat's folder add card) and in the header's mode popover: a `Segmented` control, Manual | Accept edits | Auto, with the picked mode's hint under it in caption `fg-tertiary`, one line that keeps its height. No tiles, no colour.
+- **The mode chooser** (the owner's call, 2026-12-13: one simple choice, Auto by default) is the same in the import review, the chat's folder add card and the header's mode popover (the Marketplace shows none: Install adds in Auto, 2026-12-14): a `Segmented` control, Manual | Accept edits | Auto, with the picked mode's hint under it in caption `fg-tertiary`, one line that keeps its height. No tiles, no colour.
   - When a suite is being added and the app's "How much should it check with you?" is Never, one more quiet caption line says the rule instead of applying it silently: "Risky steps still ask you. You can change this later."
   - **The chat's folder add** is a card: "Waiting for you", "Add <folder> to your AI Suites", where it's copied from, the chooser, then Cancel and Add suite (primary, not red). Answered, it folds to "Added · <folder>, in Auto".
 - **The import dialog is modal, but closing it doesn't stop the import.** Open imports show above the suite list.
@@ -904,9 +904,10 @@ M12 ("Set up browser"; a run now waits for the browser instead).
   on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
 
 ### Installing from the Marketplace (added in M11)
-Install on a suite's Marketplace page goes straight to the AI Suites page: no dialog and no review. The mode chooser
-sits on Install's line (Auto unless the person picks another), and the suite is added in that mode. Only when the app
-asks for nothing does a stranger's suite keep "only for important things" as its own, so its runs keep the picked mode.
+Install on a suite's Marketplace page goes straight to the AI Suites page: no dialog, no review and no mode to pick
+(the owner, 2026-12-14). The suite is added in Auto, and the caption says so: "It's added to your AI Suites in Auto, and
+gates still wait. Change the mode from its header." Only when the app asks for nothing does a stranger's suite keep
+"only for important things" as its own, so its runs stay in Auto with gates waiting.
 - **The tile is the suite's row to be,** at the list's end, where the suite joins: the same columns, its listing icon
   (24px) inside a progress ring, its name, and the phase as its caption: "Downloading 42%" (tabular figures),
   "Checking", "Setting up", then a check and "Ready". It isn't a button: nothing opens yet. A filter matches its name.
