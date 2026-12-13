@@ -11,6 +11,7 @@ import { createTransfer } from './transfer';
 import { createIconImages } from './icon-render';
 import { appUserModelId, isTestInstance } from './identity';
 import { forwardHandlers, registerApi } from './ipc';
+import { installAppImageEntry } from './linux-desktop';
 import { HIDDEN_ARG, setStartAtLogin, startsHidden } from './login';
 import { setAppMenu } from './menu';
 import { openSignInUrl } from './open-url';
@@ -257,8 +258,13 @@ if (updateSelfTest) {
 
     // Windows and Linux register `halfdesk://` at run time (macOS through Info.plist); a test instance and the
     // update-test build never do. `--` ends the switches, so a link can't pass any to Chromium.
+    // An AppImage first writes its own desktop entry, which the link registration and the dock's icon both need.
     if (mayRegisterProtocol() && process.platform === 'win32') app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME, process.execPath, ['--']);
-    else if (mayRegisterProtocol() && process.platform === 'linux') app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+    else if (mayRegisterProtocol() && process.platform === 'linux') {
+      void installAppImageEntry()
+        .catch((error: unknown) => console.warn(`[main] Writing the AppImage's desktop entry failed: ${(error as Error).message}`))
+        .finally(() => app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME));
+    }
     const link = pendingLink ?? deepLinkFromArgv(process.argv);
     pendingLink = null;
     if (link) openLink(link);

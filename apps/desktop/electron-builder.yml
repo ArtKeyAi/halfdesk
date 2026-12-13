@@ -5,6 +5,9 @@ extraMetadata:
   name: halfdesk
   # The Linux deb target requires a project URL.
   homepage: https://halfdesk.io
+  # Linux: Electron makes the window's app id and WM_CLASS from this, and docks match them to the desktop entry
+  # (halfdesk.desktop, StartupWMClass=halfdesk) to show its icon. linux.syncDesktopName names the .deb's entry after it.
+  desktopName: halfdesk.desktop
 directories:
   output: release
   buildResources: build
@@ -87,5 +90,10 @@ linux:
       arch: [x64]
   category: Development
   executableName: halfdesk
+  syncDesktopName: true
+  # The window's icon and the AppImage's own desktop entry use it (main/app-icon.ts, main/linux-desktop.ts).
+  extraResources:
+    - from: build/icon.png
+      to: icons/icon.png
   maintainer: ArtKey AI
   artifactName: ${productName}-${version}-${arch}.${ext}

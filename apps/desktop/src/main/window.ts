@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, nativeTheme } from 'electron';
-import { onTaskbarThemeChange, windowsMark } from './app-icon';
+import { linuxWindowIcon, onTaskbarThemeChange, windowsMark } from './app-icon';
 
 /** Height of the integrated top bar. Must match the renderer's top bar (DESIGN.md). */
 const TOP_BAR_HEIGHT = 44;
@@ -23,6 +23,8 @@ export function createMainWindow(hash?: string): BrowserWindow {
     dress();
     window.on('closed', onTaskbarThemeChange(dress));
   }
+  // Linux: executables have no icon, so without this the taskbar shows a generic one wherever no desktop entry matches.
+  if (process.platform === 'linux') window.setIcon(linuxWindowIcon());
   return window;
 }
 
