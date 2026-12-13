@@ -34,6 +34,8 @@ export interface DemoInstall {
   market: MarketOrigin;
   name: string;
   icon: MarketInstall['icon'];
+  /** The mode picked with Install; absent: Auto. */
+  mode?: PermissionMode;
   fails: { at: 'downloading' | 'checking'; error: string } | null;
 }
 
@@ -283,15 +285,15 @@ export function importsDemo(
 
   /**
    * M11: a one-click Marketplace install, as the orchestrator runs it: listed at once, then the download's percent,
-   * Checking, Setting up (reading and building the `.dsuite`), and it adds itself in Accept edits. A slug already
+   * Checking, Setting up (reading and building the `.dsuite`), and it adds itself in the mode picked (Auto). A slug already
    * installing answers with that job; a failed one goes once the new one is listed (Try again).
    */
-  async function install({ market, name, icon, fails }: DemoInstall): Promise<ImportInfo> {
+  async function install({ market, name, icon, mode, fails }: DemoInstall): Promise<ImportInfo> {
     const ofSlug = jobs.filter((job) => job.info.install && job.info.market?.slug === market.slug && !['accepted', 'discarded'].includes(job.info.status));
     const working = ofSlug.find((job) => job.info.status !== 'failed');
     if (working) return structuredClone(working.info);
     const source: ImportSource = { type: 'file', path: `C:\\Users\\you\\AppData\\Roaming\\Halfdesk\\imports\\${market.slug}\\pkg.dsuite` };
-    const job = newJob(source, 'dsuite', { label: `Marketplace · ${name}`, market, install: { name, icon, phase: 'downloading', percent: 0 } });
+    const job = newJob(source, 'dsuite', { label: `Marketplace · ${name}`, market, install: { name, icon, phase: 'downloading', percent: 0, mode: mode ?? 'auto' } });
     void driveInstall(job, fails);
     for (const old of ofSlug) set(old, { status: 'discarded' });
     return structuredClone(job.info);
@@ -318,7 +320,7 @@ export function importsDemo(
       set(job, { status: 'building' });
       await pause(job, 900 * slow);
       set(job, { status: 'ready', review: reviewFor(job, false) });
-      await acceptJob(job, { mode: 'acceptEdits', name: job.info.install!.name });
+      await acceptJob(job, { mode: job.info.install!.mode ?? 'auto', name: job.info.install!.name });
     } catch (error) {
       if (!(error instanceof Stopped)) failWith((error as Error).message);
     }

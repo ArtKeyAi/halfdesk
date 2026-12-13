@@ -179,8 +179,13 @@ function useCenteredBar(centered: boolean) {
     observer.observe(bar);
     observer.observe(start);
     observer.observe(end);
+    // A title part that arrives later (Continue setup once setup loads, Rebuilding) overflows the capped left side
+    // without resizing it, so its arrival measures again too.
+    const mutations = new MutationObserver(measure);
+    mutations.observe(start, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
+      mutations.disconnect();
       bar.removeAttribute('data-compact');
     };
   }, [centered]);

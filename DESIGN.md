@@ -428,14 +428,15 @@ No illustrations.
 ### Import review and setup (added in M4)
 - **The review is the safety screen.** A banner at the top lists what needs the reviewer's eye: hooks, local MCP servers, scripts, keys, anything the code found that the import didn't declare, and merge clashes. It uses `status-waiting-subtle` with the waiting dot, because it carries a state. Each risky row below carries the waiting dot too.
 - **Commands are shown exactly,** in mono, folded to six lines.
-- **The footer** holds the mode choice (Manual selected for a new import), Discard, and the primary Add or Apply (Ctrl+Enter).
+- **The footer** holds the mode chooser (Auto selected for a new import; an update keeps the suite's own), Discard, and the primary Add or Apply (Ctrl+Enter).
+- **The mode chooser** (the owner's call, 2026-12-13: one simple choice, Auto by default) is the same everywhere a suite is added and in the header's mode popover: a `Segmented` control, Manual | Accept edits | Auto, with the picked mode's hint under it in caption `fg-tertiary`, one line that keeps its height. No tiles, no colour.
 - **The import dialog is modal, but closing it doesn't stop the import.** Open imports show above the suite list.
 - **The Setup tab** comes before Run while a suite still needs setup. Its form uses the app's own fields, and a key never shows its value.
 
 ### Dashboards (added in M5)
 A Created suite opens on its dashboard: a sandboxed frame that fills the work area. The host draws only what the frame can't. These are the departures from the rules above.
 - **One bar** (after build O's QA, the user's "Yes, do them"): on a Created dashboard, the window's top bar is the dashboard's bar, one 44px bar in `bg-subtle` that drags the window.
-  - **Left:** the rail toggle and Full window (in a suite's own window, Open Halfdesk as a 28px ghost icon), the way back, the name (body strong, truncates) and the mode badge. During a rebuild, a spinner and "Rebuilding" follow the badge; the name's tooltip says when the dashboard was built. There's no "Dashboard" label.
+  - **Left:** the rail toggle and Full window (in a suite's own window, Open Halfdesk as a 28px ghost icon), the way back, the name (body strong, truncates last: Continue setup turns icon-only first, up to 1152px) and the mode button (a quiet 24px button with a chevron that opens the mode chooser in a popover and saves at once). During a rebuild, a spinner and "Rebuilding" follow the badge; the name's tooltip says when the dashboard was built. There's no "Dashboard" label.
   - **Middle:** the request box, centred on the bar's content (the window controls excluded) while it can, up to 560px. It keeps 240px off-centre, then gives way. Its done, stopped and failed notes and its progress sit on `bg`.
   - **Right:** Approvals, History, Chat and More (Edit suite and Context are in More), then 16px, then the orchestrator status, the waiting list and Agents.
   - **Giving way:** the labels become icons (names in tooltips) when they'd leave the box under 260px; a long name keeps at most 120px, and 64px once the box would be under 160px. Nothing spills over the title or the buttons.
@@ -901,8 +902,9 @@ M12 ("Set up browser"; a run now waits for the browser instead).
   on a listing, the same words as a "What it can do" group (AppWindow icon) with the suite's `why`.
 
 ### Installing from the Marketplace (added in M11)
-Install on a suite's Marketplace page goes straight to the AI Suites page: no dialog, no review and no mode to pick.
-The suite starts on "only for important things" (it checks before it sends, publishes, spends money or deletes).
+Install on a suite's Marketplace page goes straight to the AI Suites page: no dialog and no review. The mode chooser
+sits on Install's line (Auto unless the person picks another), and the suite is added in that mode. Only when the app
+asks for nothing does a stranger's suite keep "only for important things" as its own, so its runs keep the picked mode.
 - **The tile is the suite's row to be,** at the list's end, where the suite joins: the same columns, its listing icon
   (24px) inside a progress ring, its name, and the phase as its caption: "Downloading 42%" (tabular figures),
   "Checking", "Setting up", then a check and "Ready". It isn't a button: nothing opens yet. A filter matches its name.
@@ -943,7 +945,12 @@ Setup is a short chat, never a form wall, and every service is one card. Same wo
   asked again. One step shows at a time and `.appear`s; the column scrolls to it (at once under reduced motion). Each
   step's main button is the one primary: Read it / Looks good, Continue, the recommended quick reply (marked
   "Recommended"), the first result. Feature chips are 32px pills, `bg-emphasis` with a check when on. Later is a ghost
-  button on every step.
+  button on every step. Not now on the first result folds as "Not now", without the check.
+  - In the connect step, a card set to Later folds to one bordered line: the mark (24px), the name, "· Later · on the
+    dashboard's checklist" in caption and Connect now (ghost), which opens the card again. Both `.appear`.
+  - The profile card's Brand row shows the site's logo in a 24px tile with a 1px border (the image 20px, object-contain,
+    fetched by the orchestrator as a data: URL), and "Logo found" when it can't load. A question the profile already
+    answers (the website) folds with that answer and is never asked.
 - **What's left:** "Continue setup" (a ghost button with ListChecks, no colour: nothing is blocked) on the suite's row,
   in its header beside the mode and above its chat's message box; `SetupChecklist` on a dashboard ("Setup · N things
   left", Continue setup, 36px rows that open the chat at that thing, and X to hide it).

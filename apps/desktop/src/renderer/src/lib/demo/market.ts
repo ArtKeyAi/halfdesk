@@ -15,6 +15,7 @@ import {
   type MarketSuiteCard,
   type MarketSuiteDetail,
   type MarketUpdate,
+  type PermissionMode,
   type PublisherBadge,
   type SubmissionListing,
   type SubmitParams,
@@ -225,7 +226,7 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
       await sleep(worst ? 500 + (parseInt(id.slice(2, 6), 16) % 900) : 80 + (parseInt(id.slice(2, 4), 16) % 160));
       return checked('market.media', { dataUrl: mediaUrl(id) });
     },
-    'market.install': async ({ slug }: { slug: string }) => {
+    'market.install': async ({ slug, mode }: { slug: string; mode?: PermissionMode }) => {
       needsServer();
       const suite = suiteOf(slug);
       await sleep(worst ? 600 : 250);
@@ -237,7 +238,7 @@ export function marketDemo(context: DemoContext, _handlers: Record<string, Handl
           : worst && slug === 'contract-review-ar'
             ? { at: 'downloading', error: 'Couldn’t reach the marketplace: getaddrinfo ENOTFOUND market.halfdesk.example.' }
             : null;
-      const request: DemoInstall = { market: { slug, version: suite.version }, name: suite.name, icon: suite.icon, fails };
+      const request: DemoInstall = { market: { slug, version: suite.version }, name: suite.name, icon: suite.icon, ...(mode ? { mode } : {}), fails };
       return checked('market.install', await context.request('demo.install', request));
     },
     'market.updates': async () => {
