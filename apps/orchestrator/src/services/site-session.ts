@@ -37,9 +37,9 @@ export const ProfileProposal = z.strictObject({
   voice: z.strictObject({
     tone: said(300, 'How their own copy sounds, in a few words (for example "plain, confident, a little playful").'),
     words: z
-      .array(z.string().min(1).max(60))
+      .array(z.string().min(1).max(40))
       .max(12)
-      .describe('Up to 12 words or short phrases their copy uses often, copied exactly as written on the pages. [] when there is too little copy.'),
+      .describe('Up to 12 words or short phrases (one to four words each) their copy uses often, copied exactly as written on the pages. [] when there is too little copy.'),
   }),
   logo: said(1000, 'Their logo: one https URL from a page\'s "logos" list in web_fetch\'s answer.'),
 });
@@ -185,7 +185,7 @@ export function sitePrompt(url: string, head: SiteProfile | null): string {
     '## The profile',
     "- Only what the pages say. Never use what you know or think about this business from anywhere else, and never invent. Whatever the pages don't say is \"\" (or []), for the person to fill in.",
     '- Write in the language of the site, in plain words, without praise the site itself doesn\'t give.',
-    '- voice.words: copy them exactly from the pages; code keeps only the ones a page you read with web_fetch has.',
+    '- voice.words: single words or short phrases (not sentences), copied exactly from the pages; code keeps only the ones a page you read with web_fetch has.',
     '',
     'propose_profile answers with problems to fix (then call it again) or Accepted. When it is accepted, reply DONE.',
   ].join('\n');
@@ -332,7 +332,6 @@ export async function runSiteSession(options: SiteSessionOptions): Promise<Profi
         throw new Error(`The agent stopped: ${first.message}`);
       }
     };
-    say('Reading your site');
     // A turn ends early when a stop or the timeout rejects `outcome`.
     await turn(sitePrompt(options.url, options.head));
     if (!accepted) await turn(NUDGE);

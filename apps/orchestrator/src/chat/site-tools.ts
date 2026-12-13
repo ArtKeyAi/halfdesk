@@ -49,7 +49,7 @@ export function siteTools(hooks: ChatToolHooks, waitMs = SITE_WAIT_MS): BridgeTo
           ...view,
           message:
             read.status === 'done'
-              ? 'Show the person what was found, briefly. Empty fields: the site doesn\'t say, so ask them or leave them. Save with company_set only when they agree.'
+              ? "First tell the person, in a few short lines, what was found: what they do, where, who they serve, their voice, and which of these the site doesn't say (empty). Then ask whether to save it; save with company_set only when they agree."
               : `Only the home page's summary: ${read.note ?? ''} Show it, and save with company_set only when they agree.`,
         };
       },

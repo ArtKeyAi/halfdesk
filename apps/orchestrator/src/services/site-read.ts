@@ -142,7 +142,7 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
     const controller = new AbortController();
     const job: Job = { info: { ...fresh(url, suiteId, head), modelLabel: route.modelLabel }, controller, running: null };
     jobs.set(job.info.id, job);
-    set(job, { progress: [headError ? `Couldn't read the page myself: ${headError.message}` : `Read the home page's summary`] });
+    set(job, { progress: headError ? [`Couldn't read the page myself: ${headError.message}`] : [] });
     job.running = readMore(job, work, route, finalUrl, controller.signal)
       .catch((error: unknown) => {
         if (job.info.status !== 'reading') return;

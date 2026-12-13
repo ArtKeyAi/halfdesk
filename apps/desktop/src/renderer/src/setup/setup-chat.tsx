@@ -175,6 +175,20 @@ const looksLikeLink = (text: string) => /^\S+\.[a-z]{2,}(\/\S*)?$/i.test(text.tr
 /** The profile fields a website read fills. */
 const SITE_FIELDS = ['name', 'website', 'description', 'country', 'audience', 'voice', 'logo', 'colors'] as const;
 
+const BLANK_SITE = { name: '', website: '', description: '', country: '', audience: '', voice: '', logo: '', colors: [] };
+
+/** True when two addresses are the same site (www. aside). */
+function sameSite(a: string, b: string): boolean {
+  const host = (url: string) => {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+      return null;
+    }
+  };
+  return host(a) !== null && host(a) === host(b);
+}
+
 /** The draft with what the site says on top; what it doesn't say keeps the draft's. */
 const withSite = (draft: CompanyBasics, site: SiteProfile): CompanyBasics => ({
   ...draft,
@@ -263,7 +277,9 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
     setReading(true);
     try {
       const started = await call('setup.readSite', { url: text.trim(), suiteId });
-      const next = started.profile ? withSite(draft, started.profile) : { ...draft, website: new URL(started.url).origin };
+      // Another business's site starts the card fresh: its name and logo now, the rest as the agent reads it.
+      const from = sameSite(draft.website, started.url) ? draft : { ...draft, ...BLANK_SITE };
+      const next = started.profile ? withSite(from, started.profile) : { ...from, website: new URL(started.url).origin };
       base.current = next;
       setDraft(next);
       setSite(started);
