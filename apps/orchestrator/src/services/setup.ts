@@ -111,10 +111,11 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       return next;
     },
 
-    'setup.later': async ({ suiteId, step }, origin?: CallOrigin) => {
+    'setup.later': async ({ suiteId, step, later = true }, origin?: CallOrigin) => {
       fromThePerson(origin);
-      if (step === BROWSER_STEP) return change(suiteId, (current) => ({ ...current, later: adding(current.later, BROWSER_STEP) }));
-      return change(suiteId, (current) => ({ ...current, laterSteps: adding(current.laterSteps, step) }));
+      const toggle = (list: string[]) => (later ? adding(list, step) : without(list, step));
+      if (step === BROWSER_STEP) return change(suiteId, (current) => ({ ...current, later: toggle(current.later) }));
+      return change(suiteId, (current) => ({ ...current, laterSteps: toggle(current.laterSteps) }));
     },
 
     'setup.skip': async ({ suiteId, skipped }, origin?: CallOrigin) => {

@@ -1,4 +1,4 @@
-import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SiteRead, SuiteDetail, SuiteService } from '@halfdesk/types';
+import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SiteRead, SuiteDetail } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, cn, Input, LoadingButton, Notice, Skeleton, StatusDot, Textarea } from '@halfdesk/ui';
@@ -58,7 +58,7 @@ export function SetupChat({
   const answer = (step: string, extra: { features?: string[]; value?: InputValue } = {}) => act(() => call('setup.answer', { suiteId: suite.id, step, ...extra }));
   const later = (step: string) => act(() => call('setup.later', { suiteId: suite.id, step }));
   // M12: Later on the browser's card, as on a service's: it stays on the checklist, and the connect step stays up.
-  const browserLater = () => act(() => call('setup.later', { suiteId: suite.id, step: 'browser' }), false);
+  const browserLater = (later = true) => act(() => call('setup.later', { suiteId: suite.id, step: 'browser', later }), false);
   const skip = async () => {
     setSkipping(true);
     await act(() => call('setup.skip', { suiteId: suite.id, skipped: true }));
@@ -97,7 +97,7 @@ export function SetupChat({
                   step={current}
                   setup={setup}
                   focus={asked?.startsWith('service:') ? asked.slice(8) : asked === 'browser' ? 'browser' : null}
-                  onBrowserLater={() => void browserLater()}
+                  onBrowserLater={(later) => void browserLater(later)}
                   onDone={() => answer('connect')}
                 />
               )}
@@ -609,7 +609,8 @@ function ConnectStep({
   step: Extract<SetupStep, { kind: 'connect' }>;
   setup: SetupState;
   focus: string | null;
-  onBrowserLater: () => void;
+  /** Later on the browser's card (true), or Connect now on its folded row (false). */
+  onBrowserLater: (later: boolean) => void;
   onDone: () => Promise<void>;
 }) {
   const { services, put } = useServices(suiteId);
@@ -622,9 +623,16 @@ function ConnectStep({
   const browserLeft = step.browser ? setup.left.find((item) => item.id === 'browser') : undefined;
   const open = cards.filter((service) => service.via === null && !service.later).length + (browserLeft && !browserLeft.later ? 1 : 0);
   const count = cards.length + (step.browser ? 1 : 0);
-  const browserCard = step.browser && (
-    <BrowserConnectCard key="browser" suiteId={suiteId} primary={false} onLater={browserLeft && !browserLeft.later ? onBrowserLater : undefined} />
-  );
+  // Set to Later (and not asked for from the checklist), the browser folds to one line too.
+  const browserCard =
+    step.browser &&
+    (browserLeft?.later && focus !== 'browser' ? (
+      <LaterCard key="browser" title="Your browser" onConnect={() => onBrowserLater(false)} />
+    ) : (
+      <div key="browser" className="appear">
+        <BrowserConnectCard suiteId={suiteId} primary={false} onLater={browserLeft && !browserLeft.later ? () => onBrowserLater(true) : undefined} />
+      </div>
+    ));
   return (
     <>
       <Say>
@@ -642,7 +650,7 @@ function ConnectStep({
           {cards.map((service) =>
             // Set to Later (and not asked for from the checklist): folded to one line until Connect now.
             service.later && service.via === null && service.id !== focus ? (
-              <LaterCard key={service.id} service={service} onConnect={() => void setLater(service.id, false)} />
+              <LaterCard key={service.id} title={service.title} onConnect={() => void setLater(service.id, false)} />
             ) : (
               <div key={service.id} className="appear">
                 <ConnectCard
@@ -676,13 +684,13 @@ function ConnectStep({
   );
 }
 
-/** A service set to Later, folded to one line: it waits on the dashboard's checklist, and Connect now opens its card again. */
-function LaterCard({ service, onConnect }: { service: SuiteService; onConnect: () => void }) {
+/** A service (or the browser) set to Later, folded to one line: it waits on the dashboard's checklist, and Connect now opens its card again. */
+function LaterCard({ title, onConnect }: { title: string; onConnect: () => void }) {
   return (
-    <section aria-label={service.title} className="appear flex min-w-0 items-center gap-3 rounded-md border border-border bg-bg py-2 pr-2 pl-4">
-      <ServiceMark title={service.title} className="size-6 text-caption" />
+    <section aria-label={title} className="appear flex min-w-0 items-center gap-3 rounded-md border border-border bg-bg py-2 pr-2 pl-4">
+      <ServiceMark title={title} className="size-6 text-caption" />
       <p className="min-w-0 flex-1 truncate text-caption text-fg-tertiary">
-        <span className="text-body font-medium text-fg">{service.title}</span>
+        <span className="text-body font-medium text-fg">{title}</span>
         <span> · Later · on the dashboard’s checklist</span>
       </p>
       <Button variant="ghost" size="sm" className="shrink-0" onClick={onConnect}>

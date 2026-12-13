@@ -226,8 +226,8 @@ export const servicesApi = {
     params: step.extend({ features: z.array(z.string()).optional(), value: InputValue.optional() }),
     result: SetupState,
   },
-  /** Later on a step: it's skipped for now and stays on the checklist. */
-  'setup.later': { params: step, result: SetupState },
+  /** Later on a step: it's skipped for now and stays on the checklist. `later: false` takes it back (Connect now). */
+  'setup.later': { params: step.extend({ later: z.boolean().optional() }), result: SetupState },
   /** "Skip setup" (true), or Continue setup (false). */
   'setup.skip': { params: z.object({ suiteId: SuiteId, skipped: z.boolean() }), result: SetupState },
   /** Hides (or shows again) the dashboard's checklist. */
