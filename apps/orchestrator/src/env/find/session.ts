@@ -126,9 +126,10 @@ export async function runFindSession(options: FindSessionOptions): Promise<McpPr
       const parsed = FetchArgs.safeParse(args);
       if (!parsed.success) throw new Error(`Invalid arguments for web_fetch:\n${z.prettifyError(parsed.error)}`);
       try {
-        const page = await options.fetchPage(parsed.data.url, signal);
-        say(`Read ${clip(page.url, 120)}.`);
-        return page.truncated ? { ...page, note: 'The text was cut short.' } : page;
+        const { url, text, truncated } = await options.fetchPage(parsed.data.url, signal);
+        say(`Read ${clip(url, 120)}.`);
+        // The text only: the page's own HTML (kept for the setup chat's head read) would be up to 300 KB more for the model.
+        return truncated ? { url, text, truncated, note: 'The text was cut short.' } : { url, text, truncated };
       } catch (error) {
         say(`Couldn't read ${clip(parsed.data.url, 120)}.`);
         throw error;
