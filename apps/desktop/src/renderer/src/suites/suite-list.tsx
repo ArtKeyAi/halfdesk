@@ -23,6 +23,8 @@ import { RemoveSuiteDialog } from './remove-suite';
 // Name, state, and when it last ran over its mode: two quiet columns leave the name the room at 960px. The row's …
 // button sits in room kept for it at the end, so nothing moves when it shows.
 const columns = 'grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_minmax(0,9rem)]';
+// A row's Continue setup is an icon in a list under 48rem (the window's smallest sizes), so the description keeps its room.
+const narrowSetup = '@max-[48rem]:w-7 @max-[48rem]:gap-0 @max-[48rem]:px-0 @max-[48rem]:text-[0px]';
 /** From this many suites, a filter sits above the list. */
 const FILTER_FROM = 6;
 const findKey = platform === 'darwin' ? '⌘F' : 'Ctrl F';
@@ -178,12 +180,13 @@ export function SuiteList({
 
   return (
     <div className="px-6 pt-5 pb-16">
-      <header className="flex min-h-8 flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <p className="max-w-[640px] text-body text-fg-secondary">
+      {/* The text wraps in its own column, so Import stays on the first line at any width. */}
+      <header className="flex min-h-8 items-start justify-between gap-6">
+        <p className="max-w-[640px] min-w-0 flex-1 pt-1.5 text-body text-fg-secondary">
           Each <Term word="suite">suite</Term> runs its <Term word="sop">SOP</Term> and actions on your own agents. Open one to run
           it, or to talk to it in its chat.
         </p>
-        <div className="ml-auto">{importButton(false)}</div>
+        <div className="shrink-0">{importButton(false)}</div>
       </header>
       {imports && (
         <>
@@ -265,7 +268,7 @@ export function SuiteList({
           </Button>
         </div>
       ) : (
-        <ul aria-label="AI Suites" className={`${listTop} border-t border-border`}>
+        <ul aria-label="AI Suites" className={`${listTop} @container border-t border-border`}>
           {shown.map((suite) => (
             <SuiteRow
               key={suite.id}
@@ -368,7 +371,7 @@ function SuiteRow({
           data-suite-row={suite.id}
           // A click from the keyboard (Enter or Space) has no pointer detail: it opens without animation.
           onClick={(event) => onOpen(suite, event.detail === 0)}
-          className={cn(`grid w-full ${columns} items-center gap-x-6 py-2.5 pl-3 text-left`, setupLeft ? 'pr-48' : 'pr-16')}
+          className={cn(`grid w-full ${columns} items-center gap-x-6 py-2.5 pl-3 text-left`, setupLeft ? 'pr-21 @min-[48rem]:pr-48' : 'pr-16')}
         >
           <span className="flex min-w-0 items-center gap-3">
             <span className="relative shrink-0">
@@ -410,7 +413,7 @@ function SuiteRow({
             </span>
           </span>
         </button>
-        {setupLeft && <ContinueSetup suiteId={suite.id} setup={setupLeft} open className="absolute top-1/2 right-12 -translate-y-1/2" />}
+        {setupLeft && <ContinueSetup suiteId={suite.id} setup={setupLeft} open className={cn('absolute top-1/2 right-12 -translate-y-1/2', narrowSetup)} />}
         <SuiteMenu
           suiteId={suite.id}
           name={suite.name}

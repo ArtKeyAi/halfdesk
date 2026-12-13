@@ -241,7 +241,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'market.install',
     description:
-      "Installs a marketplace suite by slug, in the background: downloads it, checks its signature and every file's hash, sets it up and adds it to the user's suites, with no review to accept. Answers once it's added (accepted, with its suiteId) or failed (the reason; calling it again tries again). The suite checks with the user only for important things: before it sends, publishes, spends money or deletes. What it can do is on its marketplace page (market_suite).",
+      "Installs a marketplace suite by slug, in the background: downloads it, checks its signature and every file's hash, sets it up and adds it to the user's suites, with no review to accept. mode: the suite's permission mode, auto (the default: runs without asking, gates still wait) unless the user asks for manual or acceptEdits. Answers once it's added (accepted, with its suiteId) or failed (the reason; calling it again tries again). What it can do is on its marketplace page (market_suite).",
   },
   { method: 'market.updates', description: 'Lists installed marketplace suites that have a newer version (refresh: check the server now).' },
   { method: 'market.update', description: "Updates an installed marketplace suite: downloads the newer version and opens the update review, which merges it with the user's own changes." },
@@ -278,7 +278,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'settings.set',
     description:
-      `Turns Start at login on or off (startAtLogin: Halfdesk starts with the computer, in the tray with no window, so schedules fire; on unless the user turned it off) and sets the theme (system, light or dark). ${MAY_ASK}`,
+      `Turns Start at login on or off (startAtLogin: Halfdesk starts with the computer, in the tray (the menu bar on macOS) with no window, so schedules fire; on unless the user turned it off) and sets the theme (system, light or dark). ${MAY_ASK}`,
   },
   { method: 'suites.parameters', description: "Reads a suite's parameters: the fields from suite.yaml and their values from preferences.md." },
   {
@@ -384,7 +384,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'imports.accept',
     description:
-      `Accepts a ready import in a permission mode (manual unless the user asks otherwise): the suite joins the app, or the update is applied. makeActions: the paths of review scripts with a newAction the user wants as actions. When the review lists scripts, hooks, MCP commands or keys, or the mode isn't manual: ${MAY_ASK}`,
+      `Accepts a ready import in a permission mode: a new suite in auto (runs without asking, gates still wait) unless the user asks for manual or acceptEdits; an update in the suite's own mode (suites_get) unless the user asks to change it. The suite joins the app, or the update is applied. makeActions: the paths of review scripts with a newAction the user wants as actions. When the review lists scripts, hooks, MCP commands or keys, or the mode isn't manual: ${MAY_ASK}`,
   },
   { method: 'imports.discard', description: 'Stops an import, or throws a ready one away.' },
   // M8b: developer mode (dev.frameLog is the app's own; dev.openFolder follows a link the user confirms).
@@ -787,11 +787,12 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       const page = (await call('market.suite', { slug: values['slug'] }).catch(() => null)) as MarketSuitePage | null;
       const name = page?.suite.name ?? String(values['slug']);
       const keys = page?.suite.permissions.keys.map((key) => key.name) ?? [];
+      const mode = (values['mode'] as PermissionMode | undefined) ?? 'auto';
       return {
         title: `Install ${name} from the Marketplace`,
         detail: [
           page ? `By ${page.suite.publisher.name}, version ${page.suite.version}.` : null,
-          'It’s added to your AI Suites and checks with you before it sends, publishes, spends money or deletes.',
+          `It’s added to your AI Suites in ${MODE_TITLES[mode]} mode and checks with you before it sends, publishes, spends money or deletes.`,
           keys.length > 0 ? `It uses the keys ${keys.join(', ')}: any you already saved are linked to it.` : null,
         ]
           .filter((line): line is string => line !== null)
@@ -985,7 +986,7 @@ async function acceptCard(call: Call, importId: string, mode: PermissionMode, ma
   if (unbound.length > 0) shown.push(`Needs keys set up later: ${unbound.join(', ')}`);
   const made = review.scripts.filter((script) => script.newAction && makeActions.includes(script.path));
   if (made.length > 0) shown.push(`Makes actions: ${made.map((script) => `${script.newAction!.name} (${script.path})`).join(', ')}`);
-  if (mode !== 'manual') shown.push(`Mode: ${mode}`);
+  if (mode !== 'manual') shown.push(`Mode: ${MODE_TITLES[mode]}`);
   if (review.merge) {
     const { updated, added, removed, clashes } = review.merge;
     shown.unshift(`Update: ${updated.length} updated, ${added.length} added, ${removed.length} removed, ${clashes.length} clashes (your version stays).`);

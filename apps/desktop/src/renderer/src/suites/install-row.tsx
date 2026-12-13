@@ -71,8 +71,8 @@ export function InstallRow({ info }: { info: ImportInfo }) {
   const retry = () => {
     setBusy('retry');
     setRefused(null);
-    // The new job takes this tile's place.
-    call('market.install', { slug }).then(
+    // The new job takes this tile's place, in the mode picked with Install.
+    call('market.install', { slug, ...(install.mode ? { mode: install.mode } : {}) }).then(
       () => setBusy(null),
       (cause: unknown) => {
         setBusy(null);

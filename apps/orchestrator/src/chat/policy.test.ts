@@ -38,7 +38,7 @@ describe('the chat card policy (M9)', () => {
     expect(await card(runsUndo, 'risky')).toBeNull();
     // Scripts alone run inside runs, behind the mode and the pins; a mode other than Manual is a safety change.
     expect(await card(importScripts, 'risky')).toBeNull();
-    expect(await card(importAuto, 'risky')).toMatchObject({ title: 'Accept the import "Blog"', detail: expect.stringContaining('Mode: auto'), always: false });
+    expect(await card(importAuto, 'risky')).toMatchObject({ title: 'Accept the import "Blog"', detail: expect.stringContaining('Mode: Auto'), always: false });
 
     expect(await card(runsUndo, 'everything')).toMatchObject({ title: 'Undo run 2 of "SEO"', always: true });
     expect(await card(importScripts, 'everything')).toMatchObject({ detail: expect.stringContaining('Runs (hook, SessionStart): node hello.mjs') });

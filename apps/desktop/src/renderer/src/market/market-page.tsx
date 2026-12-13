@@ -24,10 +24,18 @@ import { SuitePage } from './suite-page';
  * link opens a suite's page here; it never installs anything.
  */
 export function MarketPage() {
+  // The work area's scroller is every page's: opened, the Marketplace starts at its top, not where the last page was.
+  const anchor = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const main = anchor.current?.closest('main');
+    if (main) main.scrollTop = 0;
+  }, []);
   return (
-    <DataScope>
-      <Market />
-    </DataScope>
+    <div ref={anchor} className="contents">
+      <DataScope>
+        <Market />
+      </DataScope>
+    </div>
   );
 }
 

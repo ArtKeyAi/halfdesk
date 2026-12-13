@@ -6,7 +6,7 @@ import { SuiteContextSheet } from '@/context/context-sheet';
 import { CreateSuite } from '@/dashboards/create-suite';
 import { DashboardPage } from '@/dashboards/dashboard-page';
 import { useDashboard } from '@/dashboards/use-dashboard';
-import { Badge, formatAgo, Skeleton, Spinner } from '@halfdesk/ui';
+import { formatAgo, Skeleton, Spinner } from '@halfdesk/ui';
 import { Button } from '@halfdesk/ui';
 import { EmptyState } from '@halfdesk/ui';
 import { Kbd } from '@halfdesk/ui';
@@ -14,6 +14,7 @@ import { LoadingButton } from '@halfdesk/ui';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@halfdesk/ui';
 import { call, errorMessage, listen } from '@/lib/data';
+import { requestSuiteSettings, takeSuiteSettings } from '@/lib/navigate';
 import { useTopBarTitle } from '@/lib/top-bar';
 import { useHotkey } from '@/lib/use-hotkey';
 import { whenLeaving } from '@/lib/leave-guard';
@@ -26,7 +27,14 @@ import { ActionPanel } from './action-panel';
 import { ContinueSetup, hasSetupLeft } from '@/setup/continue-setup';
 import { SetupChat } from '@/setup/setup-chat';
 import { closeSetupChat, openSetupChat, useSetupChatRequest, useSetupState } from '@/setup/setup-state';
-import { modeLabel } from './describe';
+import { ModeButton } from './mode-chooser';
+
+/**
+ * Continue setup as an icon (its label at no size, still its name) in a window up to 1152px wide, so the suite's name
+ * keeps its room in the top bar. By the window's width, not the bar's `data-compact`: that one follows the bar's own
+ * widths, and a label that came and went with it could flip it back and forth.
+ */
+const compactSetup = 'max-[72rem]:w-7 max-[72rem]:gap-0 max-[72rem]:px-0 max-[72rem]:text-[0px]';
 
 // The suite editor (M6) is its own chunk, with `motion`; CodeMirror is a further one inside it.
 const EditorPage = lazy(() => import('@/editor/editor-page'));
@@ -119,9 +127,19 @@ export function SuiteView({
   // the chat, the dashboard's checklist) opens it at the next step.
   const { setup, put: putSetup } = useSetupState(suite?.declares.onboarding ? suiteId : null);
   const setupAsked = useSetupChatRequest(suiteId);
+  // Opened for its settings (the AI Suites list's row menu): the settings show, not the setup chat. The request is only
+  // looked at here: the page that shows the settings (the dashboard's panel, the action panel's tab) takes it.
+  const [settingsAsked] = useState(() => {
+    if (!takeSuiteSettings(suiteId)) return false;
+    requestSuiteSettings(suiteId);
+    return true;
+  });
+  useLayoutEffect(() => {
+    if (settingsAsked) closeSetupChat(suiteId);
+  }, [settingsAsked, suiteId]);
   // The first open asks for it like a Continue setup would, so it stays up through the answers (after the first one
   // the suite isn't fresh any more) until it's finished, skipped or left.
-  const firstOpen = !!setup?.fresh && !setup.skipped && setup.next !== null;
+  const firstOpen = !!setup?.fresh && !setup.skipped && setup.next !== null && !settingsAsked;
   useEffect(() => {
     if (firstOpen && !setupAsked) openSetupChat(suiteId);
   }, [firstOpen, setupAsked, suiteId]);
@@ -179,6 +197,7 @@ export function SuiteView({
   const [contextOpen, setContextOpen] = useState<{ instant: boolean } | null>(null);
   const topBarActions = hasDetail && created === false;
   const mode = suite?.settings.mode ?? summary?.settings.mode ?? null;
+  const ask = suite?.settings.ask ?? summary?.settings.ask;
   const isEditing = editing !== null;
   // A Created suite's bar is its dashboard's too (DashboardPage): a rebuild shows beside the name, and the name's
   // tooltip says when the dashboard was built.
@@ -250,8 +269,8 @@ export function SuiteView({
               {name}
             </h1>
           )}
-          {mode && <Badge>{modeLabel(mode)}</Badge>}
-          {!showSetup && hasSetupLeft(setup) && <ContinueSetup suiteId={suiteId} setup={setup} />}
+          {mode && <ModeButton suiteId={suiteId} mode={mode} ask={ask} onSuite={setSuite} />}
+          {!showSetup && hasSetupLeft(setup) && <ContinueSetup suiteId={suiteId} setup={setup} className={compactSetup} />}
           {rebuilding && (
             <span className="flex shrink-0 items-center gap-1.5 text-caption text-fg-tertiary transition-opacity duration-180 ease-out starting:opacity-0 motion-reduce:duration-120">
               <Spinner />
@@ -284,7 +303,7 @@ export function SuiteView({
           )}
         </div>
       ),
-    [name, mode, onBack, isEditing, topBarActions, created, openEditor, closeEditor, standalone, rebuilding, builtAt, showSetup, setup, suiteId],
+    [name, mode, ask, onBack, isEditing, topBarActions, created, openEditor, closeEditor, standalone, rebuilding, builtAt, showSetup, setup, suiteId],
   );
   useTopBarTitle(title);
 

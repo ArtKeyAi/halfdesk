@@ -15,6 +15,7 @@ import {
   type MarketInstalled,
   type MarketRateRequest,
   type MarketUpdate,
+  type PermissionMode,
 } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
@@ -106,8 +107,8 @@ export function createMarketService(
     }
   }
 
-  /** M11: the install's job, answered at once; it downloads, checks and adds the suite in the background. */
-  async function install({ slug }: { slug: string }): Promise<ImportInfo> {
+  /** M11: the install's job, answered at once; it downloads, checks and adds the suite in the background, in `mode` (Auto by default). */
+  async function install({ slug, mode }: { slug: string; mode?: PermissionMode }): Promise<ImportInfo> {
     const working = imports.openInstall(slug);
     if (working) return working;
     const page = await suitePage(slug);
@@ -120,6 +121,7 @@ export function createMarketService(
       label: `Marketplace · ${page.name}`,
       name: page.name,
       icon: page.icon,
+      mode: mode ?? 'auto',
       download: (hooks) => downloadPackage(client, { slug, release, reason: 'install', trusted, ...hooks }),
     });
   }

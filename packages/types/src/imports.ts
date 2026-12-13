@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AgentId, RouteInfo, Tier } from './agents';
+import { AgentId, PermissionMode, RouteInfo, Tier } from './agents';
 import { KeyName } from './environment';
 import {
   DeclaredBrowser,
@@ -243,6 +243,8 @@ export const MarketInstall = z.object({
   phase: InstallPhase,
   /** The download's whole percent while downloading; null in the other phases. */
   percent: z.number().int().min(0).max(100).nullable(),
+  /** The mode the suite is added in (Auto unless the user picked another), so Try again keeps it. Absent: Auto. */
+  mode: PermissionMode.optional(),
 });
 export type MarketInstall = z.infer<typeof MarketInstall>;
 

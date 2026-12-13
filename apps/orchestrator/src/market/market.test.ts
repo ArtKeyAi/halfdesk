@@ -313,8 +313,8 @@ describe('market', () => {
     expect(refused).toMatchObject({ status: 'failed', error: expect.stringContaining("signed by a key this app doesn't trust") });
     await plain.service.closeAll();
 
-    // Everything checks: the job goes through its phases and adds the suite itself, with no review and no agent. The
-    // app asks for risky things only (the default), so the suite follows it, in Accept edits.
+    // Everything checks: the job goes through its phases and adds the suite itself, with no review and no agent. No mode
+    // was picked, so it's Auto; the app asks for risky things only (the default), so the suite follows it.
     const started = await call<ImportInfo>('market.install', { slug: 'sample' });
     expect(started).toMatchObject({
       status: 'fetching',
@@ -328,18 +328,18 @@ describe('market', () => {
     expect(added).toMatchObject({ status: 'accepted', kind: 'suite', agentId: null, label: 'Marketplace · Sample suite', install: { phase: 'ready' } });
     expect(phases(started.id)).toEqual(['downloading', 'checking', 'settingUp', 'ready']);
     const suite = await call<SuiteDetail>('suites.get', { suiteId: added.suiteId });
-    expect(suite.settings.mode).toBe('acceptEdits');
+    expect(suite.settings.mode).toBe('auto');
     expect(suite.settings.ask).toBeUndefined();
     expect(suite.source?.market).toEqual({ slug: 'sample', version: '1.0.0' });
     expect(server.seen.some((request) => request.url === '/v1/suites/sample/1.0.0/package?reason=install')).toBe(true);
     expect(existsSync(join(importsDir, started.id, 'pkg.dsuite'))).toBe(false);
     await expect(call('market.install', { slug: 'sample' })).rejects.toThrow('already installed');
-    // There's nothing to accept: nobody picks an install's mode.
+    // There's nothing to accept: the mode was picked with Install.
     await expect(service.call('imports.accept', { importId: started.id, mode: 'auto' }, { by: 'chat' })).rejects.toThrow('adds itself');
     await service.closeAll();
   });
 
-  it('starts a suite on "risky" when the app asks for nothing, from the chat too, and stops a download on Cancel', { timeout: 60_000 }, async () => {
+  it('adds a suite in the mode picked (Auto by default) on "risky" when the app asks for nothing, from the chat too, and stops a download on Cancel', { timeout: 60_000 }, async () => {
     const key = createSigningKey();
     const pkg = await makePackage('1.0.0');
     list('sample', '1.0.0', pkg, key);
@@ -349,7 +349,12 @@ describe('market', () => {
     const added = await settled(started.id);
     expect(added.status).toBe('accepted');
     const suite = await call<SuiteDetail>('suites.get', { suiteId: added.suiteId });
-    expect(suite.settings).toMatchObject({ ask: 'risky', mode: 'acceptEdits' });
+    expect(suite.settings).toMatchObject({ ask: 'risky', mode: 'auto' });
+    // A mode picked with Install is the suite's, and `risky` keeps its runs in it (only "Never" would run them in Auto).
+    list('careful', '1.0.0', pkg, key);
+    const careful = await settled((await call<ImportInfo>('market.install', { slug: 'careful', mode: 'manual' })).id);
+    expect(careful.install?.mode).toBe('manual');
+    expect((await call<SuiteDetail>('suites.get', { suiteId: careful.suiteId })).settings).toMatchObject({ ask: 'risky', mode: 'manual' });
 
     // Cancel while it downloads: the download stops, and the job and its files go.
     list('other', '1.0.0', pkg, key);
@@ -364,7 +369,7 @@ describe('market', () => {
     expect(statuses).not.toContain('failed');
     await expect(call('imports.get', { importId: downloading.id })).rejects.toThrow('no longer in the app');
     expect(existsSync(join(base, 'app', 'data', 'imports', downloading.id))).toBe(false);
-    expect((await call<{ id: string }[]>('suites.list', {})).length).toBe(1);
+    expect((await call<{ id: string }[]>('suites.list', {})).length).toBe(2);
     await service.closeAll();
   });
 

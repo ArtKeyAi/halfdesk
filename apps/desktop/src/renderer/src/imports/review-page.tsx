@@ -1,14 +1,14 @@
 import { AGENT_NAMES, type AgentId, type AgentInfo, type ImportId, type ImportInfo, type ImportReview, type PermissionMode, type SuiteDetail } from '@halfdesk/types';
 import { BookOpenText, Check, ChevronLeft, Copy, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { RadioGroup } from 'radix-ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Badge, Button, cn, EmptyState, formatCount, formatUsd, Kbd, LoadingButton, Notice, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Badge, Button, EmptyState, formatCount, formatUsd, Kbd, LoadingButton, Notice, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
 import { platform } from '@/lib/api';
 import { call, errorMessage, listen } from '@/lib/data';
 import { formatDuration } from '@/lib/format';
 import { useTopBarTitle } from '@/lib/top-bar';
 import { useHotkey } from '@/lib/use-hotkey';
 import { modeLabel } from '@/suites/describe';
+import { DEFAULT_MODE, ModeChooser } from '@/suites/mode-chooser';
 import { importMark, risksOf, shortLabel, sourceKindLabel } from './describe';
 import { EffortPicker } from '@/agents/effort-picker';
 import { ModelPicker } from '@/agents/model-picker';
@@ -40,20 +40,10 @@ import {
 
 const ACCEPT_KEY = platform === 'darwin' ? '⌘ Enter' : 'Ctrl Enter';
 
-/** The modes, with hints short enough for three tiles side by side at the window's smallest size. */
-const choices: Array<{ value: PermissionMode; hint: string }> = [
-  { value: 'manual', hint: 'Asks before every change and command.' },
-  {
-    value: 'acceptEdits',
-    hint: 'Edits its folder freely; asks before commands.',
-  },
-  { value: 'auto', hint: 'Runs without asking. Gates still wait.' },
-];
-
 /**
  * The review (M4 "the safety screen"): everything a ready import declares, before it joins the app. Anything that
  * runs a program or reads a key is announced at the top and marked where it's listed. The footer holds the decision:
- * the mode (Manual unless the user picks another), Discard, and Add (Ctrl+Enter). Escape goes back and keeps the import.
+ * the mode (Auto unless the user picks another), Discard, and Add (Ctrl+Enter). Escape goes back and keeps the import.
  */
 export function ReviewPage({
   importId,
@@ -467,7 +457,7 @@ function Risks({ review, update, included, leftOut, made }: { review: ImportRevi
   );
 }
 
-/** The decision: the mode it runs in (Manual by default), then Discard or Add. */
+/** The decision: the mode it runs in (Auto for a new suite), then Discard or Add. */
 function AcceptBar({
   info,
   include,
@@ -488,14 +478,15 @@ function AcceptBar({
   onAccepted: (detail: SuiteDetail, instant: boolean) => void;
   onDiscarded: () => void;
 }) {
-  const [mode, setMode] = useState<PermissionMode>('manual');
+  const update = info.updateOf !== null;
+  // Null while an update's mode loads: nothing is picked for it, and Add reads the suite's mode itself.
+  const [mode, setMode] = useState<PermissionMode | null>(update ? null : DEFAULT_MODE);
   const [accepting, setAccepting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const update = info.updateOf !== null;
   const picked = useRef(false);
 
-  // A new import starts in Manual (build plan 2.5). An update keeps the suite's own mode unless the user picks
-  // another, so applying it never changes how the suite runs behind their back.
+  // A new import starts in Auto (the owner's call, 2026-12-13). An update keeps the suite's own mode unless the user
+  // picks another, so applying it never changes how the suite runs behind their back.
   useEffect(() => {
     if (!info.updateOf) return;
     let live = true;
@@ -514,10 +505,11 @@ function AcceptBar({
     onAccepting(true);
     setError(null);
     try {
+      const chosen = mode ?? (await call('suites.get', { suiteId: info.updateOf! })).settings.mode;
       // An absent `include` means every outside file, so an empty list goes as it is when all are switched off.
       const detail = await call('imports.accept', {
         importId: info.id,
-        mode,
+        mode: chosen,
         ...(include ? { include } : {}),
         ...(leaveOut.length > 0 ? { leaveOut } : {}),
         ...(makeActions.length > 0 ? { makeActions } : {}),
@@ -539,43 +531,18 @@ function AcceptBar({
   );
 
   return (
-    // Wide: the buttons sit beside the modes. Narrow: they move up beside the label, so the modes keep the full width.
-    <footer aria-label="Decision" className="@container shrink-0 border-t border-border bg-bg px-6 pt-3 pb-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-6 gap-y-1.5 [grid-template-areas:'label_actions''modes_modes'] @min-[820px]:[grid-template-areas:'label_.''modes_actions']">
-        <p id="review-mode" className="text-label text-fg [grid-area:label]">
-          Mode
-        </p>
-        <RadioGroup.Root
-          aria-labelledby="review-mode"
+    // The chooser at the left, its hint under it; Discard and Add on the chooser's line at the right.
+    <footer aria-label="Decision" className="flex shrink-0 flex-col border-t border-border bg-bg px-6 pt-3 pb-3">
+      <div className="flex items-start justify-between gap-6">
+        <ModeChooser
           value={mode}
-          onValueChange={(next) => {
+          onChange={(next) => {
             picked.current = true;
-            setMode(next as PermissionMode);
+            setMode(next);
           }}
-          className="grid grid-cols-3 gap-1.5 [grid-area:modes]"
-        >
-          {choices.map((option) => (
-            <RadioGroup.Item
-              key={option.value}
-              value={option.value}
-              className="flex min-w-0 items-start gap-2 rounded-sm border border-border px-2.5 py-1.5 text-left transition-colors duration-120 ease-out hover:bg-bg-muted data-[state=checked]:border-border-strong data-[state=checked]:bg-bg-emphasis"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block text-body text-fg">{modeLabel(option.value)}</span>
-                <span className="line-clamp-2 text-caption text-fg-secondary">{option.hint}</span>
-              </span>
-              <Check
-                className={cn(
-                  'mt-0.5 size-4 shrink-0 text-fg transition-opacity duration-120 ease-out',
-                  option.value !== mode && 'opacity-0',
-                )}
-                strokeWidth={1.75}
-                aria-hidden
-              />
-            </RadioGroup.Item>
-          ))}
-        </RadioGroup.Root>
-        <div className="flex items-center justify-end gap-2 [grid-area:actions]">
+          className="flex-1"
+        />
+        <div className="flex shrink-0 items-center gap-2">
           <Discard info={info} onDiscarded={onDiscarded} />
           <Tooltip>
             <TooltipTrigger asChild>
@@ -584,7 +551,7 @@ function AcceptBar({
               </LoadingButton>
             </TooltipTrigger>
             <TooltipContent side="top" align="end" className="flex items-center gap-2">
-              {update ? 'Apply the update' : 'Add it to your suites'} in {modeLabel(mode)} <Kbd variant="inverse">{ACCEPT_KEY}</Kbd>
+              {`${update ? 'Apply the update' : 'Add it to your suites'}${mode ? ` in ${modeLabel(mode)}` : ''}`} <Kbd variant="inverse">{ACCEPT_KEY}</Kbd>
             </TooltipContent>
           </Tooltip>
         </div>

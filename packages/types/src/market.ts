@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ImportInfo } from './imports';
 import { GateKind, MediaId, SuiteId } from './suites';
-import { Tier } from './agents';
+import { PermissionMode, Tier } from './agents';
 import type { Contract } from './rpc';
 
 /**
@@ -358,10 +358,10 @@ export const marketApi = {
   'market.media': { params: z.object({ id: MediaId }), result: z.object({ dataUrl: z.string() }) },
   /**
    * M11: starts a one-click install and answers at once with its job (`install` set): it downloads the latest version,
-   * checks its signature and every file's hash, sets it up and adds it, with no review. It asks only for important
-   * things. A slug already installing answers with that job; one whose install failed starts again (Try again).
+   * checks its signature and every file's hash, sets it up and adds it, with no review, in `mode` (Auto when absent).
+   * A slug already installing answers with that job; one whose install failed starts again (Try again).
    */
-  'market.install': { params: z.object({ slug: MarketSlug }), result: ImportInfo },
+  'market.install': { params: z.object({ slug: MarketSlug, mode: PermissionMode.optional() }), result: ImportInfo },
   /** Installed marketplace suites with a newer version listed (from the public index, compared here). */
   'market.updates': { params: z.object({ refresh: z.boolean().optional() }), result: z.array(MarketUpdate) },
   /** Downloads the newer version and opens the update review, which merges it with the user's own changes. */

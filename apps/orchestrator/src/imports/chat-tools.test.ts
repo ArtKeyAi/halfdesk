@@ -63,7 +63,7 @@ describe('the chat and imports', () => {
     expect(card?.detail).toContain('Binds the stored keys: TRACKER_TOKEN');
 
     expect(await confirmFor('imports.accept', { importId: 'imp00001', mode: 'manual' }, async () => info(review()))).toBeNull();
-    expect((await confirmFor('imports.accept', { importId: 'imp00001', mode: 'auto' }, async () => info(review())))?.detail).toContain('Mode: auto');
+    expect((await confirmFor('imports.accept', { importId: 'imp00001', mode: 'auto' }, async () => info(review())))?.detail).toContain('Mode: Auto');
   });
 
   it('gives the chat a small view of an import, without the pasted text or the file list', () => {

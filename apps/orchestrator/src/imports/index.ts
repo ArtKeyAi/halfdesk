@@ -26,7 +26,6 @@ import {
   ImportSource,
   MarketOrigin,
   McpTransport,
-  modeForAsk,
   type AgentId,
   type AskLevel,
   type ImportReview,
@@ -636,17 +635,16 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
    * M11: a one-click Marketplace install, with no review: the Suites page shows it as a tile from the start. The job
    * is listed before the download: `download` fetches the package into the job's folder and checks its hash and
    * signature (the percent, then Checking); the job reads and builds it as any `.dsuite` (Setting up), then accepts
-   * itself. A stranger's suite asks only for important things: it starts on `risky` in that level's mode, stored on the
-   * suite when the app asks for nothing, so it never starts in full auto. A slug already installing answers with that
-   * job; a failed install of it goes once the new one is listed, so its tile turns into the new one (Try again).
+   * itself in the mode the user picked (`installAs`). A slug already installing answers with that job; a failed install
+   * of it goes once the new one is listed, so its tile turns into the new one (Try again).
    */
-  async function startInstall(params: { market: MarketOrigin; label: string; name: string; icon: MarketInstall['icon']; download: InstallDownload }): Promise<ImportInfo> {
+  async function startInstall(params: { market: MarketOrigin; label: string; name: string; icon: MarketInstall['icon']; mode: PermissionMode; download: InstallDownload }): Promise<ImportInfo> {
     const working = openInstall(params.market.slug);
     if (working) return working;
     const failed = installsOf(params.market.slug);
     const id = newJobId();
     const file = join(dirOf(id), 'pkg.dsuite');
-    const install: MarketInstall = { name: params.name, icon: params.icon, phase: 'downloading', percent: 0 };
+    const install: MarketInstall = { name: params.name, icon: params.icon, phase: 'downloading', percent: 0, mode: params.mode };
     const job = newJob({ type: 'file', path: file }, { id, updateOf: null, label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market, install });
     job.running = installJob(job, file, params.download).catch((error: unknown) => {
       // Cancel: `discard` marks it.
@@ -669,9 +667,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       rmSync(file, { force: true });
     }
     if (job.info.status !== 'ready') return;
-    // The app's level, unless that's "nothing": a stranger's suite then keeps `risky` as its own.
-    const ask: AskLevel | undefined = appLevel(context) === 'nothing' ? 'risky' : undefined;
-    await settle(job, () => acceptNew(job, { mode: modeForAsk(ask ?? appLevel(context)), ask }));
+    await settle(job, () => acceptNew(job, installAs(job.info.install!.mode, appLevel(context))));
   }
 
   /** M8: the marketplace origin of each suite installed from it. */
@@ -706,7 +702,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
 
   async function accept(params: { importId: string; mode: PermissionMode; name?: string; include?: string[]; leaveOut?: string[]; makeActions?: string[] }): Promise<SuiteDetail> {
     const job = jobOf(params.importId);
-    // M11: a Marketplace install has no review and no mode to pick: it adds itself, asking only for important things.
+    // M11: a Marketplace install has no review: it adds itself, in the mode picked with Install.
     if (job.info.install) throw new Error('A Marketplace install adds itself once it’s set up: there’s nothing to accept.');
     if (job.info.status !== 'ready' || !job.info.review) throw new Error('Only a ready import can be accepted.');
     if (job.accepting) throw new Error('This import is already being accepted.');
@@ -1060,6 +1056,15 @@ function move(from: string, to: string): void {
     removeTree(from);
   }
   if (!statSync(to).isDirectory()) throw new Error("Couldn't write the suite folder.");
+}
+
+/**
+ * How a Marketplace install is added: in the mode the user picked (Auto when none was), which its runs and chat use as
+ * it is. When the app asks for nothing the suite keeps "Only for important things" as its own: a stranger's suite never
+ * starts on "Never", under which its runs would go in Auto and approve their own gates whatever mode was picked.
+ */
+export function installAs(mode: PermissionMode | undefined, appAsk: AskLevel): { mode: PermissionMode; ask?: AskLevel } {
+  return appAsk === 'nothing' ? { mode: mode ?? 'auto', ask: 'risky' } : { mode: mode ?? 'auto' };
 }
 
 /** M11: once its package is in, an install's phase follows the job: reading and building set it up; accepted, it's ready. */
