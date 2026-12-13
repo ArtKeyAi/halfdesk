@@ -170,7 +170,18 @@ function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
 
 // ---- The steps --------------------------------------------------------------------------------------------------
 
-const looksLikeLink = (text: string) => /^\S+\.[a-z]{2,}(\/\S*)?$/i.test(text.trim().replace(/^https?:\/\//i, ''));
+/** The whole text is one web address: a domain (any script, a port, a path), an IP address, or anything after http(s)://. */
+const WHOLE_LINK = /^(?:https?:\/\/\S+|(?:www\.)?[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?::\d{2,5})?(?:[/?#]\S*)?|\d{1,3}(?:\.\d{1,3}){3}(?::\d{2,5})?(?:[/?#]\S*)?)$/iu;
+/** A web address inside a sentence ("we're at acme.com"): with its scheme or www., or a common lower-case ending. */
+const INNER_LINK =
+  /(?:https?:\/\/\S+|\bwww\.\S+|\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|net|org|io|co|ai|app|dev|shop|store|biz|info|me|eu|de|uk|fr|nl|es|it|ch|at|be|se|no|dk|fi|pl|ie|pt|ca|us|au|nz|in|jp|br|mx|ae|sa|eg|za|tr)\b(?:\/\S*)?)/u;
+
+/** The web address in what the person typed, or null when it's words about the business. */
+function findLink(text: string): string | null {
+  const trimmed = text.trim().replace(/[.,;:!?)\]'"]+$/, '');
+  if (WHOLE_LINK.test(trimmed)) return trimmed;
+  return INNER_LINK.exec(text)?.[0]?.replace(/[.,;:!?)\]'"]+$/, '') ?? null;
+}
 
 /** The profile fields a website read fills. */
 const SITE_FIELDS = ['name', 'website', 'description', 'country', 'audience', 'voice', 'logo', 'colors'] as const;
@@ -216,6 +227,8 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why a link gave only its address, when even asking to read it failed.
+  const [quiet, setQuiet] = useState<string | null>(null);
   // The website read, and the draft as its head read left it: a field still equal to it is the person's to fill in.
   const [site, setSite] = useState<SiteRead | null>(null);
   const base = useRef<CompanyBasics | null>(null);
@@ -252,10 +265,6 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
           return kept;
         });
         base.current = filled;
-      } else if (next.status === 'headOnly' && !next.profile) {
-        setError(`Couldn’t read it: ${next.note ?? 'the site didn’t answer.'} Tell me about it instead, or try the address again.`);
-        setMode('ask');
-        setSite(null);
       }
     });
   }, [siteId]);
@@ -269,24 +278,29 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
     event.preventDefault();
     if (!draft || !text.trim() || reading) return;
     setError(null);
-    if (!looksLikeLink(text)) {
+    const link = findLink(text);
+    if (!link) {
       setDraft({ ...draft, description: text.trim() });
       setMode('edit');
       return;
     }
     setReading(true);
+    setQuiet(null);
     try {
-      const started = await call('setup.readSite', { url: text.trim(), suiteId });
+      const started = await call('setup.readSite', { url: link, suiteId });
       // Another business's site starts the card fresh: its name and logo now, the rest as the agent reads it.
-      const from = sameSite(draft.website, started.url) ? draft : { ...draft, ...BLANK_SITE };
-      const next = started.profile ? withSite(from, started.profile) : { ...from, website: new URL(started.url).origin };
+      const from = sameSite(draft.website, started.profile.website) ? draft : { ...draft, ...BLANK_SITE };
+      const next = withSite(from, started.profile);
       base.current = next;
       setDraft(next);
       setSite(started);
-      setMode('review');
     } catch (cause) {
-      setError(`Couldn’t read it: ${errorMessage(cause)} Tell me about it instead, or try the address again.`);
+      // Never a wall: the address is kept even when it couldn't be read at all, and the person adds the rest.
+      setDraft({ ...draft, ...(sameSite(draft.website, link) ? {} : BLANK_SITE), website: link.slice(0, 500) });
+      setSite(null);
+      setQuiet(`I couldn’t read it just now (${errorMessage(cause).replace(/\.$/, '')}), so only its address is here. Add the rest with Edit.`);
     } finally {
+      setMode('review');
       setReading(false);
     }
   };
@@ -315,14 +329,20 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
         <form onSubmit={(event) => void read(event)} className="flex min-w-0 items-center gap-2">
           <Input autoFocus value={text} maxLength={2000} placeholder="yourshop.com, or a few words about it" onChange={(event) => setText(event.target.value)} />
           <LoadingButton type="submit" variant="primary" loading={reading} disabled={!text.trim()}>
-            {looksLikeLink(text) ? 'Read it' : 'Next'}
+            {findLink(text) ? 'Read it' : 'Next'}
           </LoadingButton>
         </form>
       )}
-      {reading && <p className="text-caption text-fg-secondary">Reading {text.trim().replace(/^https?:\/\//i, '')}…</p>}
+      {reading && <p className="truncate text-caption text-fg-secondary">Reading {(findLink(text) ?? text).trim().replace(/^https?:\/\//i, '')}…</p>}
       {mode === 'review' && <ProfileCard profile={draft} filling={site?.status === 'reading'} />}
       {mode === 'edit' && <ProfileForm profile={draft} onChange={setDraft} />}
       {mode !== 'ask' && site && <SiteStatus site={site} onStop={stop} />}
+      {mode !== 'ask' && !site && quiet && (
+        <div className="flex min-h-8 min-w-0 items-center gap-2 text-caption">
+          <StatusDot tone="idle" className="mx-[3px]" />
+          <p className="line-clamp-2 min-w-0 flex-1 text-fg-secondary [overflow-wrap:anywhere]">{quiet}</p>
+        </div>
+      )}
       {error && <Notice tone="failed">{error}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
         {mode !== 'ask' && (

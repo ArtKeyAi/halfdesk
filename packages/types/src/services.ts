@@ -162,7 +162,8 @@ export type SiteProfile = z.infer<typeof SiteProfile>;
 /**
  * "Drop your website link": the page's head gives the card at once, then the person's own agent reads the home page and
  * a few key pages in the background. `reading`: the agent is at it; `done`: its reading is in `profile`; `headOnly`:
- * there was no agent, it failed, timed out or was stopped, and `profile` is what the page's head says (`note` says why).
+ * there was no agent, it failed, timed out or was stopped, or the site couldn't be opened, and `profile` is what the
+ * page's head says, or only the address (`note` says why). Every address is taken: none is refused.
  */
 export const SiteRead = z.object({
   id: z.string(),
@@ -170,8 +171,8 @@ export const SiteRead = z.object({
   url: z.string(),
   suiteId: SuiteId.nullable(),
   status: z.enum(['reading', 'done', 'headOnly']),
-  /** The best so far: the head read, then the agent's. Null while the page itself couldn't be read and the agent reads on. */
-  profile: SiteProfile.nullable(),
+  /** The best so far: the head read (or only the address, when the page couldn't be opened), then the agent's. */
+  profile: SiteProfile,
   /** The pages the agent read. */
   pages: z.array(z.string()),
   /** What the agent did, as it goes (the last few lines). */

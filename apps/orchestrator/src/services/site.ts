@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { SiteProfile } from '@halfdesk/types';
 import { fetchPage, httpsFetcher, systemLookup, type FetchDeps } from '../env/find/fetch';
 
@@ -85,14 +86,105 @@ export function logosOf(html: string, url: string): string[] {
   return [...new Set(found)].slice(0, 5);
 }
 
-/** The address as typed, made https ("halfdesk.io" → https://halfdesk.io). */
-export function siteUrl(raw: string): string {
-  const typed = raw.trim();
-  return /^https?:\/\//i.test(typed) ? typed.replace(/^http:/i, 'https:') : `https://${typed}`;
+/** A profile that has only the address: what's kept when the site can't be read. */
+export const blankProfile = (website: string): SiteProfile => ({
+  name: '',
+  website,
+  description: '',
+  language: '',
+  logo: '',
+  colors: [],
+  country: '',
+  audience: '',
+  voice: '',
+});
+
+/**
+ * The address as the person typed it, made a URL: quotes and a sentence's end dropped, https:// added when there's
+ * no scheme ("halfdesk.io" → https://halfdesk.io/, "acme.de:8080/shop." → https://acme.de:8080/shop). Null when it
+ * can't be a web address at all.
+ */
+export function siteUrl(raw: string): string | null {
+  let text = raw.trim().replace(/^[<("'\u201c\u2018[]+/, '').replace(/[>)"'\u201d\u2019\].,;:!?]+$/, '');
+  if (!/^https?:\/\//i.test(text)) {
+    // "mailto:" and other schemes aren't websites; "acme.de:8080" is a host with its port.
+    if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[^:/]+:\d/.test(text)) return null;
+    text = `https://${text.replace(/^\/+/, '')}`;
+  }
+  try {
+    const url = new URL(text);
+    if (!url.hostname) return null;
+    url.hash = '';
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Where to look for the site, in order: as typed over https, with www., then over plain http (many small sites have no https). */
+export function siteTries(address: string): string[] {
+  const url = new URL(address);
+  const tries = [Object.assign(new URL(url), { protocol: 'https:' }).href];
+  if (!url.hostname.startsWith('www.') && !isIP(url.hostname.replace(/^\[|\]$/g, ''))) tries.push(Object.assign(new URL(tries[0]!), { hostname: `www.${url.hostname}` }).href);
+  tries.push(Object.assign(new URL(url), { protocol: 'http:' }).href);
+  return [...new Set(tries)];
 }
 
 /** The page's head, read at once. */
 export async function readSite(raw: string, deps: FetchDeps = { fetcher: httpsFetcher, lookup: systemLookup }): Promise<SiteProfile> {
-  const page = await fetchPage(siteUrl(raw), deps);
+  const page = await fetchPage(siteUrl(raw) ?? raw, deps);
   return profileOf(page.html ?? '', page.url);
 }
+
+// ---- The site's important pages, for the agent ------------------------------------------------------------------
+
+/** Kinds of page that say the most about a business, by words in their address (English, German, French, Spanish, Italian, Dutch). */
+const KEY_PAGES: Array<[RegExp, number]> = [
+  [/about|company|story|team|who-we-are|ueber-uns|uber-uns|a-propos|qui-sommes|nosotros|quienes-somos|chi-siamo|over-ons/, 6],
+  [/services?|products?|solutions?|features?|offer|what-we-do|leistungen|angebot|produkte|prestations|servicios|servizi|diensten/, 5],
+  [/pricing|plans?|prices?|preise|tarifs?|precios|prezzi|prijzen/, 5],
+  [/customers?|clients?|case-stud|testimonials|references|industries|who-we-serve|kunden|referenzen|clientes|klanten/, 4],
+  [/contact|kontakt|imprint|impressum|legal-notice|mentions-legales|aviso-legal|location|standort/, 4],
+];
+const NOT_ABOUT_THEM = /log-?in|sign-?in|sign-?up|register|cart|checkout|account|privacy|cookie|terms|datenschutz|agb|careers?|jobs|feed|\/tags?\/|\/category\/|\/wp-|search/;
+const ASSET = /\.(png|jpe?g|gif|svg|webp|avif|ico|pdf|zip|css|js|mjs|json|xml|txt|mp4|webm|mp3|woff2?)$/i;
+
+/**
+ * The site's pages that say the most about the business, most useful first: about, offers and pricing, customers,
+ * contact or imprint (for the address). Pages that aren't about them (sign-in, cart, privacy, jobs) and deep pages that
+ * match nothing (blog posts) are left out. Pure, for tests.
+ */
+export function keyPages(urls: string[], onSite: (url: string) => boolean, max = 12): string[] {
+  const best = new Map<string, number>();
+  for (const raw of urls) {
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      continue;
+    }
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !onSite(url.href)) continue;
+    const path = decodeURIComponent(url.pathname).toLowerCase().replace(/\/+$/, '');
+    if (!path || ASSET.test(path) || NOT_ABOUT_THEM.test(path)) continue;
+    const depth = path.split('/').filter(Boolean).length;
+    const weight = Math.max(0, ...KEY_PAGES.map(([words, value]) => (words.test(path) ? value : 0)));
+    if (weight === 0 && depth > 1) continue;
+    const page = `${url.origin}${url.pathname.replace(/\/+$/, '') || '/'}`;
+    const score = weight - depth * 0.5;
+    if ((best.get(page) ?? -Infinity) < score) best.set(page, score);
+  }
+  return [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([page]) => page);
+}
+
+/** Every link on a page, made absolute. */
+export const linksOf = (html: string, url: string): string[] =>
+  tags(html, 'a').flatMap((link) => {
+    try {
+      return link['href'] ? [new URL(link['href'], url).href] : [];
+    } catch {
+      return [];
+    }
+  });
+
+/** The addresses a sitemap lists (`<loc>`). */
+export const sitemapLinks = (xml: string): string[] => [...xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)].map((match) => decode(match[1]!));

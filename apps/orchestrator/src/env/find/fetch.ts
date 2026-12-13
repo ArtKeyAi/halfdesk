@@ -1,4 +1,5 @@
 import { lookup as dnsLookup, promises as dns, type LookupAddress, type LookupOptions } from 'node:dns';
+import { request as httpRequest } from 'node:http';
 import { request } from 'node:https';
 import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { pipeline } from 'node:stream';
@@ -49,15 +50,18 @@ export function isPrivateAddress(address: string): boolean {
 export type Lookup = (host: string) => Promise<string[]>;
 export const systemLookup: Lookup = async (host) => (await dns.lookup(host, { all: true, verbatim: true })).map((item) => item.address);
 
-/** Why a URL may not be fetched or probed (https only, a public host), or null when it may. */
-export async function urlProblem(raw: string, lookup: Lookup): Promise<string | null> {
+/**
+ * Why a URL may not be fetched or probed (https only, a public host), or null when it may. `http`: plain http is
+ * allowed too (reading the person's own website, which may have no https).
+ */
+export async function urlProblem(raw: string, lookup: Lookup, http = false): Promise<string | null> {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     return `${raw.slice(0, 200)} isn't a valid URL.`;
   }
-  if (url.protocol !== 'https:') return 'Only https:// URLs can be fetched.';
+  if (url.protocol !== 'https:' && !(http && url.protocol === 'http:')) return 'Only https:// URLs can be fetched.';
   if (url.username || url.password) return "URLs with a user name or password can't be fetched.";
   const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (!host || host === 'localhost' || /\.(localhost|local|internal|home\.arpa)$/.test(host)) return `${host || 'That host'} is a local address.`;
@@ -85,6 +89,8 @@ export interface Hop {
 export type Fetcher = (url: URL, signal: AbortSignal) => Promise<Hop>;
 
 const ACCEPT = 'text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.5';
+/** Says who it is, in the form sites' firewalls expect (a bare "Halfdesk" is refused by more of them). */
+const USER_AGENT = 'Mozilla/5.0 (compatible; Halfdesk; +https://halfdesk.io)';
 
 /**
  * Resolves like the system does, but refuses a host with any private address. It runs when the socket connects, so a
@@ -107,12 +113,12 @@ function guardedLookup(
 
 const one = (value: string | string[] | undefined): string | null => (Array.isArray(value) ? (value[0] ?? null) : (value ?? null));
 
-/** The app's own fetcher: node's https with the guarded lookup, no agent pool and no cookies. */
+/** The app's own fetcher: node's https (or http, when the caller allows it) with the guarded lookup, no agent pool and no cookies. */
 export const httpsFetcher: Fetcher = (url, signal) =>
   new Promise((resolve, reject) => {
-    const req = request(
+    const req = (url.protocol === 'http:' ? httpRequest : request)(
       url,
-      { method: 'GET', headers: { accept: ACCEPT, 'accept-encoding': 'gzip, deflate, br', 'user-agent': 'Halfdesk' }, lookup: guardedLookup as LookupFunction, signal, agent: false },
+      { method: 'GET', headers: { accept: ACCEPT, 'accept-encoding': 'gzip, deflate, br', 'user-agent': USER_AGENT }, lookup: guardedLookup as LookupFunction, signal, agent: false },
       (res) => {
         const encoding = one(res.headers['content-encoding'])?.toLowerCase() ?? '';
         const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : null;
@@ -161,6 +167,8 @@ export function fetchFetcher(fetchImpl: typeof fetch): Fetcher {
 export interface FetchDeps {
   fetcher: Fetcher;
   lookup: Lookup;
+  /** Plain http is allowed too (the person's own website). */
+  http?: boolean;
 }
 
 export interface FetchedPage {
@@ -180,7 +188,7 @@ export async function fetchPage(raw: string, deps: FetchDeps, outer?: AbortSigna
   const late = () => (timeout.aborted ? `It took longer than ${FETCH_LIMITS.timeoutMs / 1000} seconds.` : 'The fetch was stopped.');
   let url = raw;
   for (let hop = 0; ; hop++) {
-    const problem = await urlProblem(url, deps.lookup);
+    const problem = await urlProblem(url, deps.lookup, deps.http);
     if (problem) throw new Error(hop === 0 ? problem : `It redirected to ${url.slice(0, 300)}, which can't be fetched: ${problem}`);
     let answer: Hop;
     try {

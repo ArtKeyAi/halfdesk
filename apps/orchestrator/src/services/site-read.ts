@@ -1,29 +1,31 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import type { AgentId, RouteInfo, SiteProfile, SiteRead } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
-import { fetchFetcher, fetchPage, httpsFetcher, systemLookup, urlProblem, type Lookup } from '../env/find/fetch';
+import { fetchFetcher, fetchPage, httpsFetcher, isPrivateAddress, systemLookup, type FetchedPage, type Lookup } from '../env/find/fetch';
 import type { HandlerGroup } from '../handlers';
 import type { Work } from '../routing';
 import { detectionOf } from '../runs/kit';
-import { logosOf, profileOf, siteUrl } from './site';
-import { mergeProfile, runSiteSession, siteHosts, SiteStopped } from './site-session';
+import { blankProfile, keyPages, linksOf, logosOf, profileOf, sitemapLinks, siteTries, siteUrl } from './site';
+import { mergeProfile, onSite, runSiteSession, siteHosts, SiteStopped } from './site-session';
 
 /**
  * "Drop your website link", from the setup chat or the app chat (`site_read`): the page's head answers at once, so
- * the card shows the name and logo, then the person's own agent reads the home page and a few key pages in the
- * background and fills the rest of About you (`site-session.ts`). Never a wall: with no agent, a failure, a stop or
- * the 2-minute limit, the head read stands, with one line saying why. Reads live in memory, each change sent as
- * `setup.siteChanged`; one read per address at a time.
+ * the card shows the name and logo, then the person's own agent reads the home page and the site's key pages in the
+ * background and fills the rest of About you (`site-session.ts`). Every address is taken, none is refused: one that
+ * can't be opened (no https, only www., a firewall, a typo, the person's own network) keeps its address on the card,
+ * with one line saying why, and the person adds the rest. With no agent, a failure, a stop or the 2-minute limit, the
+ * head read stands. Reads live in memory, each change sent as `setup.siteChanged`; one read per address at a time.
  */
 
 export type SiteReadMethods = 'setup.readSite' | 'setup.siteRead' | 'setup.siteStop';
 
 export interface SiteReaderDeps {
   context: Pick<ServiceContext, 'dataDir' | 'emit' | 'call' | 'routing' | 'registry' | 'bridge' | 'activity'>;
-  /** Tests: a fake web. Without it, pages come through node's https. */
+  /** Tests: a fake web. Without it, pages come through node's https and http. */
   fetch?: typeof fetch;
   /** Tests: host lookups. */
   lookup?: Lookup;
@@ -34,6 +36,9 @@ export interface SiteReaderDeps {
 const TIMEOUT_MS = 2 * 60_000;
 /** Finished reads are kept this long, for the chat's `site_read` to pick up. */
 const KEEP_MS = 30 * 60_000;
+/** How long the sitemap may take: it only adds pages to the agent's list. */
+const SITEMAP_MS = 5_000;
+const EDIT = 'Add the rest with Edit.';
 
 interface Job {
   info: SiteRead;
@@ -41,9 +46,16 @@ interface Job {
   running: Promise<void> | null;
 }
 
+/** The site as it opened: its page, or why not (`local`: the person's own network; `missing`: no such host). */
+type Opened = { page: FetchedPage } | { problem: 'local' | 'missing' | 'failed'; message: string };
+
+const isLocalHost = (host: string) =>
+  host === 'localhost' || !host.includes('.') || /\.(localhost|local|internal|home\.arpa|lan)$/.test(host) || (isIP(host) !== 0 && isPrivateAddress(host));
+
 export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLookup, now = Date.now, timeoutMs = TIMEOUT_MS }: SiteReaderDeps) {
   const jobs = new Map<string, Job>();
-  const deps = { fetcher: fetchImpl ? fetchFetcher(fetchImpl) : httpsFetcher, lookup };
+  // The person's own site may have no https: plain http is allowed here, never in the agent search.
+  const deps = { fetcher: fetchImpl ? fetchFetcher(fetchImpl) : httpsFetcher, lookup, http: true };
 
   function set(job: Job, change: Partial<SiteRead>): void {
     job.info = { ...job.info, ...change };
@@ -64,9 +76,46 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
     return detail?.settings.agentId ?? null;
   }
 
-  async function readMore(job: Job, work: Work, route: RouteInfo, finalUrl: string, signal: AbortSignal): Promise<void> {
+  /** Opens the site: as typed over https, then with www., then over http. A slow site isn't tried again. */
+  async function open(address: string): Promise<Opened> {
+    const host = new URL(address).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (isLocalHost(host)) return { problem: 'local', message: `${host} is on your own network.` };
+    const failures: string[] = [];
+    for (const url of siteTries(address)) {
+      try {
+        return { page: await fetchPage(url, deps) };
+      } catch (error) {
+        failures.push((error as Error).message);
+        if (/took longer/.test((error as Error).message)) break;
+      }
+    }
+    if (failures.some((message) => /private or local|local address/.test(message))) return { problem: 'local', message: failures[0]! };
+    if (failures.every((message) => /Couldn't find the host/.test(message))) return { problem: 'missing', message: failures[0]! };
+    return { problem: 'failed', message: failures.find((message) => !/Couldn't find the host/.test(message)) ?? failures[0]! };
+  }
+
+  /** The site's key pages for the agent: from the page's links and the sitemap, most useful first. */
+  async function pagesOf(page: FetchedPage | null, address: string, hosts: string[], signal: AbortSignal): Promise<string[]> {
+    const found = page?.html ? linksOf(page.html, page.url) : [];
+    const sitemap = async (url: string) => sitemapLinks((await fetchPage(url, deps, AbortSignal.any([signal, AbortSignal.timeout(SITEMAP_MS)]))).text);
+    try {
+      let listed = await sitemap(new URL('/sitemap.xml', page?.url ?? address).href);
+      // A sitemap index lists more sitemaps: its pages' one first.
+      const inner = listed.filter((url) => /\.xml(\.gz)?$/i.test(url));
+      if (inner.length > 0 && inner.length === listed.length) listed = await sitemap(inner.find((url) => /page/i.test(url)) ?? inner[0]!);
+      found.push(...listed.slice(0, 500));
+    } catch {
+      // No sitemap: the links will do.
+    }
+    return keyPages(found, (url) => onSite(url, hosts));
+  }
+
+  async function readMore(job: Job, work: Work, route: RouteInfo, page: FetchedPage | null, signal: AbortSignal): Promise<void> {
     const { info } = job;
-    const host = new URL(info.url).hostname.replace(/^www\./, '');
+    const finalUrl = page?.url ?? info.url;
+    const hosts = siteHosts(info.url, finalUrl);
+    const host = new URL(finalUrl).hostname.replace(/^www\./, '');
+    const keyPagesFound = await pagesOf(page, info.url, hosts, signal);
     const found = await context.routing.session(
       work,
       route,
@@ -86,8 +135,9 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
             modelLabel: used.modelLabel,
             cwd: realpathSync.native(cwd),
             url: finalUrl,
-            head: info.profile,
-            hosts: siteHosts(info.url, finalUrl),
+            head: page ? info.profile : null,
+            pages: keyPagesFound,
+            hosts,
             fetchPage: (url, callSignal) => fetchPage(url, deps, callSignal),
             logosOf,
             lookup,
@@ -109,44 +159,45 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
     set(job, { status: 'done', profile: mergeProfile(info.profile, found, new URL(finalUrl).origin), progress: [...job.info.progress, 'Done'] });
   }
 
-  /** The head read stands: no agent, a failure, a stop or the limit. */
+  /** The head read (or the address alone) stands: no agent, a failure, a stop or the limit. */
   const headOnly = (job: Job, note: string) => set(job, { status: 'headOnly', note });
 
-  async function start(url: string, suiteId: string | null): Promise<SiteRead> {
-    // An address that can't be read at all (not https, a private host, no such host) is said at once.
-    const problem = await urlProblem(url, lookup);
-    if (problem) throw new Error(problem);
-    // The page's head first: the card shows at once. A page that can't be read now may still be read by the agent.
-    let head: SiteProfile | null = null;
-    let finalUrl = url;
-    let headError: Error | null = null;
-    try {
-      const page = await fetchPage(url, deps);
-      head = profileOf(page.html ?? '', page.url);
-      finalUrl = page.url;
-    } catch (error) {
-      headError = error as Error;
-    }
+  /** A read that ends at once, with what's known and why there's no more. */
+  function ended(url: string, suiteId: string | null, profile: SiteProfile, note: string): SiteRead {
+    const job: Job = { info: { ...fresh(url, suiteId, profile), status: 'headOnly', note }, controller: null, running: null };
+    jobs.set(job.info.id, job);
+    set(job, {});
+    return job.info;
+  }
+
+  async function start(raw: string, suiteId: string | null): Promise<SiteRead> {
+    const address = siteUrl(raw);
+    // Not a web address at all: it's kept as typed.
+    if (!address) return ended(raw.trim(), suiteId, blankProfile(raw.trim().slice(0, 500)), `That isn't an address I can open, so it's kept as you typed it. ${EDIT}`);
+    const host = new URL(address).hostname;
+    // The page's head first: the card shows at once. A site that doesn't open keeps its address on the card.
+    const opened = await open(address);
+    const page = 'page' in opened ? opened.page : null;
+    const profile = page ? profileOf(page.html ?? '', page.url) : blankProfile(new URL(address).origin);
+    if ('problem' in opened && opened.problem === 'local') return ended(address, suiteId, profile, `${host} is on your own network, so I can't read it from here. ${EDIT}`);
+    if ('problem' in opened && opened.problem === 'missing') return ended(address, suiteId, profile, `I couldn't find ${host}. Check the spelling, or ${EDIT.toLowerCase()}`);
+    const unopened = page ? null : `I couldn't open ${host} (${('message' in opened ? opened.message : '').replace(/\.$/, '')}).`;
     const work: Work = { kind: 'rule', tier: 'fast', role: 'summary', suiteId, wanted: await wantedBy(suiteId), wantedBy: 'suite' };
     let route: RouteInfo;
     try {
       route = await context.routing.pick(work);
     } catch (error) {
-      if (headError) throw headError;
-      const info: SiteRead = { ...fresh(url, suiteId, head), status: 'headOnly', note: `${(error as Error).message} Then I can read more of your site.` };
-      const job: Job = { info, controller: null, running: null };
-      jobs.set(info.id, job);
-      set(job, {});
-      return job.info;
+      return ended(address, suiteId, profile, unopened ? `${unopened} ${EDIT}` : `${(error as Error).message} Then I can read more of your site.`);
     }
     const controller = new AbortController();
-    const job: Job = { info: { ...fresh(url, suiteId, head), modelLabel: route.modelLabel }, controller, running: null };
+    const job: Job = { info: { ...fresh(address, suiteId, profile), modelLabel: route.modelLabel }, controller, running: null };
     jobs.set(job.info.id, job);
-    set(job, { progress: headError ? [`Couldn't read the page myself: ${headError.message}`] : [] });
-    job.running = readMore(job, work, route, finalUrl, controller.signal)
+    set(job, { progress: unopened ? [`${unopened} Trying with the agent.`] : [] });
+    job.running = readMore(job, work, route, page, controller.signal)
       .catch((error: unknown) => {
         if (job.info.status !== 'reading') return;
-        headOnly(job, error instanceof SiteStopped ? error.message : (error as Error).message);
+        const why = error instanceof SiteStopped ? error.message : (error as Error).message;
+        headOnly(job, unopened ? `${unopened} ${EDIT}` : why);
       })
       .finally(() => {
         job.controller = null;
@@ -155,7 +206,7 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
     return job.info;
   }
 
-  const fresh = (url: string, suiteId: string | null, profile: SiteProfile | null): SiteRead => ({
+  const fresh = (url: string, suiteId: string | null, profile: SiteProfile): SiteRead => ({
     id: randomUUID(),
     url,
     suiteId,
@@ -171,10 +222,10 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
   const handlers = {
     async 'setup.readSite'({ url, suiteId }): Promise<SiteRead> {
       for (const [id, job] of jobs) if (job.info.status !== 'reading' && now() - job.info.startedAt > KEEP_MS) jobs.delete(id);
-      const address = siteUrl(url);
+      const address = siteUrl(url) ?? url.trim();
       // One read per address: asking again (the chat calling back, a second tab) gets the one going.
       const live = [...jobs.values()].find((job) => job.info.url === address && job.info.status === 'reading');
-      return live?.info ?? start(address, suiteId ?? null);
+      return live?.info ?? start(url, suiteId ?? null);
     },
     async 'setup.siteRead'({ readId }): Promise<SiteRead> {
       return jobOf(readId).info;

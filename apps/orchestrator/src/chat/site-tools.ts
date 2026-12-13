@@ -44,13 +44,13 @@ export function siteTools(hooks: ChatToolHooks, waitMs = SITE_WAIT_MS): BridgeTo
         }
         const view = forChat(read);
         if (read.status === 'reading') return { ...view, message: 'Still reading more of the site. Call site_read again with the same url to keep waiting.' };
-        if (!read.profile) return { ...view, message: `Couldn't read the site: ${read.note ?? 'no reason given'}` };
+        // Every address is taken: one that couldn't be read keeps its address, and the person tells you the rest.
         return {
           ...view,
           message:
             read.status === 'done'
               ? "First tell the person, in a few short lines, what was found: what they do, where, who they serve, their voice, and which of these the site doesn't say (empty). Then ask whether to save it; save with company_set only when they agree."
-              : `Only the home page's summary: ${read.note ?? ''} Show it, and save with company_set only when they agree.`,
+              : `Only part of it: ${read.note ?? ''} Show what there is (at least the address), ask the person for the rest, and save with company_set only when they agree.`,
         };
       },
     },
