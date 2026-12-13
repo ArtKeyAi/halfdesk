@@ -171,7 +171,8 @@ function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
 // ---- The steps --------------------------------------------------------------------------------------------------
 
 /** The whole text is one web address: a domain (any script, a port, a path), an IP address, or anything after http(s)://. */
-const WHOLE_LINK = /^(?:https?:\/\/\S+|(?:www\.)?[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?::\d{2,5})?(?:[/?#]\S*)?|\d{1,3}(?:\.\d{1,3}){3}(?::\d{2,5})?(?:[/?#]\S*)?)$/iu;
+const WHOLE_LINK =
+  /^(?:https?:\/\/\S+|(?:www\.)?[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}(?::\d{2,5})?(?:[/?#]\S*)?|(?:\d{1,3}(?:\.\d{1,3}){3}|localhost)(?::\d{2,5})?(?:[/?#]\S*)?)$/iu;
 /** A web address inside a sentence ("we're at acme.com"): with its scheme or www., or a common lower-case ending. */
 const INNER_LINK =
   /(?:https?:\/\/\S+|\bwww\.\S+|\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|net|org|io|co|ai|app|dev|shop|store|biz|info|me|eu|de|uk|fr|nl|es|it|ch|at|be|se|no|dk|fi|pl|ie|pt|ca|us|au|nz|in|jp|br|mx|ae|sa|eg|za|tr)\b(?:\/\S*)?)/u;
@@ -406,6 +407,7 @@ function SiteStatus({ site, onStop }: { site: SiteRead; onStop: () => void }) {
 function ProfileCard({ profile, filling = false }: { profile: CompanyBasics; filling?: boolean }) {
   const rows: Array<[string, string]> = [
     ['What you do', profile.description],
+    ['Country', profile.country],
     ['Who you serve', profile.audience ?? ''],
     ['Voice', profile.voice ?? ''],
   ];
@@ -447,13 +449,13 @@ function ProfileCard({ profile, filling = false }: { profile: CompanyBasics; fil
 }
 
 function ProfileForm({ profile, onChange }: { profile: CompanyBasics; onChange: (profile: CompanyBasics) => void }) {
-  const field = (key: 'name' | 'website' | 'description' | 'audience' | 'voice', label: string, long = false) => (
+  const field = (key: 'name' | 'website' | 'description' | 'country' | 'audience' | 'voice', label: string, long = false) => (
     <label className="flex min-w-0 flex-col gap-1">
       <span className="text-caption font-medium text-fg">{label}</span>
       {long ? (
         <Textarea rows={2} value={profile[key] ?? ''} maxLength={key === 'description' ? 4000 : 2000} onChange={(event) => onChange({ ...profile, [key]: event.target.value })} />
       ) : (
-        <Input value={profile[key] ?? ''} maxLength={key === 'website' ? 500 : 200} onChange={(event) => onChange({ ...profile, [key]: event.target.value })} />
+        <Input value={profile[key] ?? ''} maxLength={key === 'website' ? 500 : key === 'country' ? 100 : 200} onChange={(event) => onChange({ ...profile, [key]: event.target.value })} />
       )}
     </label>
   );
@@ -464,6 +466,7 @@ function ProfileForm({ profile, onChange }: { profile: CompanyBasics; onChange: 
         {field('website', 'Website')}
       </div>
       {field('description', 'What you do', true)}
+      {field('country', 'Country')}
       {field('audience', 'Who you serve', true)}
       {field('voice', 'Voice: your tone, and words to use or avoid', true)}
     </section>

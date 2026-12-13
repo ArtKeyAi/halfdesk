@@ -32,7 +32,10 @@ const said = (max: number, what: string) => z.string().max(max).describe(`${what
 export const ProfileProposal = z.strictObject({
   name: said(200, 'The business name, as the site gives it.'),
   description: said(1500, 'What they do and their main offers (products, services, plans), in two to four plain sentences, in the language of the site.'),
-  country: said(100, 'The country they are based in, only when a page says (an address, "based in …").'),
+  country: said(
+    100,
+    'The country they are based in, when a page says where they are (an address, a city, "based in …"): the country\'s name in English, for example "Germany" for an address in Berlin.',
+  ),
   audience: said(1000, 'Who they serve, in one or two sentences, from what the pages say.'),
   voice: z.strictObject({
     tone: said(300, 'How their own copy sounds, in a few words (for example "plain, confident, a little playful").'),
@@ -238,7 +241,7 @@ export interface SiteSessionOptions {
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-const shortUrl = (url: string) => clip(url.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''), 100);
+const shortUrl = (url: string) => clip(url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), 100);
 const FetchArgs = z.object({ url: z.string().min(1).max(2000).describe("An https:// page of this site.") });
 
 /** Runs the agent until its profile passes the checks. Throws with a reason otherwise (nothing proposed, a stop, a timeout). */

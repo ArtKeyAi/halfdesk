@@ -14,7 +14,7 @@ import type { Lookup } from '../env/find/fetch';
 import { createRouting } from '../routing';
 import { defaultSettings, type SettingsStore } from '../settings';
 import { keyPages, siteUrl } from './site';
-import { createSiteReader } from './site-read';
+import { createSiteReader, firstOpened } from './site-read';
 import { checkProfile, onSite, sitePolicy, type SiteSeen } from './site-session';
 
 /** "Drop your website link": the agent's proposal and its checks, its tools, and the fallback to the head read. */
@@ -95,6 +95,25 @@ describe('the address and the key pages', () => {
     expect(pages).toContain('https://acme.example/impressum');
     expect(pages).toContain('https://acme.example/kunden');
     expect(pages.join(' ')).not.toMatch(/blog|login|privacy|logo|other\.example/);
+  });
+});
+
+describe('opening a site', () => {
+  const page = (url: string) => ({ url, text: '', truncated: false });
+  const after = <T,>(ms: number, value: T, fail = false) => new Promise<T>((resolve, reject) => setTimeout(() => (fail ? reject(new Error(String(value))) : resolve(value)), ms));
+
+  it('prefers https, but takes http when https hangs', async () => {
+    const both = await firstOpened([after(50, page('https://a.example/')), after(10, page('http://a.example/'))]);
+    expect(both).toEqual({ page: page('https://a.example/') });
+    const started = Date.now();
+    const hanging = await firstOpened([new Promise<never>(() => {}), after(10, page('http://a.example/'))]);
+    expect(hanging).toEqual({ page: page('http://a.example/') });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it('gives every failure, in order, when nothing opens', async () => {
+    const fail = (ms: number, why: string) => after<never>(ms, why as never, true);
+    expect(await firstOpened([fail(20, 'one'), fail(5, 'two')])).toEqual({ failures: ['one', 'two'] });
   });
 });
 
@@ -347,6 +366,13 @@ describe('reading a website', () => {
     expect((await read('localhost:3000')).note).toMatch(/on your own network/);
     expect((await read('nowhere.example')).note).toMatch(/couldn't find nowhere\.example\. Check the spelling/);
     expect(await read('mailto:hi@acme.example')).toMatchObject({ status: 'headOnly', profile: { website: 'mailto:hi@acme.example' } });
+  });
+
+  it("reads a site without https for the agent too, even when it asks for the https address", async () => {
+    const fake = script({ reads: ['https://plain.example/'], proposal: { ...EMPTY, description: 'A bakery.' } });
+    const { reader, settled } = open(fake);
+    const done = await settled((await reader['setup.readSite']({ url: 'plain.example' })).id);
+    expect(done).toMatchObject({ status: 'done', pages: ['http://plain.example/'], profile: { name: 'Plain Bakery', description: 'A bakery.' } });
   });
 
   it("hands a site that didn't open to the agent, and keeps its address when the agent can't read it either", async () => {

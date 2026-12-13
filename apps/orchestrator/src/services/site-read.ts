@@ -49,6 +49,50 @@ interface Job {
 /** The site as it opened: its page, or why not (`local`: the person's own network; `missing`: no such host). */
 type Opened = { page: FetchedPage } | { problem: 'local' | 'missing' | 'failed'; message: string };
 
+/** How long a preferred try (https before www., www. before http) may still win once a later one has answered. */
+const PREFERRED_GRACE_MS = 1_500;
+
+/**
+ * The first page that opens among tries running at once, in their order of preference: a later try that answers wins
+ * once every earlier one has failed, or after a short grace (an earlier one may hang until its timeout). Every failure
+ * otherwise, in order.
+ */
+export function firstOpened(tries: Array<Promise<FetchedPage>>): Promise<{ page: FetchedPage } | { failures: string[] }> {
+  return new Promise((resolve) => {
+    const results: Array<{ page: FetchedPage } | { error: string } | undefined> = tries.map(() => undefined);
+    let grace: NodeJS.Timeout | null = null;
+    let done = false;
+    const decide = (anyAnswered: boolean) => {
+      if (done) return;
+      for (const result of results) {
+        if (result === undefined && !anyAnswered) return;
+        if (result && 'page' in result) {
+          done = true;
+          if (grace) clearTimeout(grace);
+          return resolve({ page: result.page });
+        }
+      }
+      if (results.every((result) => result !== undefined)) {
+        done = true;
+        resolve({ failures: results.map((result) => (result && 'error' in result ? result.error : '')) });
+      }
+    };
+    tries.forEach((attempt, index) =>
+      attempt.then(
+        (page) => {
+          results[index] = { page };
+          grace ??= setTimeout(() => decide(true), PREFERRED_GRACE_MS);
+          decide(false);
+        },
+        (error: unknown) => {
+          results[index] = { error: (error as Error).message };
+          decide(false);
+        },
+      ),
+    );
+  });
+}
+
 const isLocalHost = (host: string) =>
   host === 'localhost' || !host.includes('.') || /\.(localhost|local|internal|home\.arpa|lan)$/.test(host) || (isIP(host) !== 0 && isPrivateAddress(host));
 
@@ -76,22 +120,33 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
     return detail?.settings.agentId ?? null;
   }
 
-  /** Opens the site: as typed over https, then with www., then over http. A slow site isn't tried again. */
+  /**
+   * Opens the site: as typed over https, then with www., then over http, all at once (a site without https often lets
+   * the https try hang until its timeout), taking the first that answers in that order.
+   */
   async function open(address: string): Promise<Opened> {
     const host = new URL(address).hostname.replace(/^\[|\]$/g, '').toLowerCase();
     if (isLocalHost(host)) return { problem: 'local', message: `${host} is on your own network.` };
-    const failures: string[] = [];
-    for (const url of siteTries(address)) {
-      try {
-        return { page: await fetchPage(url, deps) };
-      } catch (error) {
-        failures.push((error as Error).message);
-        if (/took longer/.test((error as Error).message)) break;
-      }
-    }
+    const rest = new AbortController();
+    const outcome = await firstOpened(siteTries(address).map((url) => fetchPage(url, deps, rest.signal)));
+    rest.abort();
+    if ('page' in outcome) return outcome;
+    const failures = outcome.failures;
     if (failures.some((message) => /private or local|local address/.test(message))) return { problem: 'local', message: failures[0]! };
     if (failures.every((message) => /Couldn't find the host/.test(message))) return { problem: 'missing', message: failures[0]! };
     return { problem: 'failed', message: failures.find((message) => !/Couldn't find the host/.test(message)) ?? failures[0]! };
+  }
+
+  /** One of the site's pages for the agent; an https address the site doesn't answer is read over http, as the site opened. */
+  async function readPage(url: string, signal: AbortSignal): Promise<FetchedPage> {
+    try {
+      return await fetchPage(url, deps, signal);
+    } catch (error) {
+      if (!url.startsWith('https:') || signal.aborted) throw error;
+      return fetchPage(url.replace(/^https:/, 'http:'), deps, signal).catch(() => {
+        throw error;
+      });
+    }
   }
 
   /** The site's key pages for the agent: from the page's links and the sitemap, most useful first. */
@@ -138,7 +193,7 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
             head: page ? info.profile : null,
             pages: keyPagesFound,
             hosts,
-            fetchPage: (url, callSignal) => fetchPage(url, deps, callSignal),
+            fetchPage: (url, callSignal) => readPage(url, callSignal),
             logosOf,
             lookup,
             signal,
@@ -180,7 +235,7 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
     const page = 'page' in opened ? opened.page : null;
     const profile = page ? profileOf(page.html ?? '', page.url) : blankProfile(new URL(address).origin);
     if ('problem' in opened && opened.problem === 'local') return ended(address, suiteId, profile, `${host} is on your own network, so I can't read it from here. ${EDIT}`);
-    if ('problem' in opened && opened.problem === 'missing') return ended(address, suiteId, profile, `I couldn't find ${host}. Check the spelling, or ${EDIT.toLowerCase()}`);
+    if ('problem' in opened && opened.problem === 'missing') return ended(address, suiteId, profile, `I couldn't find ${host}. Check the spelling, or add the rest with Edit.`);
     const unopened = page ? null : `I couldn't open ${host} (${('message' in opened ? opened.message : '').replace(/\.$/, '')}).`;
     const work: Work = { kind: 'rule', tier: 'fast', role: 'summary', suiteId, wanted: await wantedBy(suiteId), wantedBy: 'suite' };
     let route: RouteInfo;
