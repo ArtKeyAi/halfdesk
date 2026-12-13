@@ -23,9 +23,28 @@ export function installCommand(script: string, platform: NodeJS.Platform): { fil
   return { file: 'bash', args: ['-lc', script] };
 }
 
+/**
+ * Windows PowerShell writes errors to a piped stderr as CLIXML (`#< CLIXML <Objs><S S="Error">…</S></Objs>`), even
+ * with `-OutputFormat Text`: this turns them back into the text a console shows. An unfinished block is dropped until
+ * the rest arrives.
+ */
+function decodeClixml(raw: string): string {
+  const text = (value: string) =>
+    value
+      .replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  return raw
+    .replace(/#< CLIXML\r?\n?/g, '')
+    .replace(/<Objs\b[^>]*>([\s\S]*?)(?:<\/Objs>|$)/g, (_, body: string) => [...body.matchAll(/<S S="[^"]*">([\s\S]*?)<\/S>/g)].map((match) => text(match[1] ?? '')).join(''));
+}
+
 /** Output as a terminal would show it: no colour or cursor codes, and a line redrawn with `\r` keeps its last text. */
 export function cleanOutput(raw: string): string {
-  return raw
+  return decodeClixml(raw)
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
     .replace(/\r\n/g, '\n')

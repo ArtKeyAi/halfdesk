@@ -48,7 +48,7 @@ import { promptContextFor } from '../user-context';
 import { runCommand, type CommandChat } from './commands';
 import { forAgent, saveAttachments } from './files';
 import { refNotes } from './refs';
-import { cardFor, chatTools, installsInApp, type Call, type ChatToolHooks, type ConfirmAsk, type Method } from './tools';
+import { cardFor, chatTools, installsInApp, readyAfterInstall, type Call, type ChatToolHooks, type ConfirmAsk, type Method } from './tools';
 import { actionRule } from './policy';
 
 /** The chats: one per suite, plus the app chat (M3 task 5). */
@@ -732,7 +732,10 @@ export function createChatService(
   async function installEnded(chatId: ChatId, install: AgentInstall): Promise<void> {
     const chat = await load(chatId);
     const program = AGENT_PROGRAMS[install.agentId];
-    if (install.state === 'done') {
+    if (install.state === 'done' && (await readyAfterInstall(call, install.agentId))) {
+      notice(chat, 'info', `${program} is installed and already signed in: it's ready to use.`);
+      chat.meta.notes.push(`The install of ${program} you started finished: it is installed and already signed in.`);
+    } else if (install.state === 'done') {
       notice(chat, 'info', `${program} is installed. Sign in to it next, on the Agents page or here.`);
       chat.meta.notes.push(`The install of ${program} you started finished: it is installed. Next the user signs in (agents_sign_in).`);
     } else {

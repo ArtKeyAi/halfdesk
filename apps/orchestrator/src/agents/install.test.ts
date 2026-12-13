@@ -30,6 +30,9 @@ describe('reading how an install ended', () => {
 
   it('reads output as a terminal shows it: no colour codes, redrawn lines keep their last text', () => {
     expect(cleanOutput('\x1b[32m✔\x1b[0m Done\r\nDownloading 10%\rDownloading 100%\r\nok\r')).toBe('✔ Done\nDownloading 100%\nok');
+    // Windows PowerShell's piped errors.
+    const clixml = '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="Error">irm : The remote name could not be resolved: &apos;x.invalid&apos;_x000D__x000A_</S><S S="Error">At line:1 char:9_x000D__x000A_</S></Objs>';
+    expect(cleanOutput(`Getting the latest version\r\n${clixml}`)).toBe("Getting the latest version\nirm : The remote name could not be resolved: 'x.invalid'\nAt line:1 char:9\n");
   });
 });
 

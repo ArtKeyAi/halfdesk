@@ -102,10 +102,13 @@ function InstallLog({ id, install }: { id: string; install: AgentInstall }) {
   );
 }
 
+/** The last lines that say something: not blank, and not PowerShell's position and category lines under an error. */
+const NOISE = /^\s*(?:\+|~|At line:\d|At [A-Za-z]:\\)/;
+
 function lastLines(output: string, count: number): string {
   return output
     .split('\n')
-    .filter((line) => line.trim() !== '')
+    .filter((line) => line.trim() !== '' && !NOISE.test(line))
     .slice(-count)
     .join('\n');
 }

@@ -1067,6 +1067,13 @@ export function installsInApp(method: Method, params: unknown, result: unknown):
   return agentId !== 'opencode' && terminal !== true && (result as { started?: boolean }).started === true ? agentId : null;
 }
 
+/** Whether an agent just installed is ready to use: a sign-in (or a key) from before carries over. */
+export async function readyAfterInstall(call: Call, agentId: AgentId): Promise<boolean> {
+  const agents = (await call('agents.list', {}).catch(() => [])) as AgentInfo[];
+  const agent = agents.find((each) => each.id === agentId);
+  return agent !== undefined && (agent.auth.state === 'signedIn' || agent.providers.length > 0);
+}
+
 /** Waits for an agent's install to end, up to `waitMs`, and says how it ended or that it's still going. */
 export async function waitForInstall(call: Call, agentId: AgentId, waitMs: number): Promise<{ ended: boolean; reply: unknown }> {
   const deadline = Date.now() + waitMs;
@@ -1079,7 +1086,12 @@ export async function waitForInstall(call: Call, agentId: AgentId, waitMs: numbe
   if (!install) return { ended: true, reply: { message: 'The install ended; check agents_list.' } };
   const view = installForChat(install);
   if (install.state === 'running') return { ended: false, reply: { ...view, message: 'Still installing. The chat is told when it ends; agents_installs follows it.' } };
-  if (install.state === 'done') return { ended: true, reply: { ...view, message: `Installed. Next the user signs in to ${AGENT_PROGRAMS[agentId]}: agents_sign_in opens its own sign-in.` } };
+  if (install.state === 'done') {
+    const message = (await readyAfterInstall(call, agentId))
+      ? `Installed, and already signed in: ${AGENT_PROGRAMS[agentId]} is ready to use.`
+      : `Installed. Next the user signs in to ${AGENT_PROGRAMS[agentId]}: agents_sign_in opens its own sign-in.`;
+    return { ended: true, reply: { ...view, message } };
+  }
   return { ended: true, reply: { ...view, message: 'Failed. Offer to open the same installer in a terminal (agents_install with terminal: true), where the user can answer it.' } };
 }
 
