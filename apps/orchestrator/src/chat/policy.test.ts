@@ -1,3 +1,4 @@
+import { join, sep } from 'node:path';
 import type { AllowRule, AskLevel } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import { actionRule } from './policy';
@@ -48,7 +49,8 @@ describe('the chat card policy (M9)', () => {
 
   it('shows the folder add card at every level, with the mode chooser on Auto unless the user asked for another', async () => {
     const { call } = caller();
-    const add = { path: 'C:\\Users\\me\\suites\\blog\\' };
+    // The system's own path form: on Linux and macOS a Windows path has no folder name to take.
+    const add = { path: join(process.platform === 'win32' ? 'C:\\Users\\me' : '/home/me', 'suites', 'blog') + sep };
     for (const level of ['everything', 'risky', 'nothing'] as const) {
       expect(await cardFor('suites.add', add, call, policy(level, [rule('suites.add')]))).toMatchObject({ title: 'Add blog to your AI Suites', mode: 'auto', always: false });
     }
