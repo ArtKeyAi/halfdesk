@@ -40,7 +40,8 @@ export const ProfileProposal = z.strictObject({
   voice: z.strictObject({
     tone: said(300, 'How their own copy sounds, in a few words (for example "plain, confident, a little playful").'),
     words: z
-      .array(z.string().min(1).max(40))
+      // Checked here, not only asked for: agents still send their tagline as one "word".
+      .array(z.string().min(1).max(40).regex(/^\s*\S+(?:\s+\S+){0,3}\s*$/, 'One to four words each, not a sentence: copy a short phrase from the page.'))
       .max(12)
       .describe('Up to 12 words or short phrases (one to four words each) their copy uses often, copied exactly as written on the pages. [] when there is too little copy.'),
   }),
@@ -204,7 +205,7 @@ export function sitePrompt(url: string, head: SiteProfile | null, pages: readonl
     '## The profile',
     "- Only what the pages say. Never use what you know or think about this business from anywhere else, and never invent. Whatever the pages don't say is \"\" (or []), for the person to fill in.",
     "- Write in the language of the site, in plain words, without praise the site itself doesn't give.",
-    '- voice.words: single words or short phrases (not sentences), copied exactly from the pages; code keeps only the ones a page you read with web_fetch has.',
+    '- voice.words: single words or short phrases of one to four words (never sentences or slogans), copied exactly from the pages; code keeps only the ones a page you read with web_fetch has.',
     '',
     'propose_profile answers with problems to fix (then call it again) or Accepted. When it is accepted, reply DONE.',
   ].join('\n');

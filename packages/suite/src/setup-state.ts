@@ -11,6 +11,7 @@ import {
   type ServiceCatalog,
   type SetupFeature,
   type SetupLeft,
+  type SetupQuestion,
   type SetupState,
   type SetupStep,
   type SuiteOnboarding,
@@ -81,8 +82,8 @@ export interface SetupProgress {
   dismissed: boolean;
 }
 
-/** About how long a step takes, for "about 1 minute left". */
-const SECONDS_PER_STEP = 15;
+/** About how long one thing left takes, for "about 1 minute left". */
+const SECONDS_PER_THING = 15;
 
 /** Whether the profile already holds a part, from this suite or another. */
 const KNOWN: Record<ProfilePart, (profile: CompanyBasics) => boolean> = {
@@ -91,6 +92,37 @@ const KNOWN: Record<ProfilePart, (profile: CompanyBasics) => boolean> = {
   audience: (profile) => !!profile.audience?.trim(),
   brand: (profile) => !!profile.logo?.trim() || (profile.colors?.length ?? 0) > 0,
 };
+
+/** Setup answer names that mean the person's website, with case, `_` and `-` aside (`siteUrl`, `website_url`). */
+const WEBSITE_NAMES = new Set(['site', 'siteurl', 'siteaddress', 'website', 'websiteurl', 'websiteaddress', 'web', 'weburl', 'webaddress', 'homepage', 'homepageurl', 'domain', 'sitedomain']);
+
+/** A typed-answer question (no choices) whose answer is the person's website. */
+const asksWebsite = (question: SetupQuestion): boolean =>
+  question.choices.length === 0 && WEBSITE_NAMES.has(question.saves.toLowerCase().replace(/[-_\s]/g, ''));
+
+/** A website's host (`https://www.acme.com/shop` → www.acme.com), or the text itself when it isn't an address. */
+function hostOf(website: string): string {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(website) ? website : `https://${website}`).hostname || website;
+  } catch {
+    return website;
+  }
+}
+
+/**
+ * The answers the About you profile already gives, for the questions not answered yet: a website question takes the
+ * profile's website (a `domain` its host), so setup doesn't ask for it again. By what they save.
+ */
+export function profileAnswers(onboarding: SuiteOnboarding | undefined, answers: Record<string, InputValue>, profile: CompanyBasics): Record<string, InputValue> {
+  const website = profile.website.trim();
+  const found: Record<string, InputValue> = {};
+  if (!website) return found;
+  for (const question of onboarding?.questions ?? []) {
+    if (answers[question.saves] !== undefined || !asksWebsite(question)) continue;
+    found[question.saves] = /domain$/i.test(question.saves) ? hostOf(website) : website;
+  }
+  return found;
+}
 
 export interface SetupInput {
   suiteId: string;
@@ -138,14 +170,15 @@ export function setupState({ suiteId, onboarding, services, store, profile, brow
     const state = wanted.every(connected) && !browserLeft ? 'done' : stateOf('connect');
     steps.push({ kind: 'connect', id: 'connect', state, services: wanted, browser: browserWanted });
   }
+  // The profile's website answers a question asking for it, until the person answers it themselves.
+  const fromProfile = profileAnswers(onboarding, store.answers, profile);
   for (const question of onboarding?.questions ?? []) {
     const id = `q:${question.saves}`;
-    const answer = store.answers[question.saves] ?? null;
+    const answer = store.answers[question.saves] ?? fromProfile[question.saves] ?? null;
     steps.push({ kind: 'question', id, state: answer !== null ? 'done' : stateOf(id), question, answer });
   }
   if (onboarding?.firstWin) steps.push({ kind: 'firstWin', id: 'firstWin', state: stateOf('firstWin'), firstWin: onboarding.firstWin });
 
-  const remaining = steps.filter((item) => item.state === 'todo').length;
   const left: SetupLeft[] = [];
   for (const item of steps) {
     if (item.kind === 'profile' && item.state !== 'done') left.push({ id: 'profile', kind: 'profile', title: 'Tell it about your business', service: null, later: item.state === 'later' });
@@ -156,6 +189,11 @@ export function setupState({ suiteId, onboarding, services, store, profile, brow
     left.push({ id: `service:${id}`, kind: 'service', title: `Connect ${state.title}`, service: id, later: store.later.includes(id) });
   }
   if (browserLeft) left.push({ id: 'browser', kind: 'browser', title: 'Connect your browser', service: null, later: store.later.includes('browser') });
+  // The same things `left` counts, done: the profile saved, questions answered, wanted services and the browser connected.
+  const done =
+    steps.filter((item) => (item.kind === 'profile' || item.kind === 'question') && item.state === 'done').length +
+    wanted.filter(connected).length +
+    (browserWanted && !browserLeft ? 1 : 0);
 
   return {
     suiteId,
@@ -163,7 +201,7 @@ export function setupState({ suiteId, onboarding, services, store, profile, brow
     steps,
     features,
     next: steps.find((item) => item.state === 'todo')?.id ?? null,
-    progress: { done: steps.length - remaining, total: steps.length, minutesLeft: remaining === 0 ? 0 : Math.max(1, Math.round((remaining * SECONDS_PER_STEP) / 60)) },
+    progress: { done, total: done + left.length, minutesLeft: left.length === 0 ? 0 : Math.max(1, Math.round((left.length * SECONDS_PER_THING) / 60)) },
     skipped: store.skipped,
     fresh: has && !store.opened,
     left,

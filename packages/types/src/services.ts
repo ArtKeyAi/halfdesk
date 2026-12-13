@@ -87,6 +87,10 @@ export const SetupStep = z.discriminatedUnion('kind', [
    * the browser's connect card next to the service cards. Done once every one is connected.
    */
   z.object({ kind: z.literal('connect'), id: z.literal('connect'), state: SetupStepState, services: z.array(ServiceId), browser: z.boolean() }),
+  /**
+   * `answer`: the person's, or the About you profile's website for a typed question asking for it (`saves: site`,
+   * `website`, `domain` …), which then counts as answered.
+   */
   z.object({ kind: z.literal('question'), id: z.string(), state: SetupStepState, question: SetupQuestion, answer: InputValue.nullable() }),
   z.object({ kind: z.literal('firstWin'), id: z.literal('firstWin'), state: SetupStepState, firstWin: FirstWin }),
 ]);
@@ -127,7 +131,10 @@ export const SetupState = z.object({
   features: z.array(SetupFeature),
   /** The step to ask next; null when every step is answered or set to Later. */
   next: z.string().nullable(),
-  /** "3 of 5 · about 1 minute left". */
+  /**
+   * "3 of 8 done · about 2 minutes left": the things `left` counts (the profile, each question, each wanted service, the
+   * browser), so `total` is `done` + `left.length`. The setup chat's own "Setup · 2 of 5" counts its steps.
+   */
   progress: z.object({ done: z.number().int(), total: z.number().int(), minutesLeft: z.number().int() }),
   /** "Skip setup": the dashboard shows; the checklist and Continue setup still offer what's left. */
   skipped: z.boolean(),
@@ -235,5 +242,10 @@ export const servicesApi = {
   'setup.siteRead': { params: readId, result: SiteRead },
   /** Stops the agent's reading: the head read stands. */
   'setup.siteStop': { params: readId, result: SiteRead },
+  /**
+   * The profile's logo as a data: URL, for the profile card (the window loads no outside images): fetched like a site's
+   * page (public hosts only), an image of at most 256 KB. Null when it can't be fetched or isn't such an image.
+   */
+  'setup.logo': { params: z.object({ url: z.string().min(1).max(1000) }), result: z.object({ dataUrl: z.string().nullable() }) },
 } satisfies Contract;
 export type ServicesApi = typeof servicesApi;

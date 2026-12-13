@@ -1,9 +1,15 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { CompanyBasics, SuiteOnboarding } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
+import type { ServiceContext } from '../context';
+import { defaultSettings } from '../settings';
+import { createSetup } from './setup';
 import { setupState } from './state';
 import { profileOf } from './site';
 import type { ServiceState } from './state';
-import type { OnboardingFile } from './store';
+import { readOnboarding, type OnboardingFile } from './store';
 
 const onboarding: SuiteOnboarding = {
   profile: ['business', 'voice'],
@@ -38,7 +44,8 @@ describe('the setup chat (M11)', () => {
     expect(state.steps.map((step) => `${step.id}:${step.state}`)).toEqual(['profile:todo', 'features:todo', 'connect:todo', 'q:postsPerWeek:todo', 'firstWin:todo']);
     expect(state.features.map((feature) => [feature.id, feature.on])).toEqual([['publish', true], ['voice', false]]);
     expect(state.steps.find((step) => step.kind === 'connect')).toMatchObject({ services: ['wordpress', 'ghost'] });
-    expect(state).toMatchObject({ next: 'profile', fresh: true, progress: { done: 0, total: 5, minutesLeft: 1 } });
+    // Progress counts the things the checklist lists, not the steps.
+    expect(state).toMatchObject({ next: 'profile', fresh: true, progress: { done: 0, total: 4, minutesLeft: 1 } });
     expect(state.left.map((item) => item.id)).toEqual(['profile', 'q:postsPerWeek', 'service:wordpress', 'service:ghost']);
   });
 
@@ -54,11 +61,60 @@ describe('the setup chat (M11)', () => {
     expect(state.steps.map((step) => `${step.id}:${step.state}`)).toEqual(['profile:todo', 'features:done', 'connect:done', 'q:postsPerWeek:later', 'firstWin:todo']);
     // Known from another suite: one tap confirms it.
     expect(state.steps[0]).toMatchObject({ kind: 'profile', known: true });
-    expect(state).toMatchObject({ next: 'profile', fresh: false, progress: { done: 3, total: 5 } });
+    expect(state).toMatchObject({ next: 'profile', fresh: false, progress: { done: 2, total: 4 } });
     expect(state.left).toMatchObject([
       { id: 'profile', later: false },
       { id: 'q:postsPerWeek', later: true },
     ]);
+  });
+});
+
+describe('a question asking for the website', () => {
+  const site = { ask: "What's your site's address?", choices: [], default: null, saves: 'site', into: 'parameter' as const };
+  const domain = { ...site, ask: 'Your domain?', saves: 'site_domain', into: 'answer' as const };
+  const asking: SuiteOnboarding = { ...onboarding, questions: [site, domain, ...onboarding.questions] };
+  const input = { suiteId: 'abcdefgh', onboarding: asking, services: services([]), browser: null };
+
+  it("counts as answered from the profile's website, and asks as before without one", () => {
+    const known = setupState({ ...input, store: store(), profile: profile({ website: 'https://www.acme.example' }) });
+    expect(known.steps.filter((step) => step.kind === 'question').map((step) => [step.id, step.state, step.kind === 'question' && step.answer])).toEqual([
+      ['q:site', 'done', 'https://www.acme.example'],
+      ['q:site_domain', 'done', 'www.acme.example'],
+      ['q:postsPerWeek', 'todo', null],
+    ]);
+    expect(known.left.map((item) => item.id)).not.toContain('q:site');
+    expect(known.progress).toMatchObject({ done: 2, total: 2 + known.left.length });
+    // The person's own answer wins; with no website the question asks.
+    expect(setupState({ ...input, store: store({ answers: { site: 'acme.shop' } }), profile: profile({ website: 'https://acme.example' }) }).steps[3]).toMatchObject({ answer: 'acme.shop' });
+    const unknown = setupState({ ...input, store: store(), profile: profile() });
+    expect(unknown.steps.find((step) => step.id === 'q:site')).toMatchObject({ state: 'todo', answer: null });
+    expect(unknown.left.map((item) => item.id)).toContain('q:site');
+  });
+
+  it('saves the profile answer with the parameters once they are all answered, and keeps it', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'dash-setup-'));
+    try {
+      const calls: Array<[string, unknown]> = [];
+      let company = profile({ website: 'https://acme.example' });
+      const context = {
+        dataDir,
+        settings: { get: () => ({ ...defaultSettings(), company }) },
+        emit: () => {},
+        call: async (method: string, params: unknown) => void calls.push([method, params]),
+      } as unknown as ServiceContext;
+      const handlers = createSetup({ context, read: async () => ({ onboarding: asking, services: services([]), browser: false }) });
+      await handlers['setup.answer']({ suiteId: 'abcdefgh', step: 'profile' });
+      // The domain is a setup answer: saved at once. The site waits for the other parameter.
+      expect(calls).toEqual([['suites.setSetup', { suiteId: 'abcdefgh', values: { site_domain: 'acme.example' } }]]);
+      await handlers['setup.answer']({ suiteId: 'abcdefgh', step: 'q:postsPerWeek', value: 2 });
+      expect(calls.at(-1)).toEqual(['suites.setParameters', { suiteId: 'abcdefgh', values: { site: 'https://acme.example', postsPerWeek: 2 } }]);
+      expect(readOnboarding(dataDir, 'abcdefgh').answers).toMatchObject({ site: 'https://acme.example', site_domain: 'acme.example' });
+      // A later change to the profile doesn't change what was saved.
+      company = profile({ website: 'https://other.example' });
+      expect((await handlers['setup.get']({ suiteId: 'abcdefgh' })).steps.find((step) => step.id === 'q:site')).toMatchObject({ answer: 'https://acme.example' });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -13,7 +13,7 @@ import type { ServiceContext } from '../context';
 import type { Lookup } from '../env/find/fetch';
 import { createRouting } from '../routing';
 import { defaultSettings, type SettingsStore } from '../settings';
-import { keyPages, siteUrl } from './site';
+import { keyPages, LOGO_BYTES, logoDataUrl, siteUrl } from './site';
 import { createSiteReader, firstOpened } from './site-read';
 import { checkProfile, onSite, sitePolicy, type SiteSeen } from './site-session';
 
@@ -61,6 +61,13 @@ describe('the profile proposal', () => {
     expect(checkProfile({ ...GOOD, voice: { tone: '', words: Array.from({ length: 13 }, (_, i) => `w${i}`) } }, seen()).ok).toBe(false);
   });
 
+  it("refuses a sentence as one of the voice's words, so the agent sends short ones", () => {
+    const checked = checkProfile({ ...GOOD, voice: { tone: 'plain', words: ['Run lighter', 'Turn your AI workflows into real apps'] } }, seen());
+    expect(checked.ok).toBe(false);
+    if (!checked.ok) expect(checked.problems.join('\n')).toMatch(/One to four words each/);
+    expect(checkProfile({ ...GOOD, voice: { tone: 'plain', words: ['Run lighter on every'] } }, seen()).ok).toBe(true);
+  });
+
   it('refuses a profile before any page was read', () => {
     const checked = checkProfile(GOOD, seen({ pages: [], text: '' }));
     expect(checked.ok).toBe(false);
@@ -95,6 +102,14 @@ describe('the address and the key pages', () => {
     expect(pages).toContain('https://acme.example/impressum');
     expect(pages).toContain('https://acme.example/kunden');
     expect(pages.join(' ')).not.toMatch(/blog|login|privacy|logo|other\.example/);
+  });
+});
+
+describe('the logo', () => {
+  it('becomes a data: URL only for an image type, up to 256 KB', () => {
+    expect(logoDataUrl('image/svg+xml; charset=utf-8', new TextEncoder().encode('<svg/>'))).toBe('data:image/svg+xml;base64,PHN2Zy8+');
+    expect(logoDataUrl('text/html', new Uint8Array(10))).toBeNull();
+    expect(logoDataUrl('image/png', new Uint8Array(LOGO_BYTES + 1))).toBeNull();
   });
 });
 

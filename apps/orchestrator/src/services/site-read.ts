@@ -9,7 +9,7 @@ import { fetchFetcher, fetchPage, httpsFetcher, isPrivateAddress, systemLookup, 
 import type { HandlerGroup } from '../handlers';
 import type { Work } from '../routing';
 import { detectionOf } from '../runs/kit';
-import { blankProfile, keyPages, linksOf, logosOf, profileOf, sitemapLinks, siteTries, siteUrl } from './site';
+import { blankProfile, fetchLogo, keyPages, linksOf, logosOf, profileOf, sitemapLinks, siteTries, siteUrl } from './site';
 import { mergeProfile, onSite, runSiteSession, siteHosts, SiteStopped } from './site-session';
 
 /**
@@ -21,7 +21,7 @@ import { mergeProfile, onSite, runSiteSession, siteHosts, SiteStopped } from './
  * head read stands. Reads live in memory, each change sent as `setup.siteChanged`; one read per address at a time.
  */
 
-export type SiteReadMethods = 'setup.readSite' | 'setup.siteRead' | 'setup.siteStop';
+export type SiteReadMethods = 'setup.readSite' | 'setup.siteRead' | 'setup.siteStop' | 'setup.logo';
 
 export interface SiteReaderDeps {
   context: Pick<ServiceContext, 'dataDir' | 'emit' | 'call' | 'routing' | 'registry' | 'bridge' | 'activity'>;
@@ -292,6 +292,9 @@ export function createSiteReader({ context, fetch: fetchImpl, lookup = systemLoo
         headOnly(job, 'You stopped the reading.');
       }
       return job.info;
+    },
+    async 'setup.logo'({ url }) {
+      return { dataUrl: await fetchLogo(url, deps) };
     },
   } satisfies HandlerGroup<SiteReadMethods>;
 

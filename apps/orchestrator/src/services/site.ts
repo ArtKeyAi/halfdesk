@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import type { SiteProfile } from '@halfdesk/types';
-import { fetchPage, httpsFetcher, systemLookup, type FetchDeps } from '../env/find/fetch';
+import { FETCH_LIMITS, fetchPage, httpsFetcher, systemLookup, urlProblem, type FetchDeps } from '../env/find/fetch';
 
 /**
  * M11: the setup chat's "Drop your website link": the page is read the way the agent search reads one (https, public
@@ -134,6 +134,62 @@ export function siteTries(address: string): string[] {
 export async function readSite(raw: string, deps: FetchDeps = { fetcher: httpsFetcher, lookup: systemLookup }): Promise<SiteProfile> {
   const page = await fetchPage(siteUrl(raw) ?? raw, deps);
   return profileOf(page.html ?? '', page.url);
+}
+
+// ---- The logo, for the profile card ------------------------------------------------------------------------------
+
+/** The image types the profile card shows a logo in. */
+const LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/x-icon', 'image/vnd.microsoft.icon']);
+export const LOGO_BYTES = 256 * 1024;
+
+const logoType = (contentType: string | null): string | null => {
+  const type = (contentType ?? '').split(';')[0]!.trim().toLowerCase();
+  return LOGO_TYPES.has(type) ? type : null;
+};
+
+/** The logo as a data: URL, when it's one of those image types and at most 256 KB; null otherwise (pure, for tests). */
+export function logoDataUrl(contentType: string | null, bytes: Uint8Array): string | null {
+  const type = logoType(contentType);
+  if (!type || bytes.byteLength === 0 || bytes.byteLength > LOGO_BYTES) return null;
+  return `data:${type};base64,${Buffer.from(bytes).toString('base64')}`;
+}
+
+/**
+ * The logo, fetched the way a page of the site is (public hosts only, each redirect checked again, no cookies, 15 s)
+ * and read only while it stays under 256 KB, as a data: URL (the window loads no outside images). Null when it can't be.
+ */
+export async function fetchLogo(raw: string, deps: FetchDeps): Promise<string | null> {
+  const signal = AbortSignal.timeout(FETCH_LIMITS.timeoutMs);
+  let url = raw;
+  try {
+    for (let hop = 0; hop <= FETCH_LIMITS.redirects; hop++) {
+      if (await urlProblem(url, deps.lookup, deps.http)) return null;
+      const answer = await deps.fetcher(new URL(url), signal);
+      if (answer.status >= 300 && answer.status < 400 && answer.location) {
+        answer.cancel();
+        url = new URL(answer.location, url).href;
+        continue;
+      }
+      if (answer.status !== 200 || !logoType(answer.contentType)) {
+        answer.cancel();
+        return null;
+      }
+      const parts: Uint8Array[] = [];
+      let total = 0;
+      for await (const chunk of answer.body) {
+        total += chunk.byteLength;
+        if (total > LOGO_BYTES) {
+          answer.cancel();
+          return null;
+        }
+        parts.push(chunk);
+      }
+      return logoDataUrl(answer.contentType, Buffer.concat(parts));
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 // ---- The site's important pages, for the agent ------------------------------------------------------------------

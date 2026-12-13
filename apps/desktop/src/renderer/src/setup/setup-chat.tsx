@@ -1,9 +1,9 @@
-import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SiteRead, SuiteDetail } from '@halfdesk/types';
+import type { CompanyBasics, InputValue, SetupState, SetupStep, SiteProfile, SiteRead, SuiteDetail, SuiteService } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, cn, Input, LoadingButton, Notice, Skeleton, StatusDot, Textarea } from '@halfdesk/ui';
 import { BrowserConnectCard } from '@/browser/browser-card';
-import { ConnectCard } from '@/connect/connect-card';
+import { ConnectCard, ServiceMark } from '@/connect/connect-card';
 import { useServices } from '@/connect/use-services';
 import { call, errorMessage, listen } from '@/lib/data';
 
@@ -65,7 +65,10 @@ export function SetupChat({
     onClose();
   };
 
-  const { done, total, minutesLeft } = setup.progress;
+  // The strip counts steps (answered or set to Later), not the checklist's things (`progress`).
+  const total = setup.steps.length;
+  const done = setup.steps.filter((step) => step.state !== 'todo').length;
+  const { minutesLeft } = setup.progress;
   return (
     <div className="flex h-full min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0 motion-reduce:duration-120">
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b border-border px-6">
@@ -99,7 +102,7 @@ export function SetupChat({
                 />
               )}
               {current.kind === 'question' && <QuestionStep step={current} onAnswer={(value) => answer(current.id, { value })} onLater={() => later(current.id)} />}
-              {current.kind === 'firstWin' && <FirstWinStep suite={suite} step={current} onDone={() => answer('firstWin')} />}
+              {current.kind === 'firstWin' && <FirstWinStep suite={suite} step={current} onDone={() => answer('firstWin')} onNotNow={() => later('firstWin')} />}
             </div>
           ) : (
             <Finished setup={setup} onClose={onClose} />
@@ -136,7 +139,7 @@ function Answered({ step, setup }: { step: SetupStep; setup: SetupState }) {
     setup.left.some((item) => (item.kind === 'browser' && step.browser) || (item.kind === 'service' && item.service !== null && step.services.includes(item.service)));
   const later = step.state === 'later' || open;
   const text = (() => {
-    if (later) return 'Later';
+    if (later) return step.kind === 'firstWin' ? 'Not now' : 'Later';
     switch (step.kind) {
       case 'profile':
         return 'Looks good';
@@ -287,17 +290,21 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
     }
     setReading(true);
     setQuiet(null);
+    // What was typed around the address ("We are Northwind, find us at …") isn't lost: it's the description draft
+    // when the site says nothing about itself.
+    const words = text.replace(link, ' ').replace(/\s+/g, ' ').replace(/^[\s,.;:!?–—-]+|[\s,.;:!?–—-]+$/g, '').slice(0, 4000);
+    const withWords = (profile: CompanyBasics): CompanyBasics => (words && !profile.description.trim() ? { ...profile, description: words } : profile);
     try {
       const started = await call('setup.readSite', { url: link, suiteId });
       // Another business's site starts the card fresh: its name and logo now, the rest as the agent reads it.
       const from = sameSite(draft.website, started.profile.website) ? draft : { ...draft, ...BLANK_SITE };
-      const next = withSite(from, started.profile);
+      const next = withWords(withSite(from, started.profile));
       base.current = next;
       setDraft(next);
       setSite(started);
     } catch (cause) {
       // Never a wall: the address is kept even when it couldn't be read at all, and the person adds the rest.
-      setDraft({ ...draft, ...(sameSite(draft.website, link) ? {} : BLANK_SITE), website: link.slice(0, 500) });
+      setDraft(withWords({ ...draft, ...(sameSite(draft.website, link) ? {} : BLANK_SITE), website: link.slice(0, 500) }));
       setSite(null);
       setQuiet(`I couldn’t read it just now (${errorMessage(cause).replace(/\.$/, '')}), so only its address is here. Add the rest with Edit.`);
     } finally {
@@ -400,11 +407,30 @@ function SiteStatus({ site, onStop }: { site: SiteRead; onStop: () => void }) {
   );
 }
 
+/** The logo as a data: URL, fetched by the orchestrator (the window loads no outside images): undefined while it loads, null when it can't. */
+function useLogo(url: string): string | null | undefined {
+  const [loaded, setLoaded] = useState<{ url: string; dataUrl: string | null } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    const settle = (dataUrl: string | null) => {
+      if (live) setLoaded({ url, dataUrl });
+    };
+    call('setup.logo', { url }).then(({ dataUrl }) => settle(dataUrl), () => settle(null));
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  return loaded?.url === url ? loaded.dataUrl : undefined;
+}
+
 /**
- * The profile as the suites will use it. The logo is named, not shown: the window loads no outside images. While the
- * agent reads, a row it may still fill shows a placeholder line instead of "Not said yet".
+ * The profile as the suites will use it. The logo shows small in the Brand row (its tile is there while it loads, so
+ * nothing moves), or is named when it can't be shown. While the agent reads, a row it may still fill shows a
+ * placeholder line instead of "Not said yet".
  */
 function ProfileCard({ profile, filling = false }: { profile: CompanyBasics; filling?: boolean }) {
+  const logo = useLogo(profile.logo ?? '');
   const rows: Array<[string, string]> = [
     ['What you do', profile.description],
     ['Country', profile.country],
@@ -434,12 +460,23 @@ function ProfileCard({ profile, filling = false }: { profile: CompanyBasics; fil
         ))}
         {((profile.colors?.length ?? 0) > 0 || profile.logo) && (
           <>
-            <dt className="text-fg-tertiary">Brand</dt>
-            <dd className="flex min-w-0 items-center gap-1.5 text-fg">
+            <dt className="self-center text-fg-tertiary">Brand</dt>
+            <dd className={cn('flex min-w-0 items-center gap-1.5 text-fg', profile.logo && 'min-h-6')}>
+              {profile.logo && logo !== null && (
+                <span className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-xs border border-border bg-bg-subtle">
+                  {logo && (
+                    <img
+                      src={logo}
+                      alt="Logo"
+                      className="size-5 object-contain transition-opacity duration-180 ease-out starting:opacity-0 motion-reduce:duration-120"
+                    />
+                  )}
+                </span>
+              )}
               {profile.colors?.map((color) => (
                 <span key={color} title={color} className="size-4 shrink-0 rounded-xs border border-border" style={{ backgroundColor: color }} />
               ))}
-              {profile.logo && <span className="truncate text-fg-secondary">{(profile.colors?.length ?? 0) > 0 ? '· ' : ''}Logo found</span>}
+              {profile.logo && logo === null && <span className="truncate text-fg-secondary">{(profile.colors?.length ?? 0) > 0 ? '· ' : ''}Logo found</span>}
             </dd>
           </>
         )}
@@ -527,7 +564,7 @@ function FeaturesStep({ setup, onDone, onLater }: { setup: SetupState; onDone: (
         </ul>
       ) : (
         browserHint && (
-          <p dir="auto" className="truncate text-caption text-fg-tertiary" title={browserHint}>
+          <p dir="auto" className="text-caption text-fg-tertiary [overflow-wrap:anywhere]">
             {browserHint}
           </p>
         )
@@ -577,6 +614,7 @@ function ConnectStep({
 }) {
   const { services, put } = useServices(suiteId);
   const [busy, setBusy] = useState(false);
+  const setLater = (service: string, later: boolean) => call('services.later', { suiteId, service, later }).then(put, () => {});
   const cards = (services ?? []).filter((service) => step.services.includes(service.id));
   // One asked for from the checklist comes first.
   cards.sort((a, b) => Number(b.id === focus) - Number(a.id === focus));
@@ -601,17 +639,23 @@ function ConnectStep({
       ) : (
         <div className="flex flex-col gap-3">
           {focus === 'browser' && browserCard}
-          {cards.map((service) => (
-            <ConnectCard
-              key={service.id}
-              suiteId={suiteId}
-              service={service}
-              primary={false}
-              autoFocus={service.id === focus}
-              onSaved={put}
-              onLater={service.later ? undefined : () => void call('services.later', { suiteId, service: service.id, later: true }).then(put, () => {})}
-            />
-          ))}
+          {cards.map((service) =>
+            // Set to Later (and not asked for from the checklist): folded to one line until Connect now.
+            service.later && service.via === null && service.id !== focus ? (
+              <LaterCard key={service.id} service={service} onConnect={() => void setLater(service.id, false)} />
+            ) : (
+              <div key={service.id} className="appear">
+                <ConnectCard
+                  suiteId={suiteId}
+                  service={service}
+                  primary={false}
+                  autoFocus={service.id === focus}
+                  onSaved={put}
+                  onLater={service.later ? undefined : () => void setLater(service.id, true)}
+                />
+              </div>
+            ),
+          )}
           {focus !== 'browser' && browserCard}
         </div>
       )}
@@ -629,6 +673,22 @@ function ConnectStep({
         </LoadingButton>
       </div>
     </>
+  );
+}
+
+/** A service set to Later, folded to one line: it waits on the dashboard's checklist, and Connect now opens its card again. */
+function LaterCard({ service, onConnect }: { service: SuiteService; onConnect: () => void }) {
+  return (
+    <section aria-label={service.title} className="appear flex min-w-0 items-center gap-3 rounded-md border border-border bg-bg py-2 pr-2 pl-4">
+      <ServiceMark title={service.title} className="size-6 text-caption" />
+      <p className="min-w-0 flex-1 truncate text-caption text-fg-tertiary">
+        <span className="text-body font-medium text-fg">{service.title}</span>
+        <span> · Later · on the dashboard’s checklist</span>
+      </p>
+      <Button variant="ghost" size="sm" className="shrink-0" onClick={onConnect}>
+        Connect now
+      </Button>
+    </section>
   );
 }
 
@@ -677,8 +737,18 @@ function QuestionStep({ step, onAnswer, onLater }: { step: Extract<SetupStep, { 
   );
 }
 
-/** The optional first result: run it now, or not. */
-function FirstWinStep({ suite, step, onDone }: { suite: SuiteDetail; step: Extract<SetupStep, { kind: 'firstWin' }>; onDone: () => Promise<void> }) {
+/** The optional first result: run it now, or not now (set to Later: it folds to "Not now"). */
+function FirstWinStep({
+  suite,
+  step,
+  onDone,
+  onNotNow,
+}: {
+  suite: SuiteDetail;
+  step: Extract<SetupStep, { kind: 'firstWin' }>;
+  onDone: () => Promise<void>;
+  onNotNow: () => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {
@@ -700,7 +770,7 @@ function FirstWinStep({ suite, step, onDone }: { suite: SuiteDetail; step: Extra
         <LoadingButton variant="primary" loading={busy} onClick={() => void run()}>
           {step.firstWin.title}
         </LoadingButton>
-        <Button variant="ghost" disabled={busy} onClick={() => void onDone()}>
+        <Button variant="ghost" disabled={busy} onClick={() => void onNotNow()}>
           Not now
         </Button>
       </div>
