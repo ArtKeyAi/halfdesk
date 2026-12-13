@@ -1,4 +1,4 @@
-import type { AgentId, AgentInfo, DownloadProgress } from '@halfdesk/types';
+import type { AgentId, AgentInfo, AgentInstall, DownloadProgress } from '@halfdesk/types';
 import { RotateCw, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState, formatAgo, Kbd, LoadingButton, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
@@ -30,6 +30,7 @@ function Agents() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [downloads, setDownloads] = useState<ReadonlyMap<AgentId, DownloadProgress>>(new Map());
+  const [installs, setInstalls] = useState<ReadonlyMap<AgentId, AgentInstall>>(new Map());
   const [testing, setTesting] = useState<AgentId | null>(null);
   const [awaitingReturn, setAwaitingReturn] = useState(false);
   /** Grows with each check the user asks for, which reads the providers again too. */
@@ -49,6 +50,9 @@ function Agents() {
         }
         if (event.name === 'agents.download') {
           setDownloads((current) => new Map(current).set(event.payload.agentId, event.payload));
+        }
+        if (event.name === 'agents.installChanged') {
+          setInstalls((current) => new Map(current).set(event.payload.agentId, event.payload));
         }
       }),
     [],
@@ -82,12 +86,20 @@ function Agents() {
       },
     );
     void scan();
+    // An install started before the page opened (or from the chat) shows where it is; a newer event wins.
+    call('agents.installs', {}).then(
+      (list) => {
+        if (!cancelled) setInstalls((current) => new Map([...list.map((install) => [install.agentId, install] as const), ...current]));
+      },
+      () => {},
+    );
     return () => {
       cancelled = true;
     };
   }, [service.running, scan]);
 
-  // After Install or Sign in opened a terminal, check again when the user comes back to the app.
+  // After Run it in Terminal or Sign in opened a terminal, check again when the user comes back to the app too (each
+  // row also checks its agent every few seconds meanwhile).
   useOnWindowFocus(() => {
     setAwaitingReturn(false);
     void scan();
@@ -104,8 +116,8 @@ function Agents() {
   }, [agents]);
 
   const displays = useMemo(
-    () => new Map((agents ?? []).map((agent) => [agent.id, describeAgent(agent, downloads.get(agent.id) ?? null)])),
-    [agents, downloads],
+    () => new Map((agents ?? []).map((agent) => [agent.id, describeAgent(agent, downloads.get(agent.id) ?? null, installs.get(agent.id) ?? null)])),
+    [agents, downloads, installs],
   );
   // Nothing is said about agents not checked yet: no primary action and no "none found" until each first check ends.
   // The engine behind the model providers has no row: its section stands in for it.
@@ -188,6 +200,7 @@ function Agents() {
                   agent={agent}
                   display={displays.get(agent.id)!}
                   download={downloads.get(agent.id) ?? null}
+                  install={installs.get(agent.id) ?? null}
                   primary={recommended === agent.id}
                   testing={testing === agent.id}
                   onToggleTest={() => setTesting((current) => (current === agent.id ? null : agent.id))}

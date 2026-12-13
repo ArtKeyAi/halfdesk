@@ -121,7 +121,10 @@ export interface AgentAdapter {
   readUsage?(detection: Detection): Promise<UsageLimits | null>;
   /** Strong, standard and fast picks from the agent's own model list, or null if it can't tell. */
   defaultTiers(models: ModelInfo[]): Tiers | null;
-  /** The official install command for this platform, run in a visible terminal. Null when the app installs it itself. */
+  /**
+   * The official install command for this platform: run inside the app with no window and no input, or in a visible
+   * terminal when that fails (Run it in Terminal). Null when the app installs it itself.
+   */
   installScript(platform: NodeJS.Platform): string | null;
   /** The agent's own sign-in command, run in a visible terminal. Null when sign-in happens elsewhere. */
   signInScript(detection: Detection, platform: NodeJS.Platform): string | null;

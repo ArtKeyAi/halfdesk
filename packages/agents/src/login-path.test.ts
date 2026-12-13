@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergePath, pathFromEnvOutput, wellKnownDirs } from './login-path';
+import { addAgentDirs, mergePath, pathFromEnvOutput, wellKnownDirs, windowsAgentDirs } from './login-path';
 
 describe('login PATH', () => {
   it('reads PATH from env output between the markers, past what the profile prints', () => {
@@ -14,5 +14,24 @@ describe('login PATH', () => {
     expect(nvm).toEqual(['/home/a/.nvm/versions/node/v22.11.0/bin', '/home/a/.nvm/versions/node/v22.9.0/bin', '/home/a/.nvm/versions/node/v18.20.0/bin']);
 
     expect(mergePath(['/home/a/.local/bin:/usr/bin/', '/usr/bin:/bin::', '/home/a/.local/bin:/snap/bin', null])).toBe('/home/a/.local/bin:/usr/bin:/bin:/snap/bin');
+  });
+
+  it('looks where the official installers, npm and Homebrew put agents, which a Dock- or Finder-started app may lack', () => {
+    const known = wellKnownDirs('/Users/a', () => [], { NPM_CONFIG_PREFIX: '/Users/a/.npm-packages' });
+    expect(known).toEqual(
+      expect.arrayContaining(['/Users/a/.local/bin', '/Users/a/.claude/local', '/Users/a/.npm-packages/bin', '/opt/homebrew/bin', '/usr/local/bin']),
+    );
+    expect(windowsAgentDirs('C:\\Users\\a', { LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local', APPDATA: 'C:\\Users\\a\\AppData\\Roaming' })).toEqual([
+      'C:\\Users\\a\\.local\\bin',
+      'C:\\Users\\a\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin',
+      'C:\\Users\\a\\AppData\\Local\\agy\\bin',
+      'C:\\Users\\a\\AppData\\Roaming\\npm',
+    ]);
+  });
+
+  it('adds only the folders that exist and aren\'t on PATH yet, after what PATH has', () => {
+    const env: NodeJS.ProcessEnv = { Path: 'C:\\Windows' };
+    addAgentDirs('win32', env, (dir) => dir.endsWith('npm') || dir.endsWith('.local\\bin'), 'C:\\Users\\a');
+    expect(env['Path']).toBe('C:\\Windows;C:\\Users\\a\\.local\\bin;C:\\Users\\a\\AppData\\Roaming\\npm');
   });
 });

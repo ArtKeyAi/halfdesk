@@ -299,6 +299,8 @@ const appTitles: Record<string, string> = {
   'agents.list': 'List agents',
   'agents.scan': 'Check agents',
   'agents.install': 'Install an agent',
+  'agents.installs': 'Follow an agent’s install',
+  'agents.installStop': 'Stop an agent’s install',
   'agents.signIn': 'Open an agent’s sign-in',
   'agents.connect': 'Connect a model provider',
   'agents.setDefault': 'Change the default agent',

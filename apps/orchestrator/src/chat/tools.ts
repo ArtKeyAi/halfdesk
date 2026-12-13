@@ -1,6 +1,7 @@
 import { servicesTools } from './services-tools';
 import { siteTools } from './site-tools';
 import {
+  AGENT_PROGRAMS,
   ALLOWED_ACTION_PREFIX,
   ASK_LEVELS,
   askTitle,
@@ -12,7 +13,9 @@ import {
   raisesMode,
   SuiteId,
   scheduleAsks,
+  type AgentId,
   type AgentInfo,
+  type AgentInstall,
   type DashboardInfo,
   type EditJob,
   type EditResult,
@@ -78,7 +81,12 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
       'Lists the agents suites run on: the user\'s own subscriptions, each through its CLI (Claude subscription on Claude Code, OpenAI subscription on Codex, Google AI subscription on Antigravity; call each by its name), and "opencode", which is Model providers: the models of the providers connected in providers_list, run by the app\'s own engine (never call it OpenCode to the user). Each: installed or not, sign-in, models, tiers and which is the default.',
   },
   { method: 'agents.scan', description: 'Checks every agent again (install, sign-in, usage, models) and returns the fresh list.' },
-  { method: 'agents.install', description: `Opens the agent's official installer in a visible terminal, where the user follows it; for "opencode" (Model providers) it downloads the app's model engine instead. ${MAY_ASK}` },
+  {
+    method: 'agents.install',
+    description: `Installs an agent with its official installer, inside the app with no window (the Agents page shows its progress and, under Show details, the script and its output). Waits up to about 100 seconds and says how it ended; still going, the chat is told when it ends, and agents_installs follows it. When it fails or asks for a password, offer terminal: true, which opens the same installer in a visible terminal where the user answers it. For "opencode" (Model providers) it downloads the app's model engine instead. ${MAY_ASK}`,
+  },
+  { method: 'agents.installs', description: "Each agent's install going now, or its last one: running, done or failed (and why), the script and the end of its output." },
+  { method: 'agents.installStop', description: 'Stops an agent install that is going.' },
   { method: 'agents.signIn', description: "Opens the agent's own sign-in in a visible terminal. The user signs in there; the app never signs in for them." },
   { method: 'agents.connect', description: 'Links the OpenAI subscription (Codex) to a stored OpenAI key (provider "openai"), by the key\'s name. keyName null disconnects it. Model providers connect with providers_connect.' },
   { method: 'agents.setDefault', description: "Makes an agent the app's default." },
@@ -732,9 +740,12 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
         title: `Undo the update from source of ${await suiteName(call, String(values['suiteId']))}`,
         detail: "The update's changes to the suite's folder are reverted. Edits made since stay.",
       };
-    case 'agents.install':
+    case 'agents.install': {
       if (values['agentId'] === 'opencode') return { title: 'Download the model engine', detail: 'Downloads and checks the engine Model providers run on (about 120 MB).' };
-      return { title: `Install ${String(values['agentId'])}`, detail: "Opens the agent's official installer in a terminal window." };
+      const program = AGENT_PROGRAMS[values['agentId'] as AgentId] ?? String(values['agentId']);
+      if (values['terminal'] === true) return { title: `Open ${program}'s installer in a terminal`, detail: 'Runs its official installer in a terminal window, where you answer what it asks.' };
+      return { title: `Start installing ${program}`, detail: "Runs its official installer inside Halfdesk, with no window. The Agents page shows what it does, and the chat says when it's done." };
+    }
     case 'tools.install':
       return { title: `Install ${String(values['id'])}`, detail: "Opens the tool's installer in a terminal window." };
     case 'suites.update': {
@@ -1039,6 +1050,39 @@ export async function waitForImport(call: Call, info: ImportInfo, waitMs: number
   return { ...view, message: `Still ${info.install ? 'installing' : 'importing'}. Call imports_get with this importId to follow it.` };
 }
 
+/** How long agents_install waits for the install to end before answering "still installing". */
+export const INSTALL_WAIT_MS = 100_000;
+const INSTALL_LINES = 30;
+
+/** An install as the chat reads it: the end of its output, not all 64 KB. */
+export function installForChat(install: AgentInstall) {
+  const { output, ...rest } = install;
+  return { ...rest, lastLines: output.trimEnd().split('\n').slice(-INSTALL_LINES).join('\n') };
+}
+
+/** An in-app install started (not the terminal fallback, not the model engine's download). */
+export function installsInApp(method: Method, params: unknown, result: unknown): AgentId | null {
+  if (method !== 'agents.install') return null;
+  const { agentId, terminal } = params as { agentId: AgentId; terminal?: boolean };
+  return agentId !== 'opencode' && terminal !== true && (result as { started?: boolean }).started === true ? agentId : null;
+}
+
+/** Waits for an agent's install to end, up to `waitMs`, and says how it ended or that it's still going. */
+export async function waitForInstall(call: Call, agentId: AgentId, waitMs: number): Promise<{ ended: boolean; reply: unknown }> {
+  const deadline = Date.now() + waitMs;
+  const read = async () => ((await call('agents.installs', {})) as AgentInstall[]).find((install) => install.agentId === agentId) ?? null;
+  let install = await read();
+  while (install?.state === 'running' && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(0, deadline - Date.now()))));
+    install = await read();
+  }
+  if (!install) return { ended: true, reply: { message: 'The install ended; check agents_list.' } };
+  const view = installForChat(install);
+  if (install.state === 'running') return { ended: false, reply: { ...view, message: 'Still installing. The chat is told when it ends; agents_installs follows it.' } };
+  if (install.state === 'done') return { ended: true, reply: { ...view, message: `Installed. Next the user signs in to ${AGENT_PROGRAMS[agentId]}: agents_sign_in opens its own sign-in.` } };
+  return { ended: true, reply: { ...view, message: 'Failed. Offer to open the same installer in a terminal (agents_install with terminal: true), where the user can answer it.' } };
+}
+
 const AGENT_RESULTS = new Set<Method>(['agents.list', 'agents.scan', 'agents.setDefault', 'agents.connect', 'agents.setTiers']);
 
 /**
@@ -1053,6 +1097,7 @@ export function forChat(method: Method, result: unknown): unknown {
     return importForChat(result as ImportInfo);
   }
   if (method === 'imports.list') return (result as ImportInfo[]).map(importForChat);
+  if (method === 'agents.installs') return (result as AgentInstall[]).map(installForChat);
   if (!AGENT_RESULTS.has(method)) return result;
   const slim = (agent: AgentInfo) => ({ ...agent, models: agent.models.map((model) => model.id) });
   return Array.isArray(result) ? (result as AgentInfo[]).map(slim) : slim(result as AgentInfo);
@@ -1086,6 +1131,8 @@ export interface ChatToolHooks {
   reviewed(reviewId: string, suiteId: string): void;
   /** An edit job the chat started: its review card shows when the job parks one, even after the tool stops waiting. */
   jobStarted(jobId: string): void;
+  /** An agent install still going when its tool stopped waiting: the chat says when it ends. */
+  installStarted?(agentId: AgentId): void;
   /** M10: the browser setup card, live (its token field goes straight to the keychain). */
   browserSetup?(suiteId: string | null): Promise<void>;
   /** M11: shows the connect card for a suite's service in the chat (`services_connect`). */
@@ -1094,6 +1141,8 @@ export interface ChatToolHooks {
   importWaitMs?: number;
   /** Tests: how long an edit job tool waits. */
   editWaitMs?: number;
+  /** Tests: how long agents_install waits. */
+  installWaitMs?: number;
 }
 
 export const CONFIRM_REPLY =
@@ -1171,6 +1220,12 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
       return { ...(result as object), message: REVIEW_REPLY };
     }
     if (method === 'schedules.create' || method === 'schedules.update') return scheduleReply(hooks.call, result as Schedule);
+    const installing = installsInApp(method, params, result);
+    if (installing) {
+      const { ended, reply } = await waitForInstall(hooks.call, installing, hooks.installWaitMs ?? INSTALL_WAIT_MS);
+      if (!ended) hooks.installStarted?.(installing);
+      return reply;
+    }
     return forChat(method, result);
   });
   const rulesAdd: BridgeTool = {

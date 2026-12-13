@@ -1,12 +1,13 @@
-import type { AgentAuth, AgentId, AgentInfo, DownloadProgress } from '@halfdesk/types';
+import type { AgentAuth, AgentId, AgentInfo, AgentInstall, DownloadProgress } from '@halfdesk/types';
 import { type StatusTone } from '@halfdesk/ui';
 import { canPickOn } from './models';
 
 /** The one primary action an agent row offers in its current state. */
-export type RowAction = 'install' | 'signIn' | 'connect' | 'use' | 'recheck';
+export type RowAction = 'install' | 'terminal' | 'signIn' | 'connect' | 'use' | 'recheck';
 
 export const actionLabel: Record<RowAction, string> = {
   install: 'Install',
+  terminal: 'Run it in Terminal',
   signIn: 'Sign in',
   connect: 'Connect',
   use: 'Use',
@@ -26,12 +27,25 @@ export interface AgentDisplay {
 const downloading = (download: DownloadProgress | null) =>
   download?.state === 'downloading' || download?.state === 'verifying';
 
+/** The installer's latest line, for the row's status: "Setting up Claude Code...". Leading symbols (✅, ==>) dropped. */
+export function progressLine(output: string): string | null {
+  const line = output.split('\n').findLast((each) => each.trim() !== '');
+  return line?.trim().replace(/^[^\p{L}\p{N}]+/u, '') || null;
+}
+
 /** What a row shows for an agent: status, its detail and the one primary action, in precedence order. */
-export function describeAgent(agent: AgentInfo, download: DownloadProgress | null): AgentDisplay {
+export function describeAgent(agent: AgentInfo, download: DownloadProgress | null, install: AgentInstall | null = null): AgentDisplay {
   if (downloading(download)) {
     return { tone: 'idle', label: download?.state === 'verifying' ? 'Verifying' : 'Downloading', detail: null, action: null, ready: false };
   }
+  if (install?.state === 'running') {
+    return { tone: 'running', label: 'Installing', detail: progressLine(install.output) ?? 'Starting the installer', action: null, ready: false };
+  }
   if (agent.error) return { tone: 'failed', label: 'Check failed', detail: null, action: 'recheck', ready: false };
+  // A stopped install isn't a failure: the agent is simply not installed.
+  if (!agent.installed && install?.state === 'failed' && install.reason !== 'stopped') {
+    return { tone: 'failed', label: 'Install failed', detail: null, action: 'terminal', ready: false };
+  }
   if (!agent.installed) {
     const failed = download?.state === 'failed';
     return { tone: failed ? 'failed' : 'idle', label: failed ? 'Download failed' : 'Not installed', detail: null, action: 'install', ready: false };

@@ -295,3 +295,25 @@ export const DownloadProgress = z.object({
   error: z.string().nullable(),
 });
 export type DownloadProgress = z.infer<typeof DownloadProgress>;
+
+/**
+ * Why an agent's in-app install failed: the script exited with an error, ran past its time, asked for a password or an
+ * answer (it gets no input), was stopped, couldn't start, or finished without the agent being found.
+ */
+export const InstallFailure = z.enum(['exit', 'timeout', 'needsInput', 'stopped', 'start', 'notFound']);
+export type InstallFailure = z.infer<typeof InstallFailure>;
+
+/** An agent's official install script, run inside Halfdesk with no window: what it runs and what it has said so far. */
+export const AgentInstall = z.object({
+  agentId: AgentId,
+  state: z.enum(['running', 'done', 'failed']),
+  /** The official one-line script, as the person would run it in a terminal. */
+  script: z.string(),
+  /** Its output so far (stdout and stderr together, the last 64 KB), without colour codes. */
+  output: z.string(),
+  reason: InstallFailure.nullable(),
+  error: z.string().nullable(),
+  startedAt: z.number(),
+  endedAt: z.number().nullable(),
+});
+export type AgentInstall = z.infer<typeof AgentInstall>;

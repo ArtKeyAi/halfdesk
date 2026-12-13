@@ -3,9 +3,9 @@ import type { TerminalLaunch } from '@halfdesk/types';
 import { findOnPath } from '@halfdesk/agents';
 
 /**
- * Opens a visible terminal window that runs one script: an agent's own sign-in, an official
- * installer, or a package-manager install the user clicked. The user sees everything it does.
- * Windows runs the script in PowerShell, macOS in Terminal, and Linux in the first terminal found.
+ * Opens a visible terminal window that runs one script: an agent's own sign-in, an official installer the in-app
+ * install couldn't finish (Run it in Terminal), or a package-manager install the user clicked. The user sees everything
+ * it does. Windows runs the script in PowerShell, macOS in Terminal, and Linux in the first terminal found.
  */
 export type LaunchTerminal = (script: string, title: string) => Promise<TerminalLaunch>;
 
@@ -52,10 +52,8 @@ export const launchTerminal: LaunchTerminal = async (script, title) => {
       return { started: true, command: script, error: null };
     }
     if (process.platform === 'darwin') {
-      await detachedSpawn('osascript', [
-        '-e', `tell application "Terminal" to do script ${appleScriptString(script)}`,
-        '-e', 'tell application "Terminal" to activate',
-      ]);
+      // A new window opens, but Terminal isn't brought in front of Halfdesk: the app notices by itself when it's done.
+      await detachedSpawn('osascript', ['-e', `tell application "Terminal" to do script ${appleScriptString(script)}`]);
       return { started: true, command: script, error: null };
     }
     const keepOpen = `${script}; echo; echo 'Press Enter to close.'; read _`;

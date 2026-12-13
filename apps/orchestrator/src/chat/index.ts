@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { parseUsageLimit, type AgentSession } from '@halfdesk/agents';
 import { BROWSER_SERVER, loadSuite, type Suite } from '@halfdesk/suite';
 import {
+  AGENT_PROGRAMS,
   allowedBy,
   modeForAsk,
   parseCommand,
@@ -11,6 +12,7 @@ import {
   unescapeCommand,
   type AgentEvent,
   type AgentId,
+  type AgentInstall,
   type AllowRule,
   type AskLevel,
   type ChatAttachment,
@@ -46,7 +48,7 @@ import { promptContextFor } from '../user-context';
 import { runCommand, type CommandChat } from './commands';
 import { forAgent, saveAttachments } from './files';
 import { refNotes } from './refs';
-import { cardFor, chatTools, type Call, type ChatToolHooks, type ConfirmAsk, type Method } from './tools';
+import { cardFor, chatTools, installsInApp, type Call, type ChatToolHooks, type ConfirmAsk, type Method } from './tools';
 import { actionRule } from './policy';
 
 /** The chats: one per suite, plus the app chat (M3 task 5). */
@@ -176,6 +178,8 @@ export function createChatService(
   const jobChats = new Map<string, ChatId>();
   /** M9: runs the chats started, until they end: their end shows a notification. */
   const runChats = new Map<string, ChatId>();
+  /** Agent installs the chats started and stopped waiting for: their end shows in the chat. */
+  const installChats = new Map<AgentId, ChatId>();
   const callAs = (origin: CallOrigin): Call => (method, params) =>
     (context.call as (method: Method, params: unknown, origin: CallOrigin) => Promise<unknown>)(method, params, origin);
   /** The chat service's own reads (the suite, the run list). */
@@ -457,6 +461,7 @@ export function createChatService(
       runStarted: (runId: string) => runCard(chat, runId),
       reviewed: (reviewId: string, suiteId: string) => reviewCard(chat, reviewId, suiteId),
       jobStarted: (jobId: string) => void jobChats.set(jobId, chat.id),
+      installStarted: (agentId: AgentId) => void installChats.set(agentId, chat.id),
       async connectCard(suiteId, service) {
         add(chat, { type: 'connect', suiteId, service, at: now() });
       },
@@ -717,7 +722,24 @@ export function createChatService(
       reviewCard(chat, review.id, review.suiteId);
     }
     if (EDIT_JOBS.has(method)) jobChats.set((result as { id: string }).id, chat.id);
+    // An install started from a card: the chat says when it ends.
+    const installing = installsInApp(method, params, result);
+    if (installing) installChats.set(installing, chat.id);
     return result;
+  }
+
+  /** An install a chat started ended after its tool stopped waiting: one line in that chat, and a note for its agent. */
+  async function installEnded(chatId: ChatId, install: AgentInstall): Promise<void> {
+    const chat = await load(chatId);
+    const program = AGENT_PROGRAMS[install.agentId];
+    if (install.state === 'done') {
+      notice(chat, 'info', `${program} is installed. Sign in to it next, on the Agents page or here.`);
+      chat.meta.notes.push(`The install of ${program} you started finished: it is installed. Next the user signs in (agents_sign_in).`);
+    } else {
+      notice(chat, 'error', `Couldn't install ${program}: ${install.error ?? 'no reason given.'} Run it in Terminal on the Agents page, or ask here.`);
+      chat.meta.notes.push(`The install of ${program} you started failed: ${install.error ?? 'no reason given'}. agents_install with terminal: true opens it in a terminal.`);
+    }
+    await saveMeta(chat);
   }
 
   async function answerConfirm(chat: Chat, requestId: string, ok: boolean, always: boolean): Promise<void> {
@@ -967,6 +989,13 @@ export function createChatService(
       if (chatId && ENDED[run.status]) {
         runChats.delete(run.id);
         void notifyEnded(chatId, run).catch(() => {});
+      }
+    }
+    if (event.name === 'agents.installChanged' && event.payload.state !== 'running') {
+      const chatId = installChats.get(event.payload.agentId);
+      if (chatId) {
+        installChats.delete(event.payload.agentId);
+        void installEnded(chatId, event.payload).catch(() => {});
       }
     }
     // A chat's change job that parked a review, even after its tool stopped waiting.

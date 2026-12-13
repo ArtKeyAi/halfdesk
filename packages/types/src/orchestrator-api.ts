@@ -4,6 +4,7 @@ import {
   AgentEvent,
   AgentId,
   AgentInfo,
+  AgentInstall,
   DownloadProgress,
   Effort,
   PermissionMode,
@@ -127,8 +128,18 @@ export const orchestratorApi = {
   // Agents and onboarding.
   'agents.list': { params: none, result: z.array(AgentInfo) },
   'agents.scan': { params: none, result: z.array(AgentInfo) },
-  /** Opens the agent's official installer in a visible terminal, or downloads the private OpenCode. */
-  'agents.install': { params: agent, result: TerminalLaunch },
+  /**
+   * Runs the agent's official installer inside Halfdesk with no window (`agents.installChanged` follows it), or
+   * downloads the private OpenCode. `terminal` opens the installer in a visible terminal instead: the fallback when the
+   * in-app install fails or needs a password.
+   */
+  'agents.install': { params: z.object({ agentId: AgentId, terminal: z.boolean().optional() }), result: TerminalLaunch },
+  /** Each agent's in-app install going now, or its last one since the app started. */
+  'agents.installs': { params: none, result: z.array(AgentInstall) },
+  /** Stops an agent's in-app install. */
+  'agents.installStop': { params: agent, result: none },
+  /** Checks one agent again (after a terminal install or sign-in), with the folders installers use added to PATH. */
+  'agents.check': { params: agent, result: AgentInfo },
   /** Opens the agent's own sign-in in a visible terminal. The app never signs in for the user. */
   'agents.signIn': { params: agent, result: TerminalLaunch },
   /** Links a model provider to a stored key (the private OpenCode, or Codex on an API key). A null key disconnects it. */
@@ -562,6 +573,8 @@ export type OrchestratorApi = typeof orchestratorApi;
 export const orchestratorEvents = {
   'agents.changed': z.array(AgentInfo),
   'agents.download': DownloadProgress,
+  /** An agent's in-app install started, said more, or ended (`agents.install`). */
+  'agents.installChanged': AgentInstall,
   /** M6f: the model providers, after a connect, a save, a remove, or the engine's check. */
   'providers.changed': ProvidersChanged,
   'session.event': z.object({ sessionId: z.string(), agentId: AgentId, event: AgentEvent }),

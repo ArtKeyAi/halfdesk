@@ -2,6 +2,7 @@ import type {
   AgentEvent,
   AgentId,
   AgentInfo,
+  AgentInstall,
   AppEvent,
   CompanyBasics,
   KeyInfo,
@@ -118,6 +119,43 @@ function createBackend(mode: Exclude<DataMode, 'live'>): DemoBackend {
 
   const sessions = createSessions(fixture, emit, (id) => find(id));
 
+  const installs = new Map<AgentId, AgentInstall>();
+  const installStops = new Map<AgentId, () => void>();
+  const installTerminal = new Set<AgentId>();
+  const DEMO_OUTPUT = [
+    'Getting the latest version...',
+    'Downloading claude-2.1.3-win32-x64.exe (78.4 MB)',
+    'Checking the download',
+    'Setting up Claude Code...',
+    'Claude Code installed to C:\\Users\\you\\.local\\bin\\claude.exe',
+    '✅ Installation complete!',
+  ];
+  const demoInstall = async (agentId: AgentId, script: string) => {
+    let install: AgentInstall = { agentId, state: 'running', script, output: '', reason: null, error: null, startedAt: Date.now(), endedAt: null };
+    const publish = (next: AgentInstall) => {
+      install = next;
+      installs.set(agentId, next);
+      emit({ name: 'agents.installChanged', payload: next });
+    };
+    let stopped = false;
+    installStops.set(agentId, () => (stopped = true));
+    publish(install);
+    const lines = mode === 'worst' ? [...DEMO_OUTPUT.slice(0, 3), 'Read-Host : PowerShell is in NonInteractive mode. Read and Prompt functionality is not available.'] : DEMO_OUTPUT;
+    for (const line of lines) {
+      await sleep(900);
+      if (stopped) break;
+      publish({ ...install, output: `${install.output}${line}\n` });
+    }
+    installStops.delete(agentId);
+    if (stopped) return publish({ ...install, state: 'failed', reason: 'stopped', error: 'You stopped the install.', endedAt: Date.now() });
+    if (mode === 'worst') {
+      return publish({ ...install, state: 'failed', reason: 'needsInput', error: 'The installer asked for a password or an answer, which it can only get in a terminal.', endedAt: Date.now() });
+    }
+    update(agentId, { installed: true, version: '2.1.3', auth: { state: 'signedOut', method: null, plan: null } });
+    changed();
+    publish({ ...install, state: 'done', endedAt: Date.now() });
+  };
+
   const handlers: Record<string, Handler> = {
     'app.settings': async () => {
       await sleep(150);
@@ -222,22 +260,34 @@ function createBackend(mode: Exclude<DataMode, 'live'>): DemoBackend {
       );
       return agents;
     },
-    'agents.install': async ({ agentId }: { agentId: AgentId }) => {
+    // As the orchestrator does: the official installer runs in the app and its output streams in; in the worst case it
+    // asks for a password and fails. Run it in Terminal (`terminal`) counts as done on the next check.
+    'agents.install': async ({ agentId, terminal }: { agentId: AgentId; terminal?: boolean }) => {
       await sleep(300);
       const target = find(agentId);
       if (agentId === 'opencode') {
         void download(target);
         return { started: true, command: 'Download the model runtime', error: null };
       }
-      if (mode === 'worst') {
-        return {
-          started: false,
-          command: 'irm https://example.com/install.ps1 | iex',
-          error:
-            "Couldn't open a terminal window: wt.exe was not found (The system cannot find the file specified, os error 2). Install Windows Terminal, or set a default terminal in Settings > System > For developers.",
-        };
+      const script = agentId === 'claude' ? 'irm https://claude.ai/install.ps1 | iex' : `irm https://example.com/${agentId}/install.ps1 | iex`;
+      if (terminal) {
+        installTerminal.add(agentId);
+        return { started: true, command: script, error: null };
       }
-      return { started: true, command: `winget install --id Example.${target.name.replace(/\s/g, '')} -e`, error: null };
+      void demoInstall(agentId, script);
+      return { started: true, command: script, error: null };
+    },
+    'agents.installs': async () => [...installs.values()],
+    'agents.installStop': async ({ agentId }: { agentId: AgentId }) => {
+      installStops.get(agentId)?.();
+      return {};
+    },
+    'agents.check': async ({ agentId }: { agentId: AgentId }) => {
+      await sleep(600);
+      if (installTerminal.delete(agentId)) update(agentId, { installed: true, version: '2.1.3', auth: { state: 'signedOut', method: null, plan: null } });
+      if (signInLaunched.delete(agentId)) update(agentId, { auth: { state: 'signedIn', method: 'chatgpt', plan: 'free' } });
+      changed();
+      return find(agentId);
     },
     'agents.signIn': async ({ agentId }: { agentId: AgentId }) => {
       await sleep(300);

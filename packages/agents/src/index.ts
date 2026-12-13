@@ -3,7 +3,7 @@ export * from './process';
 export * from './emitter';
 export * from './terminal';
 export * from './limits';
-export { fixPath } from './login-path';
+export { addAgentDirs, fixPath } from './login-path';
 export { createClaudeAdapter } from './claude';
 export { createCodexAdapter } from './codex';
 export { createOpenCodeAdapter, PROVIDER_PRESETS, presetOf, privateBinary, type ProviderPreset } from './opencode';

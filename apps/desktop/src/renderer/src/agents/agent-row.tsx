@@ -1,4 +1,4 @@
-import { AGENT_NAMES, AGENT_PROGRAMS, type AgentInfo, type DownloadProgress, type TerminalLaunch, type UsageWindow } from '@halfdesk/types';
+import { AGENT_NAMES, AGENT_PROGRAMS, type AgentInfo, type AgentInstall, type DownloadProgress, type TerminalLaunch, type UsageWindow } from '@halfdesk/types';
 import { Ellipsis, KeyRound, Play, RotateCw, SlidersHorizontal, SquareTerminal } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
@@ -9,9 +9,11 @@ import { providerName } from '@/providers/names';
 import { actionLabel, connectableProviders, type AgentDisplay, type RowAction } from './describe';
 import { TestPanel } from './test-panel';
 import { AgentModels } from './agent-models';
+import { InstallDetails } from './install-details';
+import { PENDING_EVERY_MS, pendingState, type Pending } from './pending';
 
 type Panel = 'models' | 'connect';
-type RowNotice = { kind: 'terminal'; launch: TerminalLaunch; what: string } | { kind: 'error'; message: string };
+type RowNotice = { kind: 'terminal'; launch: TerminalLaunch; what: 'install' | 'sign-in' } | { kind: 'error'; message: string };
 
 /** A check that takes longer than this says so: "Still checking…". */
 const STILL_CHECKING_MS = 5_000;
@@ -20,21 +22,26 @@ type AgentRowProps = {
   agent: AgentInfo;
   display: AgentDisplay;
   download: DownloadProgress | null;
+  /** Its in-app install going now, or its last one. */
+  install: AgentInstall | null;
   /** This row holds the screen's one primary action (first run, nothing set up yet). */
   primary: boolean;
   testing: boolean;
   onToggleTest: () => void;
-  /** A terminal window opened: check again when the user comes back to the app. */
+  /** A terminal window opened: check again when the user comes back to the app too. */
   onLaunched: () => void;
   onAgents: (agents: AgentInfo[]) => void;
   now: number;
 };
 
 /** One agent: who it is, its state, its plan usage, and the one action that moves it forward. */
-export function AgentRow({ agent, display, download, primary, testing, onToggleTest, onLaunched, onAgents, now }: AgentRowProps) {
+export function AgentRow({ agent, display, download, install, primary, testing, onToggleTest, onLaunched, onAgents, now }: AgentRowProps) {
   const [busy, setBusy] = useState<RowAction | null>(null);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState<RowNotice | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  /** The ten minutes of checking ran out before the agent showed up. */
+  const [expired, setExpired] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const pendingPanel = useRef<Panel | null>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -53,17 +60,55 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
     }
   };
 
-  const launch = async (action: 'install' | 'signIn') => {
-    const result = await call(action === 'install' ? 'agents.install' : 'agents.signIn', { agentId: agent.id });
+  // Install runs in the app: its progress arrives as `agents.installChanged` (the private OpenCode's as downloads).
+  const installInApp = async () => {
+    const result = await call('agents.install', { agentId: agent.id });
+    if (!result.started) setNotice({ kind: 'error', message: `The install didn't start. ${result.error ?? ''}`.trim() });
+  };
+
+  // Sign in, and Run it in Terminal: a terminal window the person finishes in, while the row checks every few seconds.
+  const openTerminal = async (action: 'terminal' | 'signIn') => {
+    const result = action === 'terminal' ? await call('agents.install', { agentId: agent.id, terminal: true }) : await call('agents.signIn', { agentId: agent.id });
     if (!result.started) {
       setNotice({ kind: 'error', message: `The terminal didn't open. ${result.error ?? ''}`.trim() });
       return;
     }
-    // The private OpenCode downloads in the app; its progress arrives as events instead of a terminal.
-    if (action === 'install' && agent.id === 'opencode') return;
-    setNotice({ kind: 'terminal', launch: result, what: action === 'install' ? 'install' : 'sign-in' });
+    setNotice({ kind: 'terminal', launch: result, what: action === 'terminal' ? 'install' : 'sign-in' });
+    setPending({ goal: action === 'terminal' ? 'installed' : 'signedIn', since: Date.now() });
+    setExpired(false);
     onLaunched();
   };
+
+  // While a terminal is pending: stop as soon as the agent shows up (from any check), else check it every few seconds.
+  const latest = useRef(agent);
+  latest.current = agent;
+  useEffect(() => {
+    if (pending && pendingState(pending, agent, Date.now()) === 'met') {
+      setPending(null);
+      setNotice(null);
+    }
+  }, [pending, agent]);
+  useEffect(() => {
+    if (!pending) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      const state = pendingState(pending, latest.current, Date.now());
+      if (stopped || state === 'met') return;
+      if (state === 'expired') {
+        setPending(null);
+        setExpired(true);
+        return;
+      }
+      await call('agents.check', { agentId: latest.current.id }).catch(() => {});
+      if (!stopped) timer = setTimeout(() => void tick(), PENDING_EVERY_MS);
+    };
+    timer = setTimeout(() => void tick(), PENDING_EVERY_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [pending]);
 
   const runAction = async (action: RowAction) => {
     if (action === 'connect') {
@@ -78,7 +123,8 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
     setNotice(null);
     try {
       if (action === 'use') onAgents(await call('agents.setDefault', { agentId: agent.id }));
-      else await launch(action);
+      else if (action === 'install') await installInApp();
+      else await openTerminal(action);
     } catch (error) {
       setNotice({ kind: 'error', message: errorMessage(error) });
     } finally {
@@ -94,8 +140,11 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
   // the agent is known: the row says it's checking and offers nothing yet.
   const stillChecking = useStillChecking(agent.checkingSince);
   const firstCheck = agent.checkedAt === 0 && agent.checkingSince !== null;
-  const status =
-    checking || agent.checkingSince !== null
+  const installing = install?.state === 'running';
+  // A pending terminal waits for the person (amber), through the row's own checks every few seconds.
+  const status = pending
+    ? { tone: 'waiting' as const, label: pending.goal === 'installed' ? 'Waiting for the install' : 'Waiting for sign-in', detail: 'Finish in the terminal window' }
+    : !installing && (checking || agent.checkingSince !== null)
       ? { tone: 'idle' as const, label: stillChecking ? 'Still checking…' : 'Checking…', detail: firstCheck ? null : display.detail }
       : display;
   const action = firstCheck ? null : display.action;
@@ -106,9 +155,15 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
   const downloadActive = download?.state === 'downloading' || download?.state === 'verifying';
   const showProviders = agent.installed && agent.providers.length > 0;
   // A test needs an installed agent the last check could reach; a signed-out one says so in the transcript.
-  const canTest = agent.installed && !agent.error && !downloadActive && display.action !== 'connect';
+  const canTest = agent.installed && !agent.error && !downloadActive && !installing && display.action !== 'connect';
+  // The install's own lines: while it runs, why it failed (until the agent is installed some other way), or that it
+  // worked (until the agent is ready). A terminal opened for it says the rest.
+  const showInstall =
+    install !== null &&
+    notice?.kind !== 'terminal' &&
+    (installing || (install.state === 'failed' && !agent.installed) || (install.state === 'done' && agent.installed && !display.ready));
   const details =
-    downloadActive || (download?.state === 'failed' && !agent.installed) || agent.error || notice || windows.length > 0 || showProviders;
+    downloadActive || (download?.state === 'failed' && !agent.installed) || agent.error || notice || showInstall || windows.length > 0 || showProviders;
 
   return (
     <li className={cn('col-span-3 grid grid-cols-subgrid border-b border-border pt-3', testing ? 'pb-0' : 'pb-3')}>
@@ -131,7 +186,7 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
 
       <div className="min-w-0 self-center">
         <p className="flex min-w-0 items-center gap-2 text-body text-fg-secondary">
-          <StatusDot tone={status.tone} />
+          <StatusDot tone={status.tone} pulse={installing} />
           <span className="truncate">{status.label}</span>
         </p>
         {status.detail && (
@@ -231,10 +286,13 @@ export function AgentRow({ agent, display, download, primary, testing, onToggleT
             <Notice>Couldn't download {name}: {download.error ?? 'no reason given.'}</Notice>
           )}
           {agent.error && <Notice>{agent.error}</Notice>}
+          {showInstall && install && <InstallDetails install={install} version={agent.version} onError={(message) => setNotice({ kind: 'error', message })} />}
           {notice?.kind === 'error' && <Notice tone="failed">{notice.message}</Notice>}
           {notice?.kind === 'terminal' && (
             <Notice icon={SquareTerminal}>
-              A terminal window opened for the {notice.what}. Finish there; Halfdesk checks again when you come back.
+              {expired
+                ? `Halfdesk stopped checking after 10 minutes. Once the ${notice.what} is done, use Check again.`
+                : `A terminal window opened for the ${notice.what}. Finish there: Halfdesk notices by itself when it's done.`}
               {notice.launch.command && (
                 <span className="mt-0.5 block font-mono text-fg-tertiary">{notice.launch.command}</span>
               )}
