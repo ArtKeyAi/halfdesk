@@ -159,6 +159,8 @@ export const TerminalLaunch = z.object({
   started: z.boolean(),
   command: z.string(),
   error: z.string().nullable(),
+  /** Set when Halfdesk watches the window: `agents.terminalClosed` names it once the person closes it. */
+  id: z.string().optional(),
 });
 export type TerminalLaunch = z.infer<typeof TerminalLaunch>;
 

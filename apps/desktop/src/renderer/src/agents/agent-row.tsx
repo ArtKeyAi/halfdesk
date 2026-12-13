@@ -1,9 +1,9 @@
-import { AGENT_NAMES, AGENT_PROGRAMS, type AgentInfo, type AgentInstall, type DownloadProgress, type TerminalLaunch, type UsageWindow } from '@halfdesk/types';
-import { Ellipsis, KeyRound, Play, RotateCw, SlidersHorizontal, SquareTerminal } from 'lucide-react';
+import { AGENT_NAMES, AGENT_PROGRAMS, type AgentInfo, type AgentInstall, type DownloadProgress, type UsageWindow } from '@halfdesk/types';
+import { CircleCheck, Ellipsis, KeyRound, Play, RotateCw, SlidersHorizontal, SquareTerminal } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, formatBytes, formatReset, LoadingButton, Meter, Notice, Popover, PopoverContent, StatusDot, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
-import { call, errorMessage } from '@/lib/data';
+import { call, errorMessage, listen } from '@/lib/data';
 import { ConnectForm } from './connect-form';
 import { providerName } from '@/providers/names';
 import { actionLabel, connectableProviders, type AgentDisplay, type RowAction } from './describe';
@@ -13,7 +13,6 @@ import { InstallDetails } from './install-details';
 import { PENDING_EVERY_MS, pendingState, type Pending } from './pending';
 
 type Panel = 'models' | 'connect';
-type RowNotice = { kind: 'terminal'; launch: TerminalLaunch; what: 'install' | 'sign-in' } | { kind: 'error'; message: string };
 
 /** A check that takes longer than this says so: "Still checking…". */
 const STILL_CHECKING_MS = 5_000;
@@ -38,23 +37,22 @@ type AgentRowProps = {
 export function AgentRow({ agent, display, download, install, primary, testing, onToggleTest, onLaunched, onAgents, now }: AgentRowProps) {
   const [busy, setBusy] = useState<RowAction | null>(null);
   const [checking, setChecking] = useState(false);
-  const [notice, setNotice] = useState<RowNotice | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
-  /** The ten minutes of checking ran out before the agent showed up. */
-  const [expired, setExpired] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const pendingPanel = useRef<Panel | null>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
   const menu = useInstant();
   const providers = connectableProviders(agent.id);
 
   const recheck = async () => {
     setChecking(true);
-    setNotice(null);
+    setError(null);
     try {
       await call('agents.usage', { agentId: agent.id });
-    } catch (error) {
-      setNotice({ kind: 'error', message: `Couldn't check ${AGENT_NAMES[agent.id]}: ${errorMessage(error)}` });
+    } catch (cause) {
+      setError(`Couldn't check ${AGENT_NAMES[agent.id]}: ${errorMessage(cause)}`);
     } finally {
       setChecking(false);
     }
@@ -63,19 +61,18 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
   // Install runs in the app: its progress arrives as `agents.installChanged` (the private OpenCode's as downloads).
   const installInApp = async () => {
     const result = await call('agents.install', { agentId: agent.id });
-    if (!result.started) setNotice({ kind: 'error', message: `The install didn't start. ${result.error ?? ''}`.trim() });
+    if (!result.started) setError(`The install didn't start. ${result.error ?? ''}`.trim());
   };
 
   // Sign in, and Run it in Terminal: a terminal window the person finishes in, while the row checks every few seconds.
   const openTerminal = async (action: 'terminal' | 'signIn') => {
     const result = action === 'terminal' ? await call('agents.install', { agentId: agent.id, terminal: true }) : await call('agents.signIn', { agentId: agent.id });
     if (!result.started) {
-      setNotice({ kind: 'error', message: `The terminal didn't open. ${result.error ?? ''}`.trim() });
+      setPending(null);
+      setError(`The terminal didn't open. ${result.error ?? ''}`.trim());
       return;
     }
-    setNotice({ kind: 'terminal', launch: result, what: action === 'terminal' ? 'install' : 'sign-in' });
-    setPending({ goal: action === 'terminal' ? 'installed' : 'signedIn', since: Date.now() });
-    setExpired(false);
+    setPending({ goal: action === 'terminal' ? 'installed' : 'signedIn', since: Date.now(), command: result.command, terminal: result.id ?? null, ended: null });
     onLaunched();
   };
 
@@ -83,21 +80,17 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
   const latest = useRef(agent);
   latest.current = agent;
   useEffect(() => {
-    if (pending && pendingState(pending, agent, Date.now()) === 'met') {
-      setPending(null);
-      setNotice(null);
-    }
+    if (pending && pendingState(pending, agent, Date.now()) === 'met') setPending(null);
   }, [pending, agent]);
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || pending.ended) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       const state = pendingState(pending, latest.current, Date.now());
       if (stopped || state === 'met') return;
       if (state === 'expired') {
-        setPending(null);
-        setExpired(true);
+        setPending((current) => (current === pending ? { ...current, ended: 'expired' } : current));
         return;
       }
       await call('agents.check', { agentId: latest.current.id }).catch(() => {});
@@ -107,6 +100,24 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
     return () => {
       stopped = true;
       clearTimeout(timer);
+    };
+  }, [pending]);
+  // Its window closed: one more check (a sign-in finished just before still counts), else the wait ends there.
+  useEffect(() => {
+    if (!pending?.terminal || pending.ended) return;
+    let stopped = false;
+    const stop = listen((event) => {
+      if (event.name !== 'agents.terminalClosed' || event.payload.id !== pending.terminal) return;
+      void call('agents.check', { agentId: latest.current.id })
+        .catch(() => latest.current)
+        .then((info) => {
+          if (stopped || pendingState(pending, info, Date.now(), true) !== 'closed') return;
+          setPending((current) => (current === pending ? { ...current, ended: 'closed' } : current));
+        });
+    });
+    return () => {
+      stopped = true;
+      stop();
     };
   }, [pending]);
 
@@ -120,13 +131,13 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
       return;
     }
     setBusy(action);
-    setNotice(null);
+    setError(null);
     try {
       if (action === 'use') onAgents(await call('agents.setDefault', { agentId: agent.id }));
       else if (action === 'install') await installInApp();
       else await openTerminal(action);
-    } catch (error) {
-      setNotice({ kind: 'error', message: errorMessage(error) });
+    } catch (cause) {
+      setError(errorMessage(cause));
     } finally {
       setBusy(null);
     }
@@ -142,8 +153,9 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
   const firstCheck = agent.checkedAt === 0 && agent.checkingSince !== null;
   const installing = install?.state === 'running';
   // A pending terminal waits for the person (amber), through the row's own checks every few seconds.
-  const status = pending
-    ? { tone: 'waiting' as const, label: pending.goal === 'installed' ? 'Waiting for the install' : 'Waiting for sign-in', detail: 'Finish in the terminal window' }
+  const waiting = pending !== null && pending.ended === null;
+  const status = waiting
+    ? { tone: 'waiting' as const, label: pending?.goal === 'installed' ? 'Waiting for the install' : 'Waiting for sign-in', detail: 'Finish in the terminal window' }
     : !installing && (checking || agent.checkingSince !== null)
       ? { tone: 'idle' as const, label: stillChecking ? 'Still checking…' : 'Checking…', detail: firstCheck ? null : display.detail }
       : display;
@@ -160,10 +172,10 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
   // worked (until the agent is ready). A terminal opened for it says the rest.
   const showInstall =
     install !== null &&
-    notice?.kind !== 'terminal' &&
+    pending === null &&
     (installing || (install.state === 'failed' && !agent.installed) || (install.state === 'done' && agent.installed && !display.ready));
   const details =
-    downloadActive || (download?.state === 'failed' && !agent.installed) || agent.error || notice || showInstall || windows.length > 0 || showProviders;
+    downloadActive || (download?.state === 'failed' && !agent.installed) || agent.error || error || pending || showInstall || windows.length > 0 || showProviders;
 
   return (
     <li className={cn('col-span-3 grid grid-cols-subgrid border-b border-border pt-3', testing ? 'pb-0' : 'pb-3')}>
@@ -205,6 +217,7 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
         )}
         {action && (
           <LoadingButton
+            ref={actionButton}
             variant={primary ? 'primary' : 'secondary'}
             size="sm"
             // While it works the label gives way to the spinner, so the name is set here (and on the page's own buttons).
@@ -246,6 +259,12 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
                     pendingPanel.current = null;
                   }}
                 >
+                  {display.useInMenu && (
+                    <DropdownMenuItem disabled={busy !== null} onSelect={() => void runAction('use')}>
+                      <CircleCheck strokeWidth={1.75} />
+                      Use as default
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem disabled={checking || agent.checkingSince !== null} onSelect={() => void recheck()}>
                     <RotateCw strokeWidth={1.75} />
                     Check again
@@ -286,16 +305,32 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
             <Notice>Couldn't download {name}: {download.error ?? 'no reason given.'}</Notice>
           )}
           {agent.error && <Notice>{agent.error}</Notice>}
-          {showInstall && install && <InstallDetails install={install} version={agent.version} onError={(message) => setNotice({ kind: 'error', message })} />}
-          {notice?.kind === 'error' && <Notice tone="failed">{notice.message}</Notice>}
-          {notice?.kind === 'terminal' && (
-            <Notice icon={SquareTerminal}>
-              {expired
-                ? `Halfdesk stopped checking after 10 minutes. Once the ${notice.what} is done, use Check again.`
-                : `A terminal window opened for the ${notice.what}. Finish there: Halfdesk notices by itself when it's done.`}
-              {notice.launch.command && (
-                <span className="mt-0.5 block font-mono text-fg-tertiary">{notice.launch.command}</span>
-              )}
+          {showInstall && install && (
+            <InstallDetails install={install} version={agent.version} signInNext={display.action === 'signIn'} onError={setError} />
+          )}
+          {error && <Notice tone="failed">{error}</Notice>}
+          {pending && (
+            <Notice
+              icon={SquareTerminal}
+              action={
+                waiting ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => {
+                      setPending(null);
+                      // The button leaves with the notice: focus goes to the row's own action.
+                      (actionButton.current ?? menuTrigger.current)?.focus();
+                    }}
+                  >
+                    Stop waiting
+                  </Button>
+                ) : undefined
+              }
+            >
+              {pendingMessage(pending, action)}
+              {pending.command && <span className="mt-0.5 block font-mono text-fg-tertiary">{pending.command}</span>}
             </Notice>
           )}
           {windows.length > 0 && <UsageList windows={windows} now={now} />}
@@ -311,6 +346,17 @@ export function AgentRow({ agent, display, download, install, primary, testing, 
       {testing && <TestPanel agent={agent} onClose={onToggleTest} />}
     </li>
   );
+}
+
+/** What the terminal notice says: it's waiting, or why it stopped, with the way to try again. */
+function pendingMessage(pending: Pending, action: RowAction | null): string {
+  const what = pending.goal === 'installed' ? 'install' : 'sign-in';
+  if (pending.ended === 'expired') return `Halfdesk stopped checking after 10 minutes. Once the ${what} is done, use Check again.`;
+  if (pending.ended === 'closed') {
+    const retry = action === 'signIn' || action === 'terminal' || action === 'install' ? ` ${actionLabel[action]} to try again.` : '';
+    return `The terminal window closed before the ${what} finished.${retry}`;
+  }
+  return `A terminal window opened for the ${what}. Finish there: Halfdesk notices by itself when it's done.`;
 }
 
 /** True once the check that started at `since` has gone on for `STILL_CHECKING_MS`. */

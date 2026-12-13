@@ -9,10 +9,22 @@ const FAILURE_LINES = 3;
 
 /**
  * An agent's in-app install under its row. Running: a progress bar, Show details and Stop. Failed: why, with the
- * output's last lines (the row's action is Run it in Terminal). Done: a quiet line until the person signs in. Show
- * details opens the script itself and everything it printed, so nothing it does is hidden.
+ * output's last lines (the row's action is Run it in Terminal). Done (shown once the agent is found): a quiet line
+ * until the person signs in. Show details opens the script itself and everything it printed, so nothing it does is
+ * hidden.
  */
-export function InstallDetails({ install, version, onError }: { install: AgentInstall; version: string | null; onError: (message: string) => void }) {
+export function InstallDetails({
+  install,
+  version,
+  signInNext,
+  onError,
+}: {
+  install: AgentInstall;
+  version: string | null;
+  /** The row offers Sign in, so the done line can say that's next. */
+  signInNext: boolean;
+  onError: (message: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
   const logId = useId();
@@ -63,7 +75,11 @@ export function InstallDetails({ install, version, onError }: { install: AgentIn
       {install.state === 'done' && (
         <Notice icon={Check} action={toggle}>
           Installed {program}
-          {version ? ` ${version}` : ''}. Sign in to finish setting it up.
+          {version ? ` ${version}` : ''}.{signInNext && ' Sign in to finish setting it up.'}
+          {/* Installers end with "add ~/.local/bin to your PATH": Halfdesk looks there itself (login-path.ts). */}
+          {/\bPATH\b/.test(install.output) && (
+            <span className="mt-0.5 block text-fg-tertiary">The installer's PATH step is only for your own terminal: Halfdesk already finds {program}.</span>
+          )}
         </Notice>
       )}
       {open && <InstallLog id={logId} install={install} />}

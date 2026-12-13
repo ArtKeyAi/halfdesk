@@ -22,7 +22,12 @@ export interface AgentDisplay {
   action: RowAction | null;
   /** Signed in or connected: it can run a test and become the default. */
   ready: boolean;
+  /** Use as default sits in the row's menu: Sign in leads, but the check couldn't tell, so it may work already. */
+  useInMenu: boolean;
 }
+
+/** Every agent CLI has its own sign-in command (`signInScript`); the engine behind the model providers has none. */
+const signsIn = (agent: AgentInfo) => agent.id !== 'opencode';
 
 const downloading = (download: DownloadProgress | null) =>
   download?.state === 'downloading' || download?.state === 'verifying';
@@ -35,32 +40,36 @@ export function progressLine(output: string): string | null {
 
 /** What a row shows for an agent: status, its detail and the one primary action, in precedence order. */
 export function describeAgent(agent: AgentInfo, download: DownloadProgress | null, install: AgentInstall | null = null): AgentDisplay {
+  const base = { ready: false, useInMenu: false };
   if (downloading(download)) {
-    return { tone: 'idle', label: download?.state === 'verifying' ? 'Verifying' : 'Downloading', detail: null, action: null, ready: false };
+    return { ...base, tone: 'idle', label: download?.state === 'verifying' ? 'Verifying' : 'Downloading', detail: null, action: null };
   }
   if (install?.state === 'running') {
-    return { tone: 'running', label: 'Installing', detail: progressLine(install.output) ?? 'Starting the installer', action: null, ready: false };
+    return { ...base, tone: 'running', label: 'Installing', detail: progressLine(install.output) ?? 'Starting the installer', action: null };
   }
-  if (agent.error) return { tone: 'failed', label: 'Check failed', detail: null, action: 'recheck', ready: false };
+  if (agent.error) return { ...base, tone: 'failed', label: 'Check failed', detail: null, action: 'recheck' };
   // A stopped install isn't a failure: the agent is simply not installed.
   if (!agent.installed && install?.state === 'failed' && install.reason !== 'stopped') {
-    return { tone: 'failed', label: 'Install failed', detail: null, action: 'terminal', ready: false };
+    return { ...base, tone: 'failed', label: 'Install failed', detail: null, action: 'terminal' };
   }
   if (!agent.installed) {
     const failed = download?.state === 'failed';
-    return { tone: failed ? 'failed' : 'idle', label: failed ? 'Download failed' : 'Not installed', detail: null, action: 'install', ready: false };
+    return { ...base, tone: failed ? 'failed' : 'idle', label: failed ? 'Download failed' : 'Not installed', detail: null, action: 'install' };
   }
   if (agent.auth.state === 'signedOut' && agent.providers.length === 0) {
-    return { tone: 'idle', label: 'Signed out', detail: null, action: 'signIn', ready: false };
+    return { ...base, tone: 'idle', label: 'Signed out', detail: null, action: 'signIn' };
   }
   const signedIn = agent.auth.state === 'signedIn';
   const ready = signedIn || agent.providers.length > 0;
+  // Sign-in couldn't be checked (a fresh install, say): Sign in moves it forward, and Use waits in the row's menu.
+  const signIn = !ready && signsIn(agent);
   return {
     tone: ready ? 'running' : 'idle',
     label: signedIn ? 'Signed in' : ready ? 'Connected' : 'Installed',
     detail: ready ? planDetail(agent.auth) : "Sign-in couldn't be checked",
-    action: agent.isDefault ? null : 'use',
+    action: signIn ? 'signIn' : agent.isDefault ? null : 'use',
     ready,
+    useInMenu: signIn && !agent.isDefault,
   };
 }
 

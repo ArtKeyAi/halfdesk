@@ -83,6 +83,8 @@ export function createAgents({
     return registry.rescan(agentId);
   };
   const installs = createInstalls({ emit, detect: check, ...(runHidden ? { run: runHidden } : {}) });
+  /** A row waiting on a terminal checks once more when its window closes, instead of waiting out ten minutes. */
+  const closed = (id: string) => emit({ name: 'agents.terminalClosed', payload: { id } });
 
   return {
     'agents.list': () => registry.list(),
@@ -110,7 +112,7 @@ export function createAgents({
       const script = testInstallScript(agentId, process.env) ?? adapter.installScript(process.platform);
       if (!script) return { started: false, command: '', error: `${AGENT_PROGRAMS[agentId]} has no installer for this system.` };
       // The fallback: the same script in a visible terminal, where it can ask for a password.
-      if (terminal) return launchTerminal(script, `Install ${AGENT_PROGRAMS[agentId]}`);
+      if (terminal) return launchTerminal(script, `Install ${AGENT_PROGRAMS[agentId]}`, closed);
       installs.start(agentId, script);
       return { started: true, command: script, error: null };
     },
@@ -126,7 +128,7 @@ export function createAgents({
       const detection = registry.detection(agentId);
       const script = detection?.installed ? adapter.signInScript(detection, process.platform) : null;
       if (!script) return { started: false, command: '', error: `${AGENT_PROGRAMS[agentId]} has no sign-in command to run.` };
-      return launchTerminal(script, `Sign in to ${AGENT_PROGRAMS[agentId]}`);
+      return launchTerminal(script, `Sign in to ${AGENT_PROGRAMS[agentId]}`, closed);
     },
 
     'agents.connect': async ({ agentId, provider, keyName }) => {

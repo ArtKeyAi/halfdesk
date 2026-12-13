@@ -575,6 +575,8 @@ export const orchestratorEvents = {
   'agents.download': DownloadProgress,
   /** An agent's in-app install started, said more, or ended (`agents.install`). */
   'agents.installChanged': AgentInstall,
+  /** A terminal window opened for an agent's install or sign-in closed (`TerminalLaunch.id`). */
+  'agents.terminalClosed': z.object({ id: z.string() }),
   /** M6f: the model providers, after a connect, a save, a remove, or the engine's check. */
   'providers.changed': ProvidersChanged,
   'session.event': z.object({ sessionId: z.string(), agentId: AgentId, event: AgentEvent }),
