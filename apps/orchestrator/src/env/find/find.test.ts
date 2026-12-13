@@ -65,7 +65,7 @@ const redirect = (location: string) => new Response(null, { status: 302, headers
 describe('web_fetch', () => {
   const pages: Record<string, Route> = {
     'https://quill.example/docs': () => html('<html><head><title>Quill docs</title><script>secret()</script></head><body><h1>MCP</h1><p>Get a key on the <a href="/keys">keys page</a>.</p></body></html>'),
-    'https://quill.example/big': () => html(`<p>${'x'.repeat(400 * 1024)}</p>`),
+    'https://quill.example/big': () => html(`<html><head><title>Big page</title></head><body><p>${'x'.repeat(400 * 1024)}</p></body></html>`),
     'https://quill.example/hop': () => redirect('https://evil.test/admin'),
     'https://quill.example/hop-ip': () => redirect('https://10.1.2.3/'),
   };
@@ -78,13 +78,19 @@ describe('web_fetch', () => {
     expect(page.text).not.toContain('secret()');
   });
 
+  it('reads the first 300 KB of a longer page, with its head, and says it was cut', async () => {
+    const page = await fetchPage('https://quill.example/big', deps);
+    expect(page.truncated).toBe(true);
+    expect(page.html).toContain('<title>Big page</title>');
+    expect(new TextEncoder().encode(page.html).byteLength).toBeLessThanOrEqual(300 * 1024);
+  });
+
   it.each([
     ['http', 'http://quill.example/docs', /Only https/],
     ['loopback', 'https://127.0.0.1/', /private or local/],
     ['a private IP', 'https://intranet.test/', /private or local/],
     ['a host with one private address', 'https://mixed.test/', /private or local/],
     ['localhost', 'https://localhost:3000/', /local address/],
-    ['an oversized page', 'https://quill.example/big', /larger than 300 KB/],
     ['a redirect to a private host', 'https://quill.example/hop', /redirected to https:\/\/evil\.test\/admin.*private or local/],
     ['a redirect to a private IP', 'https://quill.example/hop-ip', /redirected to .*private or local/],
   ])('refuses %s', async (_what, url, error) => {

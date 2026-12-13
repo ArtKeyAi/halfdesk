@@ -120,7 +120,7 @@ export async function runFindSession(options: FindSessionOptions): Promise<McpPr
   };
   const webFetch: BridgeTool = {
     name: 'web_fetch',
-    description: 'Reads a public https page as text (HTML is reduced to text, with each link as "label (url)"). At most 300 KB and 15 seconds; no cookies.',
+    description: 'Reads a public https page as text (HTML is reduced to text, with each link as "label (url)"). It reads the first 300 KB of a longer page (truncated says so) and waits at most 15 seconds; no cookies.',
     inputSchema: inputSchema(FetchArgs),
     async run(args, signal) {
       const parsed = FetchArgs.safeParse(args);

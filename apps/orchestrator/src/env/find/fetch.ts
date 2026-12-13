@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 
 /**
- * `web_fetch` for the agent search: https pages on public hosts only, no cookies, at most 300 KB, 15 s and 5 redirects
+ * `web_fetch` for the agent search: https pages on public hosts only, no cookies, the first 300 KB, 15 s and 5 redirects
  * (each hop checked again), HTML reduced to text with its links kept so the agent can follow them to a key page.
  */
 
@@ -203,16 +203,22 @@ export async function fetchPage(raw: string, deps: FetchDeps, outer?: AbortSigna
       answer.cancel();
       throw new Error(`It isn't a text page (${type}).`);
     }
+    // A longer page is read up to the limit and marked truncated: its head (name, description, logo) and the start of
+    // its text come first, and a site's home page is often over 300 KB once its framework inlines its data.
     const parts: Uint8Array[] = [];
     let total = 0;
+    let cut = false;
     try {
       for await (const chunk of answer.body) {
-        total += chunk.byteLength;
-        if (total > FETCH_LIMITS.bytes) {
+        const room = FETCH_LIMITS.bytes - total;
+        if (chunk.byteLength > room) {
+          parts.push(chunk.subarray(0, room));
+          cut = true;
           answer.cancel();
-          throw new Error(`The page is larger than ${FETCH_LIMITS.bytes / 1024} KB. Try a smaller page, such as the raw README.`);
+          break;
         }
         parts.push(chunk);
+        total += chunk.byteLength;
       }
     } catch (error) {
       if (signal.aborted) throw new Error(late());
@@ -220,7 +226,7 @@ export async function fetchPage(raw: string, deps: FetchDeps, outer?: AbortSigna
     }
     const body = new TextDecoder().decode(Buffer.concat(parts));
     const text = type.includes('html') ? htmlToText(body, url) : body.trim();
-    const truncated = text.length > FETCH_LIMITS.textChars;
+    const truncated = cut || text.length > FETCH_LIMITS.textChars;
     return { url, text: truncated ? text.slice(0, FETCH_LIMITS.textChars) : text, truncated, ...(type.includes('html') ? { html: body } : {}) };
   }
 }
