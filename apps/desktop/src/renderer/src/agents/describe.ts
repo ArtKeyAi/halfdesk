@@ -47,7 +47,12 @@ export function describeAgent(agent: AgentInfo, download: DownloadProgress | nul
   if (install?.state === 'running') {
     return { ...base, tone: 'running', label: 'Installing', detail: progressLine(install.output) ?? 'Starting the installer', action: null };
   }
-  if (agent.error) return { ...base, tone: 'failed', label: 'Check failed', detail: null, action: 'recheck' };
+  // An installed agent whose check failed is often just not signed in (Codex answers its account check with an error
+  // then): Sign in moves it forward, and Check again stays in the row's menu. The engine has no sign-in of its own.
+  if (agent.error) {
+    const signIn = agent.installed && signsIn(agent);
+    return { ...base, tone: 'failed', label: 'Check failed', detail: signIn ? 'Sign in, or check again from ⋯' : null, action: signIn ? 'signIn' : 'recheck' };
+  }
   // A stopped install isn't a failure: the agent is simply not installed.
   if (!agent.installed && install?.state === 'failed' && install.reason !== 'stopped') {
     return { ...base, tone: 'failed', label: 'Install failed', detail: null, action: 'terminal' };
