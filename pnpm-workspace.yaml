@@ -9,6 +9,13 @@ overrides:
   # in the background or a covered window keeps rendering and clicks don't stall, and it has --resume-session.
   # Back to the version @playwright/mcp pins once a release carries 1.66.
   '@playwright/mcp>playwright-core': 1.66.0-beta-1796839929000
+  # Security (Dependabot, 2026-12-14). cross-spawn ships in the app: the MCP SDK's stdio transport starts programs
+  # with it, and 7.1.1 fixes command injection on Windows. tar and minimatch are build-time only (electron-builder,
+  # node-gyp); tar 8 and minimatch 11 keep the CommonJS entries those require. glob 7 stays: @electron/asar needs its
+  # callback API, and its one advisory (an absolute ignore pattern) doesn't apply to packing the app.
+  cross-spawn: ^7.1.2
+  tar: ^8.1.8
+  'minimatch@>=7.0.0 <11.0.8': ^11.0.8
 minimumReleaseAgeExclude:
   - '@types/react@19.3.1'
   - electron@45.5.0
