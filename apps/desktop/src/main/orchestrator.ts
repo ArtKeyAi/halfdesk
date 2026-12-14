@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   createRpcClient,
@@ -17,14 +17,15 @@ import {
   type RpcClient,
 } from '@halfdesk/types';
 import { app, utilityProcess, type UtilityProcess } from 'electron';
-import { createRestartLimit } from './background';
+import { countsTowardRestartLimit, createRestartLimit, startTimeoutMs } from './background';
 import { suitesDir } from './files';
 import { allowsTestServer, serverUrl } from './launch-env';
 
 const STOP_TIMEOUT_MS = 2_000;
 const REQUEST_TIMEOUT_MS = 5_000;
-// The first answer waits for settings and, on macOS and Linux, the login shell's PATH (up to 3 s).
-const START_TIMEOUT_MS = 15_000;
+// The first answer waits for settings and, on macOS and Linux, the login shell's PATH (up to 3 s): 15 s, or a minute on
+// the first start of a new version (startTimeoutMs).
+const LAST_VERSION_FILE = 'last-started-version';
 // Forwarded calls can start agents, scan the machine or test an MCP server.
 const FORWARD_TIMEOUT_MS = 120_000;
 const RESTART_DELAY_MS = 1_000;
@@ -67,6 +68,23 @@ function kill(proc: UtilityProcess): void {
   killer.once('error', () => proc.kill());
 }
 
+/** The app version that last started the orchestrator, kept in the data folder; null before the first. */
+function lastStartedVersion(): string | null {
+  try {
+    return readFileSync(join(app.getPath('userData'), LAST_VERSION_FILE), 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberStartedVersion(version: string): void {
+  try {
+    writeFileSync(join(app.getPath('userData'), LAST_VERSION_FILE), version);
+  } catch (error) {
+    console.warn(`[main] Recording the started version failed: ${(error as Error).message}`);
+  }
+}
+
 function forwardOutput(stream: NodeJS.ReadableStream | null, log: (line: string) => void): void {
   stream?.on('data', (chunk: Buffer) => {
     for (const line of chunk.toString().split(/\r?\n/)) if (line) log(line);
@@ -87,6 +105,8 @@ export function createOrchestrator(
   let wanted = false;
   let restartTimer: ReturnType<typeof setTimeout> | undefined;
   const mayRestart = createRestartLimit(RESTARTS_PER_HOUR, 60 * 60_000);
+  /** The process killed because its first answer timed out: its exit restarts it without counting toward the limit. */
+  let timedOut: UtilityProcess | null = null;
 
   function setStatus(next: Omit<OrchestratorStatus, 'since'>): void {
     status = { ...next, since: Date.now() };
@@ -155,16 +175,20 @@ export function createOrchestrator(
       rpc.failAll(new RpcError('unavailable', 'The orchestrator stopped.'));
       if (child !== proc) return;
       const expected = status.state === 'stopping' || code === 0;
+      const reason = timedOut === proc ? 'timeout' : 'exit';
       child = null;
       client = null;
-      setStatus(
-        expected
-          ? { state: 'stopped', info: null, error: null }
-          : { state: 'failed', info: null, error: `The orchestrator exited with code ${code}.` },
-      );
+      // A start that only timed out stays "starting" through its restart, so the window shows no failed page.
+      if (!expected && reason === 'timeout' && wanted) setStatus({ state: 'starting', info: null, error: null });
+      else
+        setStatus(
+          expected
+            ? { state: 'stopped', info: null, error: null }
+            : { state: 'failed', info: null, error: `The orchestrator exited with code ${code}.` },
+        );
       // Schedules fire with the window closed, where nobody can click Restart: restart it, at most 3 times an hour.
       // Past that it stays failed until the user restarts it.
-      if (!expected && wanted && mayRestart(Date.now())) {
+      if (!expected && wanted && (!countsTowardRestartLimit(reason) || mayRestart(Date.now()))) {
         console.warn('[main] The orchestrator exited unexpectedly; restarting it.');
         restartTimer = setTimeout(() => {
           if (wanted && !child) void start();
@@ -173,11 +197,17 @@ export function createOrchestrator(
     });
 
     try {
-      const info = await rpc.request('system.info', {}, { timeoutMs: START_TIMEOUT_MS });
-      if (child === proc) setStatus({ state: 'running', info, error: null });
+      const version = app.getVersion();
+      const timeoutMs = startTimeoutMs(version, lastStartedVersion());
+      const info = await rpc.request('system.info', {}, { timeoutMs });
+      if (child === proc) {
+        setStatus({ state: 'running', info, error: null });
+        rememberStartedVersion(version);
+      }
     } catch (error) {
       if (child === proc) {
-        setStatus({ state: 'failed', info: null, error: (error as Error).message });
+        if (error instanceof RpcError && error.code === 'timeout') timedOut = proc;
+        else setStatus({ state: 'failed', info: null, error: (error as Error).message });
         kill(proc);
       }
     }

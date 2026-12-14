@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({}));
 
-const { createRestartLimit } = await import('./background');
+const { countsTowardRestartLimit, createRestartLimit, startTimeoutMs } = await import('./background');
 const { trayMenu } = await import('./tray');
 
 describe('background', () => {
@@ -13,6 +13,17 @@ describe('background', () => {
     // The first restart is an hour old, so one more is allowed, and then none until the next ages out.
     expect(allow(3_600_000)).toBe(true);
     expect(allow(3_600_500)).toBe(false);
+  });
+
+  it('gives the first start of a new version a minute, and other starts 15 seconds', () => {
+    expect(startTimeoutMs('0.1.3', '0.1.2')).toBe(60_000);
+    expect(startTimeoutMs('0.1.3', null)).toBe(60_000);
+    expect(startTimeoutMs('0.1.3', '0.1.3')).toBe(15_000);
+  });
+
+  it('counts a crash toward the restart limit, but not a start that timed out', () => {
+    expect(countsTowardRestartLimit('exit')).toBe(true);
+    expect(countsTowardRestartLimit('timeout')).toBe(false);
   });
 
   it('the tray menu shows what waits, opens the oldest, and offers pause only once it is known', () => {

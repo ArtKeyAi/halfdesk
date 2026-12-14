@@ -650,6 +650,8 @@ function composerReason(
       </span>
     );
   }
+  // A first start after an update can take up to a minute; requests made meanwhile wait for it.
+  if (service.starting) return 'Starting Halfdesk’s background service…';
   if (!info.agentId && firstChecks) return 'Checking your agents…';
   if (!info.agentId) return `No agent is set up for this chat yet. Choose one on the Agents page (${agentsShortcut}).`;
   if (agent?.id === 'opencode' && !agent.models.length) return `No model provider is connected yet. Connect one on the Agents page (${agentsShortcut}).`;

@@ -18,6 +18,19 @@ export function createRestartLimit(max: number, periodMs: number) {
   };
 }
 
+/**
+ * How long the orchestrator gets to answer its first request. The first start after an install or update gets a
+ * minute: Windows Defender scans the newly signed programs and a large data folder is read cold.
+ */
+export function startTimeoutMs(version: string, lastStartedVersion: string | null): number {
+  return version === lastStartedVersion ? 15_000 : 60_000;
+}
+
+/** A start that only timed out (a slow machine, not a crash) doesn't use up one of the hour's automatic restarts. */
+export function countsTowardRestartLimit(reason: 'exit' | 'timeout'): boolean {
+  return reason === 'exit';
+}
+
 const warn =
   (what: string) =>
   (error: unknown): undefined => {
