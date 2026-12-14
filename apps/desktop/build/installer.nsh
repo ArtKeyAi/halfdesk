@@ -6,6 +6,23 @@
 !macro customInstall
   WriteRegStr HKCU "Software\Google\Chrome\NativeMessagingHosts\io.halfdesk.browser" "" "$INSTDIR\resources\orchestrator\browser-host\io.halfdesk.browser.chrome.json"
   WriteRegStr HKCU "Software\Microsoft\Edge\NativeMessagingHosts\io.halfdesk.browser" "" "$INSTDIR\resources\orchestrator\browser-host\io.halfdesk.browser.msedge.json"
+
+  ; An update keeps the existing shortcuts untouched, and Explorer's icon cache can then show them blank (2026-12-14).
+  ; Rewriting the ones that exist points them at the new Halfdesk.exe again, and the change notice makes Explorer
+  ; reload its icons. ($appExe, $newDesktopLink and $newStartMenuLink come from electron-builder's install section.)
+  ${if} ${isUpdated}
+    ${if} ${FileExists} "$newDesktopLink"
+      CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+      WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+    ${endIf}
+    ${if} ${FileExists} "$newStartMenuLink"
+      CreateShortCut "$newStartMenuLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
+      WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
+    ${endIf}
+    ClearErrors
+  ${endIf}
+  ; SHCNE_ASSOCCHANGED (0x08000000), SHCNF_IDLIST (0)
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend
 
 ; Halfdesk starts with the computer by default (2026-12-04): a value named after the app id under the user's Run key,
