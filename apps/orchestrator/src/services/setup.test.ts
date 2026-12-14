@@ -146,10 +146,11 @@ describe('a question asking for the website', () => {
       // A system error reads in plain words, its own text kept for Details (the Linux re-test's raw EACCES).
       const raw = "EACCES: permission denied, open '/home/tester/seo-studio-6/preferences.md'";
       writeFileSync(join(dataDir, 'suites', 'abcdefgh', 'job.json'), JSON.stringify({ kind: 'parameters', status: 'failed', error: raw }));
-      expect(await handlers['setup.get']({ suiteId: 'abcdefgh' })).toMatchObject({
-        applyError: 'Halfdesk couldn’t write to this suite’s folder. Check its permissions.',
-        applyErrorDetail: raw,
-      });
+      const plain = { applyError: 'Halfdesk couldn’t write to this suite’s folder. Check its permissions.', applyErrorDetail: raw };
+      expect(await handlers['setup.get']({ suiteId: 'abcdefgh' })).toMatchObject(plain);
+      // As the edit jobs write it now: the plain words, with the system's text beside them.
+      writeFileSync(join(dataDir, 'suites', 'abcdefgh', 'job.json'), JSON.stringify({ kind: 'parameters', status: 'failed', error: plain.applyError, errorDetail: raw }));
+      expect(await handlers['setup.get']({ suiteId: 'abcdefgh' })).toMatchObject(plain);
       await handlers['setup.applyAgain']({ suiteId: 'abcdefgh' });
       expect(saved()).toHaveLength(3);
       expect(saved().at(-1)).toEqual({ site: 'https://acme.example', postsPerWeek: 3 });

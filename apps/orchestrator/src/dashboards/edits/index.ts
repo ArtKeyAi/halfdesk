@@ -26,6 +26,7 @@ import { noteAppWrite } from '../../suites/edit/app-writes';
 import { createReview } from '../../suites/edit/reviews';
 import { currentSafety } from '../../suites/safety';
 import { shortId } from '../../suites/store';
+import { plainWriteError } from '../../suites/write-error';
 import { writeJsonAtomic } from '../../runs/files';
 import { detectionOf, problemText } from '../../runs/kit';
 import type { Work } from '../../routing';
@@ -361,7 +362,10 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
         job.status = 'done';
       } catch (error) {
         const stopped = error instanceof EditStopped || abort.signal.aborted;
-        Object.assign(job, stopped ? { status: 'stopped', error: closing ? APP_CLOSED : null } : { status: 'failed', error: (error as Error).message });
+        // A system error from writing the suite's folder reads in plain words; its own text stays for Details.
+        const raw = (error as Error).message;
+        const plain = plainWriteError(raw);
+        Object.assign(job, stopped ? { status: 'stopped', error: closing ? APP_CLOSED : null } : { status: 'failed', error: plain ?? raw, errorDetail: plain ? raw : null });
       }
       job.endedAt = now();
       // Stopped by the app closing: the file keeps "working", so the next start shows it as stopped, once.

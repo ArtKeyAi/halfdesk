@@ -53,7 +53,10 @@ export const EditJob = z.object({
   progress: z.array(z.string()),
   startedAt: z.number(),
   endedAt: z.number().nullable(),
+  /** Why it failed, in plain words (a system error that writing the suite's folder hit says what to do). */
   error: z.string().nullable(),
+  /** The system's own text behind a plain `error` (`EPERM: operation not permitted, open '…'`), for Details. */
+  errorDetail: z.string().nullable().optional(),
   /** The change it made, once done. */
   changeId: ShortId.nullable(),
   /** M6: the review a chat change parked (Keep or Discard), instead of a change. */

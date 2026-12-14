@@ -498,7 +498,7 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
     await open.answer(reply);
     if (always) {
       const command = asked.kind === 'execute' ? (asked.detail?.trim() ?? '') : null;
-      const rule = command === '' ? null : toolRule(asked.toolName, command);
+      const rule = command === '' ? null : toolRule(asked.toolName, command, asked.callKind ?? asked.kind);
       if (rule) await remember(context, record.suiteId, rule);
     }
     state.requests = state.requests.filter((entry) => entry !== open);

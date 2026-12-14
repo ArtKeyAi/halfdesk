@@ -4,29 +4,29 @@ import type { InputValue, SetupState, SuiteOnboarding } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { browserConnected } from '../suites/requirements';
+import { plainWriteError } from '../suites/write-error';
 import { profileAnswers, setupState, type ServiceState } from './state';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
 
 /**
- * A failed save's system error in plain words (`EACCES: permission denied, open '…/preferences.md'` is "Halfdesk
- * couldn't write to this suite's folder…"), or null for an error already in words.
+ * Why the suite's last parameters save failed, from its job file, in plain words with the system's own text (`detail`)
+ * when it was a system error; null when it didn't fail (or was something else). A job file from before `errorDetail`
+ * has the system's text as its error.
  */
-export function plainSaveError(error: string): string | null {
-  const code = /\b(EACCES|EPERM|EROFS|EBUSY|ENOSPC)\b/.exec(error)?.[1];
-  if (!code) return null;
-  const words = 'Halfdesk couldn’t write to this suite’s folder';
-  if (code === 'ENOSPC') return `${words}: the disk is full. Free some space.`;
-  if (code === 'EBUSY') return `${words}: another program has one of its files open. Close it.`;
-  // On Windows a file another program holds open (an antivirus scan, a synced folder) is refused as EPERM too.
-  return `${words}. Check its permissions${code === 'EPERM' ? ', or close any program that has its files open' : ''}.`;
-}
-
-/** Why the suite's last parameters save failed, from its job file; null when it didn't (or was something else). */
-function failedSave(dataDir: string, suiteId: string): string | null {
+function failedSave(dataDir: string, suiteId: string): { error: string; detail: string | null } | null {
   try {
     // The edit jobs' own file (`jobFile` in dashboards/edits), read here without pulling in the editor.
-    const job = JSON.parse(readFileSync(join(dataDir, 'suites', suiteId, 'job.json'), 'utf8')) as { kind?: string; status?: string; error?: string | null };
-    return job.kind === 'parameters' && job.status === 'failed' ? (job.error ?? 'The save failed.') : null;
+    const job = JSON.parse(readFileSync(join(dataDir, 'suites', suiteId, 'job.json'), 'utf8')) as {
+      kind?: string;
+      status?: string;
+      error?: string | null;
+      errorDetail?: string | null;
+    };
+    if (job.kind !== 'parameters' || job.status !== 'failed') return null;
+    const error = job.error ?? 'The save failed.';
+    const raw = job.errorDetail ?? error;
+    const plain = plainWriteError(raw);
+    return { error: plain ?? error, detail: plain ? raw : null };
   } catch {
     return null;
   }
@@ -62,11 +62,10 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
     const connected = browser && context.browser ? browserConnected((await context.browser.state()).state) : false;
     const store = readOnboarding(context.dataDir, suiteId);
     const failed = store.savedParameters ? failedSave(context.dataDir, suiteId) : null;
-    const plain = failed ? plainSaveError(failed) : null;
     return {
       ...setupState({ suiteId, onboarding, services, store, profile: context.settings.get().company, browser: browser ? { connected } : null }),
-      applyError: plain ?? failed,
-      applyErrorDetail: plain ? failed : null,
+      applyError: failed?.error ?? null,
+      applyErrorDetail: failed?.detail ?? null,
       expanded: store.expanded === true,
     };
   }

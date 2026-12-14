@@ -1,4 +1,4 @@
-import { ASK_LEVELS, toolRule, type AllowRule, type AskLevel, type AskState } from '@halfdesk/types';
+import { ASK_LEVELS, toolRule, type AllowRule, type AskLevel, type AskState, type ToolKind } from '@halfdesk/types';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, cn, formatAgo, LoadingButton, StatusDot } from '@halfdesk/ui';
 import { call, errorMessage, listen, useDataMode } from '@/lib/data';
@@ -58,9 +58,9 @@ export function FullAutoBadge({ className }: { className?: string }) {
  * What "Always allow" would remember for an agent's permission prompt, in words, or null when it isn't offered: a
  * suite's own script card, or a chained command (never remembered). A command keeps its first words.
  */
-export function alwaysFor(request: { toolName: string; kind: string; detail: string | null }): string | null {
+export function alwaysFor(request: { toolName: string; kind: ToolKind; detail: string | null; callKind?: ToolKind }): string | null {
   if (request.toolName === 'script') return null;
-  return toolRule(request.toolName, request.kind === 'execute' ? request.detail : null)?.label ?? null;
+  return toolRule(request.toolName, request.kind === 'execute' ? request.detail : null, request.callKind ?? request.kind)?.label ?? null;
 }
 
 /**

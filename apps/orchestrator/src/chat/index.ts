@@ -908,7 +908,7 @@ export function createChatService(
     if (asked?.type !== 'agent' || asked.event.type !== 'permission') return;
     const command = commandOf(asked.event);
     // A command prompt that doesn't show its command is never remembered: "any use" would allow every command.
-    const rule = asked.event.kind === 'execute' && !command ? null : toolRule(asked.event.toolName, command);
+    const rule = asked.event.kind === 'execute' && !command ? null : toolRule(asked.event.toolName, command, asked.event.callKind ?? asked.event.kind);
     if (!rule) {
       notice(chat, 'info', "This can't be allowed always (a command that runs more than one thing, or one the agent didn't show), so it was allowed this once.");
       return;

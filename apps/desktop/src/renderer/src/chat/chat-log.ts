@@ -100,6 +100,10 @@ export interface AgentMessage {
   id: string;
   at: number;
   parts: ChatPart[];
+  /**
+   * The model it ran on, for its footer: what its session reported as it started, else the answer before's (a session
+   * reports its model once, and every turn of it runs there).
+   */
   model: string | null;
   usage: TurnUsage | null;
   end: TurnEnd | null;
@@ -172,8 +176,10 @@ export function applyItem(log: ChatMessage[], item: ChatItem): ChatMessage[] {
 
 function applyEvent(log: ChatMessage[], event: AgentEvent, at: number): ChatMessage[] {
   switch (event.type) {
+    // A session starting (another agent, another model, or the same one resumed) says its model, if any: what this
+    // answer and the next ones run on until another start.
     case 'started':
-      return updateCurrent(log, at, (message) => (event.model && !message.model ? { ...message, model: event.model } : message));
+      return updateCurrent(log, at, (message) => ({ ...message, model: event.model }));
     case 'text':
     case 'thinking':
       return updateCurrent(log, at, (message) => {
@@ -476,8 +482,8 @@ function push(message: AgentMessage, at: number, part: NewPart): AgentMessage {
   return { ...message, parts: [...message.parts, { ...part, key: `p${message.next}`, at } as ChatPart], next: message.next + 1 };
 }
 
-function newAgentMessage(id: string, at: number): AgentMessage {
-  return { role: 'assistant', id, at, parts: [], model: null, usage: null, end: null, closed: false, next: 0 };
+function newAgentMessage(id: string, at: number, model: string | null): AgentMessage {
+  return { role: 'assistant', id, at, parts: [], model, usage: null, end: null, closed: false, next: 0 };
 }
 
 /**
@@ -488,7 +494,9 @@ function updateCurrent(log: ChatMessage[], at: number, change: (message: AgentMe
   const last = log.at(-1);
   if (last?.role === 'assistant' && !last.closed) return [...log.slice(0, -1), change(last)];
   const id = last ? `${last.id}:${last.role === 'user' ? 'reply' : 'more'}` : 'start';
-  return [...log, change(newAgentMessage(id, at))];
+  // Still on the session the answer before ran on, unless a start says otherwise.
+  const before = log.findLast((message): message is AgentMessage => message.role === 'assistant');
+  return [...log, change(newAgentMessage(id, at, before?.model ?? null))];
 }
 
 function updateLast(log: ChatMessage[], change: (message: AgentMessage) => AgentMessage): ChatMessage[] {

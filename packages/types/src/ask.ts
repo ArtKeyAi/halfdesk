@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PermissionMode } from './agents';
+import type { PermissionMode, ToolKind } from './agents';
 
 /**
  * M9: how much Halfdesk asks before it acts. M11 put it in the owner's plain words: "How much should it check with
@@ -136,12 +136,24 @@ export function allowedBy(rules: readonly AllowRule[] | undefined, ask: AllowAsk
   return null;
 }
 
+/** What a rule for any use of a tool allows, in words, by what the tool does (an MCP tool keeps its own name). */
+const ANY_USE: Partial<Record<ToolKind, string>> = {
+  read: 'Reading files',
+  edit: 'Changing files',
+  execute: 'Running commands',
+  fetch: 'Fetching from the web',
+  search: 'Searching',
+  question: 'Asking questions',
+};
+
 /**
  * The rule "Always allow this" saves for an agent's permission prompt: its tool, and for a command the command's first
- * words. Null when there's nothing safe to remember (a chained command).
+ * words. Its label says what it allows in words, by the tool's `kind` (the asking call's, for an ask about where it
+ * works): "Reading files, any use", never "read, any use". Null when there's nothing safe to remember (a chained
+ * command).
  */
-export function toolRule(toolName: string, command: string | null): Omit<AllowRule, 'id' | 'at'> | null {
-  if (command === null || !command.trim()) return { kind: 'tool', name: toolName, prefix: null, label: `${toolName}, any use` };
+export function toolRule(toolName: string, command: string | null, kind?: ToolKind): Omit<AllowRule, 'id' | 'at'> | null {
+  if (command === null || !command.trim()) return { kind: 'tool', name: toolName, prefix: null, label: `${(kind && ANY_USE[kind]) ?? toolName}, any use` };
   const prefix = commandPrefix(command);
   return prefix ? { kind: 'tool', name: toolName, prefix, label: `Commands that start with ${prefix}` } : null;
 }

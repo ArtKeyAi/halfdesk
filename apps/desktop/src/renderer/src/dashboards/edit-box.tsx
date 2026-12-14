@@ -105,6 +105,8 @@ export function EditBox({
         state="failed"
         label={shown.kind === 'dashboard' ? 'Couldn’t make the change' : `${jobWorkingLabel(shown)} failed`}
         detail={shown.error ?? 'The agent stopped without saying why.'}
+        raw={shown.errorDetail}
+        onLayer={onLayer}
         onDismiss={() => setDismissed(shown.id)}
       >
         {request && (
@@ -185,12 +187,18 @@ function Note({
   state,
   label,
   detail,
+  raw,
+  onLayer,
   onDismiss,
   children,
 }: {
   state: 'done' | 'failed' | 'idle';
   label: string;
+  /** In plain words. */
   detail?: string;
+  /** The system's own text behind `detail`, behind Details. */
+  raw?: string | null;
+  onLayer?: (open: boolean) => void;
   onDismiss: () => void;
   children?: ReactNode;
 }) {
@@ -216,6 +224,7 @@ function Note({
       ) : (
         <span className="flex-1" />
       )}
+      {raw && <RawDetail words={detail} raw={raw} onLayer={onLayer} />}
       {children}
       <Button variant="ghost" size="sm" className="-mr-1.5 h-6 w-6 px-0" aria-label="Dismiss" onClick={onDismiss}>
         <X strokeWidth={1.75} aria-hidden />
@@ -284,6 +293,27 @@ function Progress({ job, suiteId, onLayer }: { job: EditJob; suiteId: SuiteId; o
         {stopping ? <Spinner /> : 'Stop'}
       </Button>
     </div>
+  );
+}
+
+/**
+ * Details on a failed job: the plain words in full (the bar may have no room for them), then the system's own error
+ * behind them, to read or copy.
+ */
+function RawDetail({ words, raw, onLayer }: { words?: string; raw: string; onLayer?: (open: boolean) => void }) {
+  const instant = useInstant();
+  return (
+    <Popover onOpenChange={(open) => onLayer?.(open)}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm" className="h-6 shrink-0 px-1.5 text-caption text-fg-secondary" {...instant.trigger}>
+          Details
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent instant={instant.instant} align="end" className="w-[min(480px,calc(100vw-48px))] p-3" {...instant.content}>
+        {words && <p className="text-body text-fg select-text [overflow-wrap:anywhere]">{words}</p>}
+        <p className={cn('font-mono text-caption whitespace-pre-wrap text-fg-secondary select-text [overflow-wrap:anywhere]', words && 'mt-2')}>{raw}</p>
+      </PopoverContent>
+    </Popover>
   );
 }
 

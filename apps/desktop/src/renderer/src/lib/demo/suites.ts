@@ -648,7 +648,7 @@ export function suitesDemo(context: DemoContext): Record<string, Handler> {
       if (!request) throw new Error('That request was already answered or withdrawn.');
       // M9: Always allow is remembered for the suite, as the orchestrator does, so its settings list it.
       if (answer.type === 'permission' && answer.decision === 'allow' && answer.always && request.type === 'permission') {
-        remember(entry, toolRule(request.toolName, request.kind === 'execute' ? request.detail : null));
+        remember(entry, toolRule(request.toolName, request.kind === 'execute' ? request.detail : null, request.kind));
       }
       const waiter = lives.get(run.id)?.waiters.get(`request:${requestId}`);
       if (waiter) {
