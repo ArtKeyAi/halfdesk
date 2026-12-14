@@ -1,0 +1,12 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Halfdesk developer kit",
+  "description": "The halfdesk CLI and its docs for building AI Suites for Halfdesk: suite.yaml, the AGENTS.md SOP, script actions, gates, services and the React dashboard, with the new, validate, dev, screenshot, pack and publish commands.",
+  "folders": ["packages/cli"],
+  "excludeFolders": ["packages/cli/src", "packages/cli/scripts"],
+  "rules": [
+    "Start a suite with npx halfdesk new, and run npx halfdesk validate after every change: it reports the file, line and fix of each problem.",
+    "Every halfdesk command is non-interactive and takes --json. Exit codes: 0 ok, 1 problems found, 2 wrong usage, 3 environment, 4 waiting for a person.",
+    "The halfdesk CLI needs Node.js 22.12 or newer."
+  ]
+}
