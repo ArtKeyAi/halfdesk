@@ -19,7 +19,7 @@ import type {
 import { appLevel, ONLY_YOU_ASK, registerSuiteAllowed, usersOwn } from '../ask';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
-import { typedPath } from '../paths';
+import { readRefusal, typedPath } from '../paths';
 import { createRecords } from '../records';
 import { createRuns, problemText, type DecideGate } from '../runs';
 import { removeTree } from '../remove-tree';
@@ -226,7 +226,18 @@ export function createSuiteService(
     );
   }
 
-  async function add({ path, mode }: { path: string; mode?: PermissionMode | undefined }): Promise<SuiteDetail> {
+  async function add(params: { path: string; mode?: PermissionMode | undefined }): Promise<SuiteDetail> {
+    try {
+      return await addFolder(params);
+    } catch (error) {
+      // A folder the system won't let Halfdesk read (macOS's Documents, say) gets plain words, not a raw EPERM.
+      const refused = readRefusal(error);
+      if (refused) throw new Error(refused);
+      throw error;
+    }
+  }
+
+  async function addFolder({ path, mode }: { path: string; mode?: PermissionMode | undefined }): Promise<SuiteDetail> {
     const source = typedPath(path);
     if (!existsSync(source) || !statSync(source).isDirectory()) throw new Error(`There is no folder at ${source}.`);
     const real = realpathSync.native(source);

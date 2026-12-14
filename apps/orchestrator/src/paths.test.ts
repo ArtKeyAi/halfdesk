@@ -1,6 +1,15 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { typedPath } from './paths';
+import { readRefusal, typedPath } from './paths';
+
+describe('readRefusal', () => {
+  it('says where to allow a folder macOS refused, and leaves other errors alone', () => {
+    const refused = Object.assign(new Error("EPERM: operation not permitted, open '/Users/sam/Documents/notes/AGENTS.md'"), { code: 'EPERM' });
+    expect(readRefusal(refused, 'darwin')).toContain('System Settings → Privacy & Security → Files and Folders');
+    expect(readRefusal(Object.assign(new Error('denied'), { code: 'EACCES' }), 'linux')).toContain('(EACCES)');
+    expect(readRefusal(Object.assign(new Error('gone'), { code: 'ENOENT' }), 'darwin')).toBeNull();
+  });
+});
 
 describe('typedPath', () => {
   const home = resolve('/home/ada');

@@ -215,6 +215,26 @@ describe('chat service', () => {
     expect(added().at(-1)).toEqual({ path: SAMPLE, mode: 'auto' });
   });
 
+  it('turns a confirmed card to the failure when what it confirmed fails, never to Confirmed', async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
+    const agent = fakeAdapter();
+    const refused = "macOS didn't let Halfdesk read that folder.";
+    const fake = fakeContext(dataDir, agent.adapter, {
+      'suites.add': () => {
+        throw new Error(refused);
+      },
+    });
+    const service = createChatService(fake.context);
+    await service['chat.send']({ chatId: 'app', text: 'hello' });
+    await fake.idle();
+    expect(await fake.tool('suites_add').run({ path: '/Users/sam/Documents/notes' }, new AbortController().signal)).toBe(CONFIRM_REPLY);
+    const card = fake.items().findLast((item) => item.type === 'confirm') as Extract<ChatItem, { type: 'confirm' }>;
+    await service['chat.answer']({ chatId: 'app', requestId: card.requestId, answer: { type: 'confirm', ok: true } });
+    const states = fake.items().filter((item): item is Extract<ChatItem, { type: 'confirm' }> => item.type === 'confirm' && item.requestId === card.requestId).map((item) => item.state);
+    expect(states).toEqual(['pending', 'failed']);
+    expect(fake.items().findLast((item) => item.type === 'confirm')).toMatchObject({ state: 'failed', error: refused, title: 'Add notes to your AI Suites' });
+  });
+
   it('runs a deleting action only after the user confirms it, and tells the agent', async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
     const agent = fakeAdapter();

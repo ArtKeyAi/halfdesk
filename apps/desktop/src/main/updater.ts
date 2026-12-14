@@ -73,9 +73,11 @@ function linuxPackage(): 'appimage' | 'deb' | null {
  */
 const userAgent = () => `Halfdesk/${app.getVersion()} (${process.platform})`;
 
+/** The same partition and options electron-updater opens (`getNetSession`), so this is the session it uses. */
+const updatesSession = () => session.fromPartition('electron-updater', { cache: false });
+
 function keepRequestsPrivate(): void {
-  // The same partition and options electron-updater opens (`getNetSession`), so this is the session it uses.
-  const updates = session.fromPartition('electron-updater', { cache: false });
+  const updates = updatesSession();
   const agent = userAgent();
   updates.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers: Record<string, string> = {};
@@ -165,21 +167,41 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   }
 
   /**
-   * The quick check reads the feed file with Node's own HTTP, as curl does: about a second where electron-updater's
-   * check took 10–18 s on a test Mac (0.8 s on Linux, same feed). Only when the feed offers something newer, or the
-   * quick read fails, does electron-updater's full check run (the staged rollout, the download's details, the errors).
-   * Same privacy as the updater's own requests: the version and system in the User-Agent, no id, no cookie.
+   * The quick check reads the feed file twice at once, with Node's own HTTP (as curl does) and with Electron's network
+   * in the updater's private session, and takes the first answer: on the test Mac the first check after a launch still
+   * took 13–17 s although the feed answered within 2 s, and later ones about 1 s, so neither stack is trusted to be the
+   * quick one. Only when the feed offers something newer, or both reads fail, does electron-updater's full check run
+   * (the staged rollout, the download's details, the errors). Same privacy as the updater's own requests: the version
+   * and system in the User-Agent, no id, no cookie. The log says which read answered, and how fast.
    */
   async function quickCheckSaysNone(): Promise<boolean> {
+    const url = new URL(feedFile(process.platform, process.arch), feed()).toString();
+    const stop = new AbortController();
+    const init: RequestInit = {
+      headers: { 'User-Agent': userAgent(), 'Cache-Control': 'no-cache' },
+      signal: AbortSignal.any([stop.signal, AbortSignal.timeout(QUICK_CHECK_MS)]),
+    };
+    const started = Date.now();
+    const read = async (via: string, get: (input: string, options: RequestInit) => Promise<Response>) => {
+      const response = await get(url, init);
+      if (!response.ok) throw new Error(`${via}: HTTP ${response.status}`);
+      const none = feedOffersNothing((await response.text()).slice(0, 200_000), app.getVersion());
+      if (none === null) throw new Error(`${via}: the feed names no version`);
+      return { none, via };
+    };
     try {
-      const response = await fetch(new URL(feedFile(process.platform, process.arch), feed()), {
-        headers: { 'User-Agent': userAgent(), 'Cache-Control': 'no-cache' },
-        signal: AbortSignal.timeout(QUICK_CHECK_MS),
-      });
-      if (!response.ok) return false;
-      return feedOffersNothing((await response.text()).slice(0, 200_000), app.getVersion()) === true;
-    } catch {
+      const { none, via } = await Promise.any([
+        read('Node', (input, options) => fetch(input, options)),
+        read('Electron', (input, options) => updatesSession().fetch(input, options)),
+      ]);
+      console.log(`[updater] Quick check answered by ${via} in ${Date.now() - started} ms: ${none ? 'up to date' : 'a newer version is listed'}.`);
+      return none;
+    } catch (error) {
+      const reasons = error instanceof AggregateError ? error.errors.map((each: unknown) => (each as Error).message).join('; ') : (error as Error).message;
+      console.warn(`[updater] Quick check failed after ${Date.now() - started} ms (${reasons}); the full check runs.`);
       return false;
+    } finally {
+      stop.abort();
     }
   }
 

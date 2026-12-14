@@ -751,6 +751,9 @@ export function createChatService(
   async function answerConfirm(chat: Chat, requestId: string, ok: boolean, always: boolean, picked?: PermissionMode): Promise<void> {
     const { always: offered, ...item } = pendingCard(chat, 'confirm', requestId);
     const action = chat.meta.pending[requestId];
+    // Answered already and still running (the card stays pending until it worked): a second Confirm changes nothing.
+    // A card whose call was lost can still be cancelled.
+    if (!action && ok) throw new Error('That card was answered already.');
     // The mode chooser's pick goes into the call; no pick keeps the card's own (Auto unless the user asked for another).
     if (action && item.mode) {
       item.mode = picked ?? item.mode;
@@ -765,7 +768,6 @@ export function createChatService(
     }
     // Only a card that offered "Always allow this" remembers it.
     const chosen = always && offered === true;
-    add(chat, { ...item, state: 'confirmed', ...(chosen ? { always: true } : {}), at: now() });
     if (chosen) {
       // The rule covers every call of this kind, so it's named by the kind ("Deleting keys"), not this card's title.
       await remember(context, chat.suiteId, actionRule(action.method as Method)).catch((error: unknown) =>
@@ -773,12 +775,15 @@ export function createChatService(
       );
     }
     try {
+      // The card says Confirmed (or Added) once it worked; until then its button shows the work going on.
       await runAsUser(chat, action.method as Method, action.params);
+      add(chat, { ...item, state: 'confirmed', ...(chosen ? { always: true } : {}), at: now() });
       notice(chat, 'info', `Done: ${action.title}.`);
       chat.meta.notes.push(`The user confirmed, and it is done: ${action.title}.`);
     } catch (error) {
       const message = (error as Error).message;
-      notice(chat, 'error', `Couldn't finish "${action.title}": ${message}`);
+      // The card itself turns to the failure: it never stays on "Confirmed" (or "Added") for something that didn't happen.
+      add(chat, { ...item, state: 'failed', error: message.slice(0, 2_000), ...(chosen ? { always: true } : {}), at: now() });
       chat.meta.notes.push(`The user confirmed "${action.title}", but it failed: ${message}`);
     }
     await saveMeta(chat);

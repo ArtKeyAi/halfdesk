@@ -38,6 +38,7 @@ import {
 import { actionInfo, loadSuite, parseManifest, setTopLevelBlock } from '@halfdesk/suite';
 import { z } from 'zod';
 import { appLevel } from '../ask';
+import { readRefusal } from '../paths';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { UPSTREAM_REF, UndoConflictError, openCheckpoints } from '../suites/checkpoints';
@@ -499,7 +500,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     job.running = drive(job, want, original)
       .catch((error: unknown) => {
         if (job.info.status === 'discarded') return;
-        fail(job, job.abort.signal.aborted ? 'The import was stopped.' : (error as Error).message);
+        fail(job, job.abort.signal.aborted ? 'The import was stopped.' : (readRefusal(error) ?? (error as Error).message));
       })
       .finally(() => {
         job.choose = null;

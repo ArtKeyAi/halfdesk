@@ -23,6 +23,19 @@ export function Answered({ icon: Icon, verb, children, className }: { icon: type
   );
 }
 
+/** A confirmed card whose action didn't work: what it was, and why, so it never reads as done. */
+function FailedAnswer({ verb, title, error }: { verb: string; title: string; error: string | undefined }) {
+  return (
+    <div role="alert" className="flex min-w-0 items-start gap-2 py-0.5 text-caption text-fg-secondary">
+      <StatusDot tone="failed" className="mt-[5px] shrink-0" />
+      <p className="min-w-0 [overflow-wrap:anywhere]">
+        <span className="text-fg">{verb}</span> · {title}
+        {error && <span className="mt-0.5 block">{error}</span>}
+      </p>
+    </div>
+  );
+}
+
 export function FailedLine({ children }: { children: string }) {
   return (
     <p role="alert" className="mr-auto min-w-0 flex-1 text-caption text-fg-secondary [overflow-wrap:anywhere]">
@@ -53,6 +66,7 @@ function RiskCard({ part }: { part: Extract<ChatPart, { type: 'confirm' }> }) {
   const local = answer?.type === 'confirm' ? answer : null;
 
   if (part.state === 'confirmed') return <Answered icon={Check} verb={part.always ? 'Always allowed' : 'Confirmed'}>{part.title}</Answered>;
+  if (part.state === 'failed') return <FailedAnswer verb="Didn’t work" title={part.title} error={part.error} />;
   if (part.state === 'cancelled') return <Answered icon={Minus} verb="Cancelled">{part.title}</Answered>;
 
   const sending = local?.sending ?? null;
@@ -105,7 +119,9 @@ function AddSuiteCard({ part, mode }: { part: Extract<ChatPart, { type: 'confirm
   const answer = answers.get(part.requestId);
   const local = answer?.type === 'confirm' ? answer : null;
 
-  if (part.state === 'confirmed') return <Answered icon={Check} verb="Added">{`${part.title.replace(/^Add /, '').replace(/ to your AI Suites$/, '')}, in ${modeLabel(mode)}`}</Answered>;
+  const name = part.title.replace(/^Add /, '').replace(/ to your AI Suites$/, '');
+  if (part.state === 'confirmed') return <Answered icon={Check} verb="Added">{`${name}, in ${modeLabel(mode)}`}</Answered>;
+  if (part.state === 'failed') return <FailedAnswer verb="Couldn’t add" title={name} error={part.error} />;
   if (part.state === 'cancelled') return <Answered icon={Minus} verb="Cancelled">{part.title}</Answered>;
 
   const sending = local?.sending ?? null;

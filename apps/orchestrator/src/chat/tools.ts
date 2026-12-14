@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { servicesTools } from './services-tools';
 import { siteTools } from './site-tools';
 import {
@@ -551,7 +551,8 @@ function folderSuiteName(path: string): string {
   } catch {
     // No suite.yaml (an AGENTS.md suite) or not readable: the folder's name says it.
   }
-  return basename(path.replace(/[\\/]+$/, '')) || 'this suite';
+  // Either separator: a Windows path typed on Linux or macOS still names its folder.
+  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'this suite';
 }
 
 /** M9: a call the user can undo from its Done line. */

@@ -157,19 +157,22 @@ function useCenteredBar(centered: boolean) {
     const measure = () => {
       // A name that truncates holds at most SHRINK_ROOM of the left side, so it gives way before the box goes under
       // 240px, and at most NAME_FLOOR once the box would be under USABLE_BOX.
+      // Fractional widths, rounded up with a pixel to spare: when the box takes all the free space, the left column is
+      // exactly this wide, and a rounded-down reservation cut "SEO Studio" to "SEO Stu…" by a fraction of a pixel.
       const name = start.querySelector<HTMLElement>('[data-bar-shrink]');
-      const rest = name ? start.offsetWidth - name.offsetWidth : start.offsetWidth;
-      const room = (most: number) => rest + (name ? Math.min(name.scrollWidth, most) : 0);
+      const width = (element: HTMLElement) => element.getBoundingClientRect().width;
+      const rest = name ? width(start) - width(name) : width(start);
+      const room = (most: number) => Math.ceil(rest + (name ? Math.min(name.scrollWidth + 1, most) : 0)) + 1;
       const labels = [...end.querySelectorAll<HTMLElement>('[data-bar-label]')];
       const compact = bar.hasAttribute('data-compact');
       if (!compact) labelRoom.current = labels.reduce((sum, label) => sum + label.offsetWidth + LABEL_EXTRA, 0);
-      const labelled = end.offsetWidth + (compact ? labelRoom.current : 0);
+      const labelled = Math.ceil(width(end)) + (compact ? labelRoom.current : 0);
       const style = getComputedStyle(bar);
-      const width = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const next = labels.length > 0 && boxWidth(width, room(SHRINK_ROOM), labelled) < LABELLED_BOX;
+      const content = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const next = labels.length > 0 && boxWidth(content, room(SHRINK_ROOM), labelled) < LABELLED_BOX;
       // The width the buttons will have once the labels follow `next`, so the columns are right in this frame.
       const buttons = next ? labelled - labelRoom.current : labelled;
-      const reserved = boxWidth(width, room(SHRINK_ROOM), buttons) < USABLE_BOX ? room(NAME_FLOOR) : room(SHRINK_ROOM);
+      const reserved = boxWidth(content, room(SHRINK_ROOM), buttons) < USABLE_BOX ? room(NAME_FLOOR) : room(SHRINK_ROOM);
       bar.toggleAttribute('data-compact', next);
       bar.style.setProperty('--bar-left', `${reserved}px`);
       bar.style.setProperty('--bar-right', `${buttons}px`);
@@ -179,13 +182,18 @@ function useCenteredBar(centered: boolean) {
     observer.observe(bar);
     observer.observe(start);
     observer.observe(end);
-    // A title part that arrives later (Continue setup once setup loads, Rebuilding) overflows the capped left side
-    // without resizing it, so its arrival measures again too.
+    // A title part that arrives or changes later (Continue setup once setup loads, Rebuilding, the name or the mode's
+    // text) overflows the capped left side without resizing it, so it measures again too, as does a font that finishes
+    // loading after the first measure.
     const mutations = new MutationObserver(measure);
-    mutations.observe(start, { childList: true, subtree: true });
+    mutations.observe(start, { childList: true, subtree: true, characterData: true });
+    const fonts = document.fonts;
+    fonts.addEventListener('loadingdone', measure);
+    void fonts.ready.then(measure);
     return () => {
       observer.disconnect();
       mutations.disconnect();
+      fonts.removeEventListener('loadingdone', measure);
       bar.removeAttribute('data-compact');
     };
   }, [centered]);

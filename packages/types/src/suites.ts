@@ -828,7 +828,9 @@ export const ChatItem = z.discriminatedUnion('type', [
     requestId: z.string(),
     title: z.string(),
     detail: z.string().nullable(),
-    state: z.enum(['pending', 'confirmed', 'cancelled']),
+    /** `failed`: confirmed, but what it confirmed didn't work (`error` says why); the card never shows it as done. */
+    state: z.enum(['pending', 'confirmed', 'cancelled', 'failed']),
+    error: z.string().optional(),
     /** M9: the card offers "Always allow this" (remembered for the suite, or the app chat); on a confirmed card, it was chosen. */
     always: z.boolean().optional(),
     /**

@@ -150,7 +150,7 @@ function Settings() {
           </h2>
           <p className="mt-0.5 text-body text-fg-secondary">
             {tray
-              ? `Halfdesk keeps running in the tray when you close the window. Quit from the tray menu or with ${quitKeys}.`
+              ? `Halfdesk keeps running in the ${trayName} when you close the window. Quit from the ${trayName} menu or with ${quitKeys}.`
               : `Halfdesk keeps running in the background when you close the window, so your schedules still fire. Your desktop shows no tray icons: open it again from the app menu, and quit here or with ${quitKeys}.`}
           </p>
 
