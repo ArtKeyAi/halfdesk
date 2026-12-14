@@ -40,6 +40,12 @@
 
 <br>
 
+https://github.com/user-attachments/assets/65dfb5fe-8e1a-483b-ad06-2669ad097804
+
+<p align="center"><sub>35 seconds, no sound. The video shows Video Studio. Halfdesk runs SEO Studio, Sales Desk, Legal Desk and Finance Desk the same way, or any Claude Code, Codex or Cowork plugin, skill or MCP repo you import.</sub></p>
+
+<br>
+
 <p align="center">
   <img src=".github/assets/hero.png" width="100%" alt="SEO Studio in Halfdesk: Domain Rating, links won, posts published and keywords in the top 10, quick actions such as Find keywords and Audit site, and a list of what needs you, with a Describe a change box at the top">
 </p>
