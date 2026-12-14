@@ -1,5 +1,5 @@
 import { PROVIDER_PRESETS, type ProviderPreset } from '@halfdesk/agents';
-import type { AgentInfo, ModelInfo, ProviderDefaults, ProviderInfo, ProvidersState } from '@halfdesk/types';
+import type { AgentInfo, ModelInfo, ProviderDefaults, ProviderInfo, ProvidersState, SlotModels } from '@halfdesk/types';
 import type { SavedProvider, Settings } from '../settings';
 import { CUSTOM_PREFIX } from './saved';
 import { effectiveSlots, slotDefaults } from './slots';
@@ -18,8 +18,10 @@ export interface StateInput {
   storedKeys: Set<string>;
   /** The providers' default models now (bundled, or the server's newer copy). */
   defaults: ProviderDefaults;
-  /** The provider last Used, and the person's own slots. */
+  /** The provider last Used. */
   use: Settings['providerUse'];
+  /** Each provider's own choices from its Use dialog. */
+  own: (providerId: string) => SlotModels;
 }
 
 function hostOf(url: string): string | null {
@@ -36,13 +38,13 @@ const missingKey = (keyName: string) => `The key ${keyName} isn't stored any mor
  * What the Model providers page and the chat see: local servers first, then presets (connected ones first, each group
  * in the table's order), then the user's custom providers in the order they were added.
  */
-export function providersState({ saved, installed, engine, downloadError, unreachable, storedKeys, defaults: table, use }: StateInput): ProvidersState {
+export function providersState({ saved, installed, engine, downloadError, unreachable, storedKeys, defaults: table, use, own }: StateInput): ProvidersState {
   const find = (id: string) => saved.find((item) => item.id === id);
   const modelsOf = (id: string) => (engine?.models ?? []).filter((model) => model.provider === id);
-  /** A provider's slots: its defaults, and the person's own choices over them when it's the one Used. */
+  /** A provider's slots: its defaults, and the person's own choices for it over them, whether or not it's in use. */
   const slotsOf = (id: string, models: ModelInfo[]): Pick<ProviderInfo, 'slots' | 'defaults'> => {
     const defaults = slotDefaults(id, models, table);
-    return { defaults, slots: use?.providerId === id ? effectiveSlots(defaults, use.models, models) : defaults };
+    return { defaults, slots: effectiveSlots(defaults, own(id), models) };
   };
   const keyError = (item: SavedProvider | undefined) => (item?.keyName && !storedKeys.has(item.keyName) ? missingKey(item.keyName) : null);
 

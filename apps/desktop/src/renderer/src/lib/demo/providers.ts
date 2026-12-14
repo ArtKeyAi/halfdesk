@@ -273,16 +273,17 @@ export function providersDemo(
   const worst = fixture === 'worst';
   let state = initial(fixture);
   let firstList = true;
-  /** The provider last Used, and the slots set away from their default. */
-  let use: { providerId: string; models: SlotModels } | null = null;
+  /** The provider last Used, and each provider's slots set away from their default. */
+  let inUseId: string | null = null;
+  const choices: Record<string, SlotModels> = {};
 
   /** The state with each provider's slots, and the one in use. */
   const shown = (): ProvidersState => {
     const providers = state.providers.map((provider) => {
       const defaults = demoDefaults(provider.models);
-      return { ...provider, defaults, slots: use?.providerId === provider.id ? { ...defaults, ...use.models } : defaults };
+      return { ...provider, defaults, slots: { ...defaults, ...choices[provider.id] } };
     });
-    const inUse = use && providers.some((provider) => provider.id === use?.providerId && provider.connected) ? use.providerId : null;
+    const inUse = providers.some((provider) => provider.id === inUseId && provider.connected) ? inUseId : null;
     return structuredClone({ ...state, providers, inUse });
   };
 
@@ -352,7 +353,8 @@ export function providersDemo(
       if (!found?.connected) throw new Error('That provider isn’t connected any more.');
       const own: SlotModels = {};
       for (const [slot, id] of Object.entries({ ...found.slots, ...models }) as Array<[keyof SlotModels, string]>) if (id !== found.defaults[slot]) own[slot] = id;
-      use = { providerId, models: own };
+      choices[providerId] = own;
+      inUseId = providerId;
       engine.update({ isDefault: true });
       return publish();
     }) as Handler,

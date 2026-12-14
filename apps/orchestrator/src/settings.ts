@@ -52,11 +52,16 @@ export const Settings = z.object({
   /** M6f: the model providers on the app's engine. Absent before M6f. */
   modelProviders: z.array(SavedProvider).optional(),
   /**
-   * The provider last Used (its Use dialog), and the slots the person set to another model than the default: the rest
-   * follow the defaults, so a newer default reaches them. Absent: none was Used, and routing picks among every
-   * connected provider's models.
+   * The provider last Used (its Use dialog). Absent: none was Used, and routing picks among every connected provider's
+   * models. `models`: its own choices as saved before they were kept per provider (read through `ownOf`).
    */
-  providerUse: z.object({ providerId: ProviderId, models: SlotModels }).optional(),
+  providerUse: z.object({ providerId: ProviderId, models: SlotModels.optional() }).optional(),
+  /**
+   * Each provider's own choices from its Use dialog: the slots set to another model than the default (the rest follow
+   * the defaults, so a newer default reaches them). Kept per provider, so Using another and coming back restores them;
+   * only the provider in use drives routing.
+   */
+  providerChoices: z.record(ProviderId, SlotModels).optional(),
   /** "Let other agents control Halfdesk" (2026-12-10): off unless you turned it on. */
   agentAccess: z.object({ on: z.boolean() }).optional(),
   /**

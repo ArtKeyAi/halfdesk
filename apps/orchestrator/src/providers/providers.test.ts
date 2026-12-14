@@ -86,6 +86,7 @@ describe('model providers', () => {
       storedKeys: new Set(['ZHIPU_API_KEY']),
       defaults: BUNDLED_PROVIDER_DEFAULTS,
       use: undefined,
+      own: () => ({}),
     });
     expect(state.providers.slice(0, 3).map((item) => item.id)).toEqual(['ollama', 'lmstudio', 'zai']);
     expect(state.providers.at(-1)).toMatchObject({ id: 'custom-acme', kind: 'custom', description: 'api.acme.test', needsKey: true, connected: true });

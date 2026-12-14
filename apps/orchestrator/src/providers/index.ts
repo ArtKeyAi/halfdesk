@@ -7,7 +7,7 @@ import type { SavedProvider } from '../settings';
 import type { DefaultsFeed } from './defaults-feed';
 import { discoverModels } from './discover';
 import { customId, endpointsOf, kindOf, migrateProviders, savedProviders } from './saved';
-import { ownChoices } from './slots';
+import { ownChoices, ownOf, withoutProvider, withUse } from './slots';
 import { providersState } from './state';
 
 /**
@@ -67,6 +67,7 @@ export function createProviders(
       storedKeys: storedKeys(),
       defaults: defaults.current(),
       use: settings.get().providerUse,
+      own: (id) => ownOf(settings.get(), id),
     });
   }
 
@@ -177,9 +178,10 @@ export function createProviders(
         if (!listed.has(full)) throw new Error(`${provider.name} doesn't list the model "${id}". Its models are in providers_list.`);
         chosen[slot] = full;
       }
-      // A slot left out keeps the model it runs now; one set to its default follows the default from now on.
+      // A slot left out keeps the model it runs now; one set to its default follows the default from now on. Every
+      // other provider keeps its own choices, so Using it again restores them.
       const own = ownChoices({ ...provider.slots, ...chosen }, provider.defaults);
-      await settings.update((current) => ({ ...current, defaultAgent: 'opencode', providerUse: { providerId, models: own } }));
+      await settings.update((current) => withUse(current, providerId, own));
       registry.changed();
       context.emit({ name: 'models.changed', payload: {} });
       return changed();
@@ -215,8 +217,8 @@ export function createProviders(
     'providers.remove': async ({ providerId }) => {
       if (!saved().some((item) => item.id === providerId)) return state();
       await update((current) => current.filter((item) => item.id !== providerId));
-      // The provider in use goes with it: routing picks among the other providers' models again.
-      if (settings.get().providerUse?.providerId === providerId) await settings.update(({ providerUse: _gone, ...current }) => current);
+      // Its choices go with it, and so does it as the provider in use: routing picks among the other providers' models.
+      await settings.update((current) => withoutProvider(current, providerId));
       return afterChange();
     },
 

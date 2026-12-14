@@ -69,6 +69,32 @@ export function ownChoices(chosen: SlotModels, defaults: SlotModels): SlotModels
   return own;
 }
 
+/**
+ * A provider's own choices: its entry in `providerChoices`, else, in settings saved before choices were kept per
+ * provider, `providerUse.models` when it was the one in use.
+ */
+export function ownOf(settings: Settings, providerId: string): SlotModels {
+  const use = settings.providerUse;
+  return settings.providerChoices?.[providerId] ?? (use?.providerId === providerId ? (use.models ?? {}) : {});
+}
+
+/**
+ * Settings after a Use: this provider in use with its own choices, every other provider's choices kept (an old
+ * `providerUse.models` moves into `providerChoices`).
+ */
+export function withUse(settings: Settings, providerId: string, own: SlotModels): Settings {
+  const before = settings.providerUse;
+  const kept = before?.models && !settings.providerChoices?.[before.providerId] ? { [before.providerId]: before.models } : {};
+  return { ...settings, defaultAgent: 'opencode', providerUse: { providerId }, providerChoices: { ...kept, ...settings.providerChoices, [providerId]: own } };
+}
+
+/** Settings after a provider is removed: its choices go, and so does it as the provider in use. */
+export function withoutProvider(settings: Settings, providerId: string): Settings {
+  const { [providerId]: _gone, ...choices } = settings.providerChoices ?? {};
+  const { providerUse, ...rest } = settings;
+  return { ...rest, ...(providerUse && providerUse.providerId !== providerId ? { providerUse } : {}), providerChoices: choices };
+}
+
 /** The engine's model ids of one provider. */
 export const providerModels = (engineModels: ModelInfo[], providerId: string) => engineModels.filter((model) => model.provider === providerId);
 
@@ -81,5 +107,5 @@ export function engineSlots(settings: Settings, engineModels: ModelInfo[], table
   if (!use) return null;
   const models = providerModels(engineModels, use.providerId);
   if (models.length === 0) return null;
-  return effectiveSlots(slotDefaults(use.providerId, models, table), use.models, models);
+  return effectiveSlots(slotDefaults(use.providerId, models, table), ownOf(settings, use.providerId), models);
 }

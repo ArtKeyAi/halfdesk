@@ -127,11 +127,14 @@ describe('providers.use', () => {
   function setup(initial: Partial<Settings> = {}) {
     let settings: Settings = {
       ...defaultSettings(),
-      modelProviders: [{ id: 'custom-fake', name: 'Fake', baseUrl: 'http://127.0.0.1:9/v1', keyName: null, models: [{ id: 'big', strength: null }, { id: 'small', strength: null }] }],
+      modelProviders: [
+        { id: 'custom-fake', name: 'Fake', baseUrl: 'http://127.0.0.1:9/v1', keyName: null, models: [{ id: 'big', strength: null }, { id: 'small', strength: null }] },
+        { id: 'custom-other', name: 'Other', baseUrl: 'http://127.0.0.1:10/v1', keyName: null, models: [{ id: 'one', strength: null }, { id: 'two', strength: null }] },
+      ],
       ...initial,
     };
     const store: SettingsStore = { get: () => settings, update: async (change) => (settings = change(settings)) };
-    const models = [model('custom-fake', 'big'), model('custom-fake', 'small')];
+    const models = [model('custom-fake', 'big'), model('custom-fake', 'small'), model('custom-other', 'one'), model('custom-other', 'two')];
     const engine = () => ({ id: 'opencode', installed: true, error: null, models, isDefault: settings.defaultAgent === 'opencode' }) as unknown as AgentInfo;
     const events: string[] = [];
     const context = {
@@ -144,15 +147,17 @@ describe('providers.use', () => {
       call: async () => ({}),
     } as unknown as ServiceContext;
     const providers = createProviders(context, { fetch: (async () => new Response('{"data":[]}')) as unknown as typeof fetch });
-    return { providers, settings: () => settings, events };
+    return { providers, settings: () => settings, events, models };
   }
+  const slotsOf = (state: { providers: Array<{ id: string; slots: object }> }, id: string) => state.providers.find((item) => item.id === id)?.slots;
 
   it('makes the providers the default, one model in two slots, and keeps only what differs from the default', async () => {
     const { providers, settings, events } = setup();
     const state = await providers['providers.use']({ providerId: 'custom-fake', models: { strong: 'custom-fake/small', chat: 'small' } });
     expect(settings().defaultAgent).toBe('opencode');
     // The defaults are its first model; "small" (by the provider's own id too) differs in two slots.
-    expect(settings().providerUse).toEqual({ providerId: 'custom-fake', models: { chat: 'custom-fake/small', strong: 'custom-fake/small' } });
+    expect(settings().providerUse).toEqual({ providerId: 'custom-fake' });
+    expect(settings().providerChoices).toEqual({ 'custom-fake': { chat: 'custom-fake/small', strong: 'custom-fake/small' } });
     expect(state.inUse).toBe('custom-fake');
     expect(state.providers.find((item) => item.id === 'custom-fake')?.slots).toEqual({
       chat: 'custom-fake/small',
@@ -163,12 +168,42 @@ describe('providers.use', () => {
     expect(events).toEqual(expect.arrayContaining(['agents.changed', 'models.changed', 'providers.changed']));
     // A slot left out keeps its model.
     await providers['providers.use']({ providerId: 'custom-fake', models: { fast: 'custom-fake/small' } });
-    expect(settings().providerUse?.models).toEqual({ chat: 'custom-fake/small', strong: 'custom-fake/small', fast: 'custom-fake/small' });
+    expect(settings().providerChoices?.['custom-fake']).toEqual({ chat: 'custom-fake/small', strong: 'custom-fake/small', fast: 'custom-fake/small' });
 
     await expect(providers['providers.use']({ providerId: 'custom-fake', models: { fast: 'other/model' } })).rejects.toThrow(/doesn't list the model "other\/model"/);
     await expect(providers['providers.use']({ providerId: 'openrouter', models: {} })).rejects.toThrow(/isn't connected/);
     // Removing the provider in use forgets it.
     await providers['providers.remove']({ providerId: 'custom-fake' });
     expect(settings().providerUse).toBeUndefined();
+    expect(settings().providerChoices).toEqual({});
+  });
+
+  it("keeps each provider's own choices, so Using another and coming back restores them; only the one in use routes", async () => {
+    const { providers, settings, models } = setup();
+    await providers['providers.use']({ providerId: 'custom-fake', models: { chat: 'custom-fake/small', fast: 'custom-fake/small' } });
+    const other = await providers['providers.use']({ providerId: 'custom-other', models: { strong: 'custom-other/two' } });
+    expect(other.inUse).toBe('custom-other');
+    // The provider no longer in use still shows its own choices, for its dialog.
+    expect(slotsOf(other, 'custom-fake')).toEqual({ chat: 'custom-fake/small', standard: 'custom-fake/big', strong: 'custom-fake/big', fast: 'custom-fake/small' });
+    expect(engineSlots(settings(), models, table({}))).toEqual({ chat: 'custom-other/one', standard: 'custom-other/one', strong: 'custom-other/two', fast: 'custom-other/one' });
+
+    // Back: the dialog sends what it shows, and the earlier choices route again.
+    const back = await providers['providers.use']({ providerId: 'custom-fake', models: slotsOf(other, 'custom-fake') as Record<string, string> });
+    expect(back.inUse).toBe('custom-fake');
+    expect(engineSlots(settings(), models, table({}))).toEqual({ chat: 'custom-fake/small', standard: 'custom-fake/big', strong: 'custom-fake/big', fast: 'custom-fake/small' });
+    expect(settings().providerChoices).toEqual({
+      'custom-fake': { chat: 'custom-fake/small', fast: 'custom-fake/small' },
+      'custom-other': { strong: 'custom-other/two' },
+    });
+    expect(slotsOf(back, 'custom-other')).toMatchObject({ strong: 'custom-other/two' });
+  });
+
+  it('reads choices saved before they were kept per provider, and keeps them when another is Used', async () => {
+    const { providers, settings } = setup({ defaultAgent: 'opencode', providerUse: { providerId: 'custom-fake', models: { chat: 'custom-fake/small' } } });
+    const before = await providers['providers.list']({});
+    expect(slotsOf(before, 'custom-fake')).toMatchObject({ chat: 'custom-fake/small' });
+    await providers['providers.use']({ providerId: 'custom-other', models: {} });
+    expect(settings().providerUse).toEqual({ providerId: 'custom-other' });
+    expect(settings().providerChoices).toEqual({ 'custom-fake': { chat: 'custom-fake/small' }, 'custom-other': {} });
   });
 });
