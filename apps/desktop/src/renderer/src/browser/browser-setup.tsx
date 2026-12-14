@@ -72,6 +72,8 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
   const [error, setError] = useState<{ where: Where; text: string } | null>(null);
   const [opened, setOpened] = useState(false);
   const [codeOpen, setCodeOpen] = useState(false);
+  // While the store approves the listing, the extension can still be loaded from this computer (the owner's own tests).
+  const [byHand, setByHand] = useState(false);
   const step = status ? currentStep(status) : -1;
   // The extension is there but hasn't said hello: after a while, the step asks (quietly) whether it's turned on.
   const slow = useAfter(step === 0 && status?.extension === true, HELLO_HINT_MS);
@@ -186,10 +188,21 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
           }
         >
           {(step === 0 || reconnect) && storeWaiting && (
-            // In place of "Add to …", whose store page is blank until Google approves the listing. Never a wall.
+            // In place of "Add to …", whose store page is blank until Google approves the listing. Never a wall: the
+            // copy in this build can be loaded by hand meanwhile.
             <Notice icon={Clock} className="mt-2">
               The Halfdesk extension is waiting for Chrome Web Store approval. Suites work without your browser until then.
+              {folder && !byHand && (
+                <button type="button" className="mt-1 block text-caption text-fg-secondary underline underline-offset-2 hover:text-fg" onClick={() => setByHand(true)}>
+                  Load it by hand instead
+                </button>
+              )}
             </Notice>
+          )}
+          {(step === 0 || reconnect) && storeWaiting && byHand && folder && (
+            <div className="appear">
+              <LoadSteps browser={status.browser} address={extensionsPage} folder={folder} />
+            </div>
           )}
           {(step === 0 || reconnect) &&
             !storeUrl &&

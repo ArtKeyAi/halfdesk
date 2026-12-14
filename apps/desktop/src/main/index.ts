@@ -193,7 +193,7 @@ if (updateSelfTest) {
 
   void app.whenReady().then(async () => {
     // Once ready: Electron sets its default menu then, unless one is set already (null counts as none).
-    setAppMenu({ showShortcuts: () => windows.showMain(undefined, 'shortcuts') });
+    setAppMenu({ showShortcuts: () => windows.showMain(undefined, 'shortcuts'), showSettings: () => windows.showMain(undefined, 'settings') });
     // macOS, first start from the disk image: offer to move to Applications before anything starts. Moving quits and
     // opens Halfdesk again from there.
     if (await offerMoveToApplications(settings, startsHidden(process.argv))) return;

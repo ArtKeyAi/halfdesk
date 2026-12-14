@@ -1,8 +1,9 @@
-import type { ToolKind } from '@halfdesk/types';
+import type { AgentId, ToolKind } from '@halfdesk/types';
 import { Ban, Check, CircleCheck, CircleHelp, CircleMinus, FileText, Globe, Pencil, Search, SquareTerminal, Wrench, X, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn, formatCount, formatUsd, Notice, Spinner, StatusDot } from '@halfdesk/ui';
 import type { LogItem, SessionLog } from '@/agents/session-log';
+import { useCostRule } from '@/lib/cost';
 
 /**
  * What an agent said and did, item by item: its text, its thinking, its tools and its errors. Shared by an agent's
@@ -75,12 +76,14 @@ export function ToolRow({ title, kind, status }: { title: string; kind: ToolKind
 }
 
 /** How a turn ended, with its tokens and cost when the agent reported them. */
-export function TurnEnd({ end, usage }: { end: NonNullable<SessionLog['end']>; usage: SessionLog['usage'] }) {
+export function TurnEnd({ end, usage, agentId }: { end: NonNullable<SessionLog['end']>; usage: SessionLog['usage']; agentId?: AgentId }) {
+  // A dollar figure only where it's charged (an API key); on a subscription it's an API-price equivalent.
+  const costShown = useCostRule()(agentId ? [agentId] : null);
   const parts = usage
     ? [
         usage.inputTokens !== null && `${formatCount(usage.inputTokens)} input tokens`,
         usage.outputTokens !== null && `${formatCount(usage.outputTokens)} output`,
-        usage.costUsd !== null && formatUsd(usage.costUsd),
+        costShown && usage.costUsd !== null && formatUsd(usage.costUsd),
       ].filter(Boolean)
     : [];
   const label = end.status === 'completed' ? 'Completed' : end.status === 'interrupted' ? 'Stopped' : 'Failed';

@@ -238,10 +238,16 @@ export function missingText(items: RequirementItem[]): string {
     .join(', ');
 }
 
-/** Why a run can't start, naming what's missing; null when nothing required is. */
+/**
+ * Why a run can't start, naming what's missing; null when nothing required is. A missing program says where Halfdesk
+ * gets it: Environment → Tools installs it with the system's package manager, or opens its download page.
+ */
 export function missingRefusal(items: RequirementItem[]): string | null {
   const missing = items.filter((item) => item.state === 'missing');
-  return missing.length > 0 ? `Connect what this suite needs first: ${missingText(missing)}.` : null;
+  if (missing.length === 0) return null;
+  const tools = missing.filter((item) => item.kind === 'tool');
+  const where = tools.length === 0 ? '' : ` Get ${tools.length === 1 ? 'it' : 'them'} in Halfdesk's Environment → Tools: Install, or its download page.`;
+  return `Connect what this suite needs first: ${missingText(missing)}.${where}`;
 }
 
 /** Refuses a run while anything required is missing: the UI opens onboarding, the chat lists the fixes (`suites.requirements`). */

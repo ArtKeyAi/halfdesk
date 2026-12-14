@@ -30,12 +30,24 @@ const PACKAGES: Record<ToolId, { winget: string; brew: string; apt: string | nul
   node: { winget: 'OpenJS.NodeJS.LTS', brew: 'node', apt: 'nodejs npm' },
 };
 
-/** The command the Install button runs in a visible terminal. The user confirms any prompts there. */
-export function installPlan(id: ToolId, platform: NodeJS.Platform = process.platform): ToolCheck['install'] {
+/** Homebrew's own program, where its installer puts it (Apple silicon, then Intel), else on PATH; null when it isn't here. */
+export function findBrew(exists: (path: string) => boolean = existsSync, onPath: (name: string) => string[] = findOnPath): string | null {
+  return ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find((path) => exists(path)) ?? onPath('brew')[0] ?? null;
+}
+
+/**
+ * The command the Install button runs in a visible terminal. The user confirms any prompts there. macOS: Homebrew, by
+ * its full path (a fresh install isn't always on the shell's PATH yet), only when it's there; otherwise the download
+ * page, since `brew install` without Homebrew only fails.
+ */
+export function installPlan(id: ToolId, platform: NodeJS.Platform = process.platform, brew: () => string | null = findBrew): ToolCheck['install'] {
   const names = PACKAGES[id];
   const url = DOWNLOADS[id];
   if (platform === 'win32') return { manager: 'winget', command: `winget install --id ${names.winget} -e --source winget`, url };
-  if (platform === 'darwin') return { manager: 'brew', command: `brew install ${names.brew}`, url };
+  if (platform === 'darwin') {
+    const program = brew();
+    return program ? { manager: 'brew', command: `${program.includes(' ') ? `"${program}"` : program} install ${names.brew}`, url } : { manager: null, command: null, url };
+  }
   if (platform === 'linux' && names.apt && findOnPath('apt').length > 0) {
     return { manager: 'apt', command: `sudo apt install ${names.apt}`, url };
   }

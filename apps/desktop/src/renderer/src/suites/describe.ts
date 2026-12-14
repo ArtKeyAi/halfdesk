@@ -154,11 +154,14 @@ export function formatTokens(tokens: number): string {
   return `${tokens < 10_000 ? formatCount(tokens) : compact.format(tokens)} tokens`;
 }
 
-/** What a step or run used: "$0.0123 · 38s", or tokens when the agent reports no dollar figure. */
-export function usageParts(usage: Usage | null): string[] {
+/**
+ * What a step or run used: "38s · $0.0123", or tokens when the agent reports no dollar figure, or when `cost` is false
+ * (a subscription, where the figure is only an API-price equivalent: `useCostRule`).
+ */
+export function usageParts(usage: Usage | null, cost = true): string[] {
   if (!usage) return [];
   const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
-  const what = usage.costUsd !== null ? formatUsd(usage.costUsd) : tokens > 0 ? formatTokens(tokens) : null;
+  const what = cost && usage.costUsd !== null ? formatUsd(usage.costUsd) : tokens > 0 ? formatTokens(tokens) : null;
   return [formatDuration(usage.durationMs), ...(what ? [what] : [])];
 }
 
@@ -171,9 +174,9 @@ function figure(costUsd: number | null, tokens: number | null, durationMs: numbe
 }
 
 /** One step's expected agent usage, with where the figure comes from. */
-export function describeEstimate(estimate: CostEstimate | null): string {
+export function describeEstimate(estimate: CostEstimate | null, cost = true): string {
   if (!estimate || estimate.basis === 'none') return 'No estimate yet';
-  const amount = figure(estimate.costUsd, estimate.tokens, estimate.durationMs);
+  const amount = figure(cost ? estimate.costUsd : null, estimate.tokens, estimate.durationMs);
   if (!amount) return 'No estimate yet';
   switch (estimate.basis) {
     case 'sameVersion':
@@ -226,12 +229,12 @@ const sum = (values: Array<number | null>): number | null =>
  * The whole next run's expected agent usage, as a figure and where it comes from. Declared prices are listed apart,
  * never added to it.
  */
-export function describeRunEstimate(estimates: StepEstimate[]): { figure: string | null; basis: string; priced?: boolean } {
+export function describeRunEstimate(estimates: StepEstimate[], cost = true): { figure: string | null; basis: string; priced?: boolean } {
   const none = { figure: null, basis: 'No estimate yet' };
   const known = estimates.filter((step) => step.estimate.basis !== 'none');
   if (known.length === 0) return none;
   const amount = figure(
-    sum(known.map((step) => step.estimate.costUsd)),
+    cost ? sum(known.map((step) => step.estimate.costUsd)) : null,
     sum(known.map((step) => step.estimate.tokens)),
     sum(known.map((step) => step.estimate.durationMs)),
   );
@@ -247,7 +250,7 @@ export function describeRunEstimate(estimates: StepEstimate[]): { figure: string
         : bases.has('olderVersion')
           ? 'From earlier runs. Some agents changed since'
           : 'Partly estimated from similar work';
-  return { figure: `${amount}${partial}`, basis, priced: known.every((step) => step.estimate.costUsd !== null) };
+  return { figure: `${amount}${partial}`, basis, priced: cost && known.every((step) => step.estimate.costUsd !== null) };
 }
 
 /** Joins the suite's folder and an output's relative path with the folder's own separator. */

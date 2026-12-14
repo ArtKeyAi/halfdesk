@@ -39,9 +39,14 @@ export const PLAN_REPLY =
   "Asked the user to approve the plan on one card in the chat; nothing happens until they click Approve all. Then exactly these calls run, in order, stopping at the first that fails. You will get a note with the outcome.";
 export const BUTTONS_REPLY = "The buttons show under your answer. A click is the user's: a call still shows its confirm card if their ask level wants one.";
 
-/** A chat method by its method name or its tool's name. Only the chat's own methods: never `suites.confirmSafety`, `app.*`… */
-function methodOf(given: string): Method {
-  const found = CHAT_METHODS.find((entry) => entry.method === given || toolName(entry.method) === given);
+/**
+ * A chat method by its method name or its tool's name, also as the agent sees it (Claude Code calls an MCP tool
+ * `mcp__<server>__<tool>`: the Mac test's "chat buttons ✗ Failed" before the retry). Only the chat's own methods: never
+ * `suites.confirmSafety`, `app.*`…
+ */
+export function methodOf(given: string): Method {
+  const name = given.trim().replace(/^mcp__.+?__/, '');
+  const found = CHAT_METHODS.find((entry) => entry.method === name || toolName(entry.method) === name);
   if (!found) throw new Error(`${given} isn't one of the chat's calls. Use a tool name from your list, such as keys_delete.`);
   return found.method;
 }

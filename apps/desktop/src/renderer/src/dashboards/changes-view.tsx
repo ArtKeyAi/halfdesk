@@ -21,6 +21,7 @@ import {
   useInstant,
 } from '@halfdesk/ui';
 import { call, errorMessage, listen } from '@/lib/data';
+import { useCostRule } from '@/lib/cost';
 import { labelOn } from '@/agents/models';
 import { usageParts } from '@/suites/describe';
 import { FileDiffView } from '@/suites/review-card';
@@ -148,11 +149,12 @@ function ChangeRow({
   wide: boolean;
   onUndone: (change: SuiteChange) => void;
 }) {
+  const costShown = useCostRule();
   const [filesOpen, setFilesOpen] = useState(false);
   const facts = [
     // M6b: the model's name, never the tier it was asked for.
     change.agentId ? labelOn(change.agentId, change.modelLabel) : null,
-    ...usageParts(change.usage),
+    ...usageParts(change.usage, costShown([change.agentId])),
   ].filter((fact): fact is string => Boolean(fact));
 
   return (

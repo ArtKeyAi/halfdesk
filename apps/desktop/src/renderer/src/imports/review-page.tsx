@@ -9,6 +9,7 @@ import { useTopBarTitle } from '@/lib/top-bar';
 import { useHotkey } from '@/lib/use-hotkey';
 import { modeLabel } from '@/suites/describe';
 import { DEFAULT_MODE, ModeChooser } from '@/suites/mode-chooser';
+import { useCostRule } from '@/lib/cost';
 import { importMark, risksOf, shortLabel, sourceKindLabel } from './describe';
 import { EffortPicker } from '@/agents/effort-picker';
 import { ModelPicker } from '@/agents/model-picker';
@@ -331,6 +332,7 @@ function Review({
 }
 
 function Header({ info, review, onBack }: { info: ImportInfo; review: ImportReview; onBack: (instant: boolean) => void }) {
+  const costShown = useCostRule();
   const facts = [
     sourceKindLabel(review.kind),
     review.version && `Version ${review.version}`,
@@ -339,7 +341,7 @@ function Header({ info, review, onBack }: { info: ImportInfo; review: ImportRevi
   ].filter((fact): fact is string => Boolean(fact));
   const usage = info.usage;
   const readBy = info.agentId
-    ? `Read by ${info.route ? modelOn(info.route) : AGENT_NAMES[info.agentId]}${usage ? ` in ${formatDuration(usage.durationMs)}` : ''}${usage?.costUsd != null ? `, ${formatUsd(usage.costUsd)}` : ''}.`
+    ? `Read by ${info.route ? modelOn(info.route) : AGENT_NAMES[info.agentId]}${usage ? ` in ${formatDuration(usage.durationMs)}` : ''}${usage?.costUsd != null && costShown([info.agentId]) ? `, ${formatUsd(usage.costUsd)}` : ''}.`
     : 'It already held a Halfdesk suite, so no agent read it.';
 
   return (

@@ -2,7 +2,7 @@ import { join, sep } from 'node:path';
 import type { AllowRule, AskLevel } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import { actionRule } from './policy';
-import { PLAN_REPLY, planTools } from './plan-tools';
+import { methodOf, PLAN_REPLY, planTools } from './plan-tools';
 import { cardFor, type Call, type ChatToolHooks } from './tools';
 
 const review = (scripts: object[]) => ({ name: 'Blog', scripts, mcpServers: [], keys: [], outside: [], domains: [], mcpNeeds: [] });
@@ -29,6 +29,15 @@ const runsUndo = ['runs.undo', { suiteId: 'pipe0001' }] as const;
 const importAuto = ['imports.accept', { importId: 'imp00001', mode: 'auto' }] as const;
 const importScripts = ['imports.accept', { importId: 'imp00001', mode: 'manual' }] as const;
 const approveAll = ['suites.update', { suiteId: 'pipe0001', autoApprove: true }] as const;
+
+describe("the chat's buttons and plans", () => {
+  it('take a call by its method, its tool name, or the name the agent sees (mcp__<server>__<tool>)', () => {
+    expect(methodOf('keys.delete')).toBe('keys.delete');
+    expect(methodOf('keys_delete')).toBe('keys.delete');
+    expect(methodOf('mcp__halfdesk__schedules_set_on')).toBe('schedules.setOn');
+    expect(() => methodOf('mcp__halfdesk__app_quit')).toThrow("isn't one of the chat's calls");
+  });
+});
 
 describe('the chat card policy (M9)', () => {
   it('shows only risky cards under "Only for risky things", every card under "Everything" and none under "Nothing"', async () => {

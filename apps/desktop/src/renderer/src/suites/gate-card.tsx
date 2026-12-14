@@ -5,6 +5,7 @@ import { cn, formatAgo, Input, LoadingButton, StatusDot } from '@halfdesk/ui';
 import { Term } from '@/components/term';
 import { RunCost } from './run-cost';
 import { call, errorMessage } from '@/lib/data';
+import { useCostRule } from '@/lib/cost';
 import { describeEstimate, formatPrice, gateKindLabel } from './describe';
 
 /** A per-tool gate (M6d's MCP proxy): `mcp:<server>/<tool>` once per run, or with `#<n>` on every call. */
@@ -78,6 +79,7 @@ export function GateCard({
   approveAll?: ApproveAll;
   onDecided?: (run: RunInfo) => void;
 }) {
+  const costShown = useCostRule();
   const titleId = useId();
   const commentId = useId();
   const consequenceId = useId();
@@ -162,7 +164,7 @@ export function GateCard({
               <>
                 <dt className="text-fg-tertiary">Agent usage</dt>
                 <dd className="text-fg tabular-nums [overflow-wrap:anywhere]">
-                  {gate.estimate?.costUsd != null ? <RunCost agentIds={run.agentId ? [run.agentId] : null}>{describeEstimate(gate.estimate)}</RunCost> : describeEstimate(gate.estimate)}
+                  {gate.estimate?.costUsd != null && costShown([run.agentId]) ? <RunCost agentIds={run.agentId ? [run.agentId] : null}>{describeEstimate(gate.estimate)}</RunCost> : describeEstimate(gate.estimate, costShown([run.agentId]))}
                 </dd>
               </>
             )}

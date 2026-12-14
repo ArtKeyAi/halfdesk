@@ -1,4 +1,5 @@
 import { runElapsedMs, type RunId, type RunInfo, type WorkflowInfo } from '@halfdesk/types';
+import { useCostRule } from '@/lib/cost';
 import { History } from 'lucide-react';
 import { useState } from 'react';
 import { formatDuration } from '@/lib/format';
@@ -26,6 +27,7 @@ export function RunHistory({
   workflows: WorkflowInfo[] | null;
   onPick: (run: RunInfo, fromKeyboard: boolean) => void;
 }) {
+  const costShown = useCostRule();
   const [filter, setFilter] = useState<Filter>('all');
   const now = Date.now();
   if (runs.length === 0) {
@@ -60,7 +62,7 @@ export function RunHistory({
       <ul aria-label="Runs" className="px-2 pb-4">
         {listed.map((run) => {
           const mark = runMarkOf(run);
-          const cost = usageParts(run.usage)[1];
+          const cost = usageParts(run.usage, costShown([run.agentId]))[1];
           const elapsed = runElapsedMs(run, now);
           const current = run.id === shownId;
           const title = runTitle(run, workflows);

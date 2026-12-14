@@ -201,7 +201,7 @@ describe('what a run needs', () => {
     expect(missing).toMatchObject({ code: 'requirements_missing' });
     expect((missing as { message: string }).message).toBe(
       // M11: keys and MCP servers aren't in it: those a run waits for (the next test).
-      'Connect what this suite needs first: halfdesk-test-tool (tool, not found on this computer), templates/issue.md (file, not in the suite folder), helpers (dependencies, not installed).',
+      "Connect what this suite needs first: halfdesk-test-tool (tool, not found on this computer), templates/issue.md (file, not in the suite folder), helpers (dependencies, not installed). Get it in Halfdesk's Environment → Tools: Install, or its download page.",
     );
     // A dashboard's call is refused the same way, with the same code.
     await expect(service.call('runs.start', { suiteId: suite.id, inputs: {} }, { by: 'dashboard' })).rejects.toMatchObject({ code: 'requirements_missing' });

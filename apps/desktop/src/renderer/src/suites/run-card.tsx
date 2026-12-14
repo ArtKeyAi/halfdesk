@@ -8,6 +8,7 @@ import { Button } from '@halfdesk/ui';
 import { Badge, Notice } from '@halfdesk/ui';
 import { LoadingButton, Spinner } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { useCostRule } from '@/lib/cost';
 import { openAppPage } from '@/lib/navigate';
 import { formatDuration } from '@/lib/format';
 import { formatAgo, formatCount } from '@halfdesk/ui';
@@ -109,6 +110,7 @@ function RunView({
   className?: string;
   workflows?: WorkflowInfo[] | null;
 }) {
+  const costShown = useCostRule();
   const chat = variant === 'chat';
   const active = isActive(run);
   const now = useNow(active);
@@ -151,7 +153,7 @@ function RunView({
   };
 
   const elapsed = runElapsedMs(run, now);
-  const cost = usageParts(run.usage)[1];
+  const cost = usageParts(run.usage, costShown(ranOnIds))[1];
   const pendingGates = run.status === 'waiting' ? run.gates.filter((gate) => gate.state === 'pending') : [];
   const titleOf = (stepId: string) => run.steps.find((step) => step.id === stepId)?.title ?? stepId;
   // Who asks: "Codex (researcher)", named by the subagent (a step's title is its description), or the orchestrator.
@@ -183,7 +185,7 @@ function RunView({
               <>
                 <span aria-hidden>·</span>
                 {/* A dollar figure says what it means on the user's plan (M6e QA); a token count needs nothing. */}
-                {run.usage.costUsd !== null ? <RunCost agentIds={ranOnIds}>{cost}</RunCost> : <span>{cost}</span>}
+                {run.usage.costUsd !== null && costShown(ranOnIds) ? <RunCost agentIds={ranOnIds}>{cost}</RunCost> : <span>{cost}</span>}
               </>
             )}
           </p>
@@ -430,12 +432,13 @@ function StepRow({
   now: number;
   onShowCard: () => void;
 }) {
+  const costShown = useCostRule();
   // An action's run has one step, which waits at the action's own gate (`action:<name>#<k>`, not the step's id).
   const atActionGate = run.kind === 'action' && step.status === 'waiting' && run.status === 'waiting' && run.gates.some((g) => g.state === 'pending');
   const mark: Mark = atActionGate ? { tone: 'waiting', label: 'Waiting for you' } : stepMark(step, run);
   const decided = run.gates.find((gate) => gate.stepId === step.id && gate.state !== 'pending');
   const parts =
-    step.status === 'running' && step.startedAt !== null ? [formatDuration(now - step.startedAt)] : usageParts(step.usage);
+    step.status === 'running' && step.startedAt !== null ? [formatDuration(now - step.startedAt)] : usageParts(step.usage, costShown([step.route?.agentId ?? run.agentId]));
   const detail = (() => {
     if (step.status === 'failed' && step.error) return { text: step.error, tone: 'text-fg-secondary' };
     if (step.status === 'waiting') {

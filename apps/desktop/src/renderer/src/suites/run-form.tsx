@@ -7,6 +7,7 @@ import { Notice } from '@halfdesk/ui';
 import { LoadingButton } from '@halfdesk/ui';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { useCostRule } from '@/lib/cost';
 import { useHotkey } from '@/lib/use-hotkey';
 import { cn } from '@halfdesk/ui';
 import { describeRunEstimate, formatPrice } from './describe';
@@ -61,6 +62,7 @@ export function RunForm({
   /** The orchestrator refused the run because something it needs isn't connected: the panel opens Connect. */
   onRequirementsMissing?: () => void;
 }) {
+  const costShown = useCostRule();
   const [starting, setStarting] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +160,7 @@ export function RunForm({
       ? { figure: null, basis: 'Estimating the cost' }
       : estimates.length === 0
         ? { figure: null, basis: 'No estimate yet: the orchestrator picks the subagents as it goes.' }
-        : describeRunEstimate(estimates);
+        : describeRunEstimate(estimates, costShown([suite.settings.agentId]));
   const usable = workflow && workflow.agents.length > 0 ? workflow.agents : suite.agents.map((agent) => agent.name);
   const prices = (suite.declares.agentPolicies ?? []).flatMap((policy) =>
     policy.gate?.cost && usable.includes(policy.agent) ? [{ id: policy.agent, label: policy.gate.label ?? policy.agent, price: formatPrice(policy.gate.cost) }] : [],

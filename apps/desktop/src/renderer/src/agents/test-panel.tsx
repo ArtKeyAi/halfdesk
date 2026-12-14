@@ -237,7 +237,7 @@ function Transcript({
             {phase === 'starting' ? `Starting ${agent.name}` : phase === 'stopping' ? 'Stopping' : 'Working'}
           </p>
         )}
-        {log.end && <TurnEnd end={log.end} usage={log.usage} />}
+        {log.end && <TurnEnd end={log.end} usage={log.usage} agentId={agent.id} />}
       </div>
     </div>
   );
