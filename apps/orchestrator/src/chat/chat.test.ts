@@ -83,6 +83,8 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
   let opened: BridgeContext | null = null;
   // M9: the app's ask level, "Only for risky things" (the default) unless a test sets it.
   let ask: AskLevel | null = null;
+  // The route's model on Automatic: another model provider put in use changes it.
+  let standard = 'standard-model';
   const context = {
     dataDir,
     suitesDir: dataDir,
@@ -97,7 +99,7 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
       detection: () => ({ installed: true, path: 'claude', version: '1', source: 'user' }),
       rescan: async () => {},
       info: () => ({ name: 'Claude Code' }),
-      tiers: () => ({ strong: 'strong-model', standard: 'standard-model', fast: 'fast-model' }),
+      tiers: () => ({ strong: 'strong-model', standard, fast: 'fast-model' }),
       adapter: () => adapter,
       limits: { note: (agentId: string, usage: UsageLimits) => readings.push({ agentId, usage }) },
     },
@@ -136,7 +138,8 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
     );
   const tools = () => opened?.tools ?? [];
   const setAsk = (level: AskLevel) => void (ask = level);
-  return { context, calls, events, tool, tools, items, idle, readings, setAsk };
+  const setRouteModel = (model: string) => void (standard = model);
+  return { context, calls, events, tool, tools, items, idle, readings, setAsk, setRouteModel };
 }
 
 const signal = new AbortController().signal;
@@ -287,6 +290,26 @@ describe('chat service', () => {
     await service['chat.answer']({ chatId: 'app', requestId: stored, answer: { type: 'permission', decision: 'deny' } });
     expect(agent.answered).toEqual(['0']);
     expect(fake.items().at(-1)).toMatchObject({ type: 'answer', requestId: stored, answer: { decision: 'deny' } });
+    await service.closeAll();
+  });
+
+  it("moves a chat on Automatic to its route's new model at the next message, resuming the conversation", async () => {
+    dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
+    const agent = fakeAdapter();
+    const fake = fakeContext(dataDir, agent.adapter);
+    const service = createChatService(fake.context);
+
+    await service['chat.send']({ chatId: 'app', text: 'First' });
+    await fake.idle();
+    // Another model provider is put in use: the composer's route shows its model, and the next message runs on it.
+    fake.setRouteModel('other-model');
+    expect((await service['chat.open']({ chatId: 'app' })).route).toMatchObject({ model: 'other-model' });
+    await service['chat.send']({ chatId: 'app', text: 'Second' });
+    await fake.idle();
+    expect(agent.starts.map((options) => [options.model, options.resumeId])).toEqual([
+      ['standard-model', undefined],
+      ['other-model', 'session-1'],
+    ]);
     await service.closeAll();
   });
 

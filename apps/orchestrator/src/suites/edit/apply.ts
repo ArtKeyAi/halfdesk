@@ -143,6 +143,7 @@ export interface ChangeFields {
   /** M6b: the agent and model that made it, when one did (an accepted suggestion). */
   agentId?: AgentId | null;
   modelLabel?: string | null;
+  model?: string | null;
 }
 
 /**
@@ -179,6 +180,7 @@ export async function applyWrites(deps: ChangeDeps, suiteId: string, folder: str
       files: files.map(({ path, change }) => ({ path, change })),
       agentId: fields.agentId ?? null,
       modelLabel: fields.modelLabel ?? null,
+      model: fields.model ?? null,
     },
     checkpoints,
   );

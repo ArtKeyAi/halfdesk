@@ -67,7 +67,7 @@ export function applyEvent(log: SessionLog, event: AgentEvent): SessionLog {
             kind: 'permission',
             key,
             requestId: event.requestId,
-            request: { title: event.title, toolName: event.toolName, kind: event.kind, detail: event.detail, paths: event.paths },
+            request: { title: event.title, toolName: event.toolName, kind: event.kind, detail: event.detail, paths: event.paths, ...(event.callKind ? { callKind: event.callKind } : {}) },
             state: 'pending',
           },
         ],

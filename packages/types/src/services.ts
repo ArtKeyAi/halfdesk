@@ -146,8 +146,12 @@ export const SetupState = z.object({
   /**
    * Why setup's answers couldn't be saved into the suite (its last parameters save failed), or null. The setup chat
    * says so with Try again (`setup.applyAgain`), so a dashboard's "Add your site" never leads to a finished setup.
+   * A system error comes in plain words ("Halfdesk couldn't write to this suite's folder…"), its own text in
+   * `applyErrorDetail`.
    */
   applyError: z.string().nullable().optional(),
+  /** The system's own error behind `applyError` (`EACCES: permission denied, open '…'`), for Details. */
+  applyErrorDetail: z.string().nullable().optional(),
 });
 export type SetupState = z.infer<typeof SetupState>;
 

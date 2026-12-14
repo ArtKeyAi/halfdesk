@@ -40,7 +40,7 @@ import { LiveSuggestionCard } from './suggestion-card';
 import { BrowserSetupCard } from '@/browser/browser-card';
 import { ChatConnectCard } from '@/connect/chat-connect-card';
 import { useChatActions } from './chat-context';
-import type { ChatPart, ToolEntry, ToolStatus, TurnEnd, TurnUsage } from './chat-log';
+import { KIND_TITLES, type ChatPart, type ToolEntry, type ToolStatus, type TurnEnd, type TurnUsage } from './chat-log';
 import { chargedPerUse, pricedUsd } from '@/lib/cost';
 
 /** What a `data-*` part carries: one folded part, or the turn's closing line. */
@@ -196,13 +196,15 @@ function ToolStatusIcon({ status }: { status: ToolStatus }) {
 
 /**
  * One tool call on one line: what it is, and its status at the end. A long title truncates; clicking the line shows
- * all of it, with the tool's own name.
+ * all of it, with what kind of step it is in words ("Run a command" under `node --version`), never the tool's raw name
+ * (the Linux re-test's "shell").
  */
 export function ToolLine({ tool, className }: { tool: ToolEntry; className?: string }) {
   const [open, setOpen] = useState(false);
   const Icon = tool.app ? (areaIcon[tool.app.area] ?? Wrench) : kindIcon[tool.kind];
   const title = tool.app?.title ?? tool.title;
-  const detail = tool.app ? tool.name : tool.name !== tool.title ? tool.name : null;
+  const kind = KIND_TITLES[tool.kind];
+  const detail = tool.app || kind === title ? null : kind;
 
   return (
     <div className={cn('min-w-0', className)}>
@@ -215,7 +217,7 @@ export function ToolLine({ tool, className }: { tool: ToolEntry; className?: str
         <Icon className="size-3.5 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
         <span className={cn('min-w-0 flex-1', open ? 'py-1 [overflow-wrap:anywhere] select-text' : 'truncate')} title={open ? undefined : title}>
           {title}
-          {open && detail && <span className="mt-0.5 block font-mono text-fg-tertiary">{detail}</span>}
+          {open && detail && <span className="mt-0.5 block text-fg-tertiary">{detail}</span>}
         </span>
         <span className="flex shrink-0 items-center text-fg-tertiary">
           <ToolStatusIcon status={tool.status} />

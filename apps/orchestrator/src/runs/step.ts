@@ -310,7 +310,7 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
     await proxy.close();
     throw error;
   }
-  const working = context.activity.start({ kind, agentId, suiteId: record.suiteId, label, modelLabel: route.modelLabel, runId: record.id, stepId });
+  const working = context.activity.start({ kind, agentId, suiteId: record.suiteId, label, modelLabel: route.modelLabel, model: route.model, runId: record.id, stepId });
   // What this agent says and does, kept for the Agents panel (scrubbed as it's emitted).
   const transcript = openTranscript(kit.dataDir, record.suiteId, record.id, stepId);
   const closeOnStop = () => void session.close().catch(() => {});
@@ -375,7 +375,8 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
           noteAllowed(kit, record, allowed, secrets);
           break;
         }
-        track({ type: 'permission', requestId: runIdOf(requestId), stepId, toolName, kind: toolKind, title, detail, paths }, requestId);
+        const callKind = event.callKind ? { callKind: event.callKind } : {};
+        track({ type: 'permission', requestId: runIdOf(requestId), stepId, toolName, kind: toolKind, title, detail, paths, ...callKind }, requestId);
         break;
       }
       // A question always waits for the user, even with "Approve everything": its answer is the user's own words.

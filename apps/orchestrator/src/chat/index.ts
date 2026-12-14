@@ -89,8 +89,8 @@ const ENDED: Partial<Record<RunStatus, { title: string; word: string }>> = {
 /** Edit jobs: a review one parks shows its card in the chat that started it (as the chat's tools do). */
 const EDIT_JOBS = new Set<Method>(['suites.create', 'dashboards.change', 'suites.setParameters']);
 
-/** The model pick a live session started with, to see when it changed. */
-const pickKey = (pick: ChatModelPick | null) => (pick ? `${pick.model}|${pick.effort ?? ''}` : '');
+/** The model a live session started on, to see when it changed. */
+const modelKey = (route: { model: string | null; effort?: string | null }) => `${route.model ?? ''}|${route.effort ?? ''}`;
 
 /** The command an agent's permission prompt is about, for "Always allow" (null for an edit or another tool). */
 const commandOf = (event: Extract<AgentEvent, { type: 'permission' }>) => (event.kind === 'execute' ? event.detail : null);
@@ -105,8 +105,11 @@ interface Live {
   mode: PermissionMode;
   /** The preamble, until the first prompt of a fresh (not resumed) session has carried it. */
   intro: string | null;
-  /** M9: the model pick it started with (`pickKey`); another pick restarts it, resuming the conversation. */
-  pick: string;
+  /**
+   * The model it started on (`modelKey`): the chat's pick, else the route's. When that changes (another pick, or the
+   * route's: another model provider in use), the next message restarts it there, resuming the conversation.
+   */
+  model: string;
   /** M9: "Allowed without asking", read at each turn's start: a matching permission prompt is allowed at once. */
   allowed: AllowRule[];
   idle: ReturnType<typeof setTimeout> | null;
@@ -268,6 +271,15 @@ export function createChatService(
 
   /** The routing work of a chat's session; a model pick pins it. */
   const chatWork = (suite: SuiteDetail | null): Work => ({ kind: 'chat', tier: 'standard', suiteId: suite?.id ?? null, wanted: suite?.settings.agentId, wantedBy: 'suite' });
+
+  /**
+   * The model the chat's next message runs on: its own pick, else the smart route's, which follows the model provider
+   * in use (`chatRoute` and the composer's `route` agree, so the composer shows what runs).
+   */
+  function chatRoute(chat: Chat, agentId: AgentId, suite: SuiteDetail | null) {
+    const pick = usablePick(chat.meta.model, agentId);
+    return context.routing.on(agentId, { ...chatWork(suite), ...(pick ? { model: pick.model, effort: pick.effort } : {}) });
+  }
 
   /** The smart route's pick for the chat (the model menu's "Default"). */
   function routeOf(agentId: AgentId | null, suite: SuiteDetail | null): ChatState['route'] {
@@ -528,8 +540,7 @@ export function createChatService(
     const access = (await context.bridge()).open({ label: `chat:${chat.id}`, tools });
     const env = launch?.env ?? {};
     // M9: the chat's model pick pins only this chat's work; without one, the smart route picks (Automatic).
-    const pick = usablePick(chat.meta.model, agentId);
-    const route = context.routing.on(agentId, { ...chatWork(suite), ...(pick ? { model: pick.model, effort: pick.effort } : {}) });
+    const route = chatRoute(chat, agentId, suite);
     const options = {
       cwd,
       mode,
@@ -566,7 +577,7 @@ export function createChatService(
         void saveMeta(chat);
       }
       const intro = resumed ? null : preamble(suite, setup, promptContextFor(context.dataDir, suite ? cwd : null));
-      return attach(chat, { agentId, session, access, proxy, tools, mode, intro, pick: pickKey(chat.meta.model) });
+      return attach(chat, { agentId, session, access, proxy, tools, mode, intro, model: modelKey(route) });
     } catch (error) {
       access.close();
       await proxy?.close();
@@ -574,7 +585,7 @@ export function createChatService(
     }
   }
 
-  function attach(chat: Chat, parts: Pick<Live, 'agentId' | 'session' | 'access' | 'proxy' | 'tools' | 'mode' | 'intro' | 'pick'>): Live {
+  function attach(chat: Chat, parts: Pick<Live, 'agentId' | 'session' | 'access' | 'proxy' | 'tools' | 'mode' | 'intro' | 'model'>): Live {
     const { session, tools } = parts;
     const live: Live = { ...parts, idle: null, answered: new Set(), closing: false, prefix: randomUUID().slice(0, 8), allowed: [] };
     chat.live = live;
@@ -592,8 +603,10 @@ export function createChatService(
     if (live && live.agentId !== wanted.agentId) {
       await closeLive(chat);
       notice(chat, 'info', `This chat now runs on ${registry.info(wanted.agentId).name}, in a new conversation.`);
-    } else if (live && live.pick !== pickKey(chat.meta.model)) {
-      // M9: another model: the session starts again on it, resuming the conversation.
+    } else if (live && live.model !== modelKey(chatRoute(chat, wanted.agentId, wanted.suite))) {
+      // M9: another model: the session starts again on it, resuming the conversation. On Automatic that's also the
+      // route's change: a chat started before another model provider was put in use moves to it (the Linux re-test:
+      // it kept sending to the old provider while its composer showed the new one).
       await closeLive(chat);
     } else if (live && live.mode !== wanted.mode) {
       try {

@@ -320,7 +320,7 @@ export async function runSiteSession(options: SiteSessionOptions): Promise<Profi
       mcpServers: [access.launch],
     });
     const live = session;
-    working = context.activity.start({ kind: 'import', agentId, suiteId: options.suiteId, label: options.label, modelLabel: options.modelLabel });
+    working = context.activity.start({ kind: 'import', agentId, suiteId: options.suiteId, label: options.label, modelLabel: options.modelLabel, model: options.model });
     let exited!: () => void;
     const exit = new Promise<void>((resolve) => (exited = resolve));
     const site = { hosts: options.hosts, lookup: options.lookup };

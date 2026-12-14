@@ -104,7 +104,7 @@ export async function runRulesSession(options: RulesSessionOptions): Promise<Rul
       mcpServers: [access.launch],
     });
     const live = session;
-    working = context.activity.start({ kind: 'edit', agentId, suiteId: options.suiteId, label: options.label, modelLabel: options.modelLabel ?? null });
+    working = context.activity.start({ kind: 'edit', agentId, suiteId: options.suiteId, label: options.label, modelLabel: options.modelLabel ?? null, model: options.model });
     let exited!: () => void;
     const exit = new Promise<void>((done) => (exited = done));
     const usage: Usage = { inputTokens: null, outputTokens: null, costUsd: null, durationMs: 0 };

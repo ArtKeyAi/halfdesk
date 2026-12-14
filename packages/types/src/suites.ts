@@ -459,6 +459,8 @@ export const RunRequest = z.discriminatedUnion('type', [
     title: z.string(),
     detail: z.string().nullable(),
     paths: z.array(z.string()),
+    /** What the asking call does, when `kind` is about where it works (`AgentEvent`'s `callKind`). */
+    callKind: ToolKind.optional(),
   }),
   z.object({ type: z.literal('question'), requestId: z.string(), stepId: z.string(), questions: z.array(Question) }),
 ]);
@@ -941,6 +943,8 @@ export const ActivityItem = z.object({
   label: z.string(),
   /** M6b: the model's name ("Sonnet"), when known. */
   modelLabel: z.string().nullable().optional(),
+  /** The model's id, which names its provider on the model providers' engine ("ollama/qwen3:8b"), when known. */
+  model: z.string().nullable().optional(),
   since: z.number(),
   /** Where its messages live: a run's step (`orchestrator` for a run's coordinator; `runs.transcript`), or a chat. */
   runId: RunId.nullable().optional(),

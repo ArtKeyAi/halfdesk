@@ -57,9 +57,12 @@ export const modelPhrase = (label: string, place: string, effort?: Effort | null
 export const modelOn = (route: Pick<RouteInfo, 'modelLabel' | 'agentId'> & { model?: string | null; effort?: Effort | null }) =>
   modelPhrase(route.modelLabel, placeName(route.agentId, { id: route.model, label: route.modelLabel }), route.effort);
 
-/** A line with only a model's label and agent (activity, changes): "GLM-5 on OpenRouter", else the agent's name. */
-export const labelOn = (agentId: AgentId, modelLabel: string | null | undefined) =>
-  modelLabel ? modelPhrase(modelLabel, placeName(agentId, { label: modelLabel })) : AGENT_NAMES[agentId];
+/**
+ * A line with a model's label and agent (activity, changes): "GLM-5 on OpenRouter", else the agent's name. The model's
+ * id, when recorded, names the provider it ran on: two providers may serve a model of the same name.
+ */
+export const labelOn = (agentId: AgentId, modelLabel: string | null | undefined, model?: string | null) =>
+  modelLabel ? modelPhrase(modelLabel, placeName(agentId, { id: model ?? null, label: modelLabel })) : AGENT_NAMES[agentId];
 
 /** A run step's or job's line: "Sonnet 5.5 on Claude Code · UI code · your default agent". */
 export const routeLine = (route: RouteInfo) => `${modelOn(route)} · ${roleInfo[route.role].short} · ${route.reason}`;

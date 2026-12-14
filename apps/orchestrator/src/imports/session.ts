@@ -192,7 +192,7 @@ export async function runImportSession(options: ImportSessionOptions): Promise<A
       mcpServers: [access.launch],
     });
     const live = session;
-    working = context.activity.start({ kind: 'import', agentId, suiteId: null, label: `Import · ${options.activityLabel}`, modelLabel: options.modelLabel ?? null });
+    working = context.activity.start({ kind: 'import', agentId, suiteId: null, label: `Import · ${options.activityLabel}`, modelLabel: options.modelLabel ?? null, model: options.model });
     let exited!: () => void;
     const exit = new Promise<void>((resolve) => (exited = resolve));
     const usage: Usage = { inputTokens: null, outputTokens: null, costUsd: null, durationMs: 0 };

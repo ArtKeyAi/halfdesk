@@ -55,6 +55,8 @@ export const ChangeRecord = z.object({
   tier: Tier.nullable(),
   /** M6b: the model's name, for changes an agent made. Absent in older records. */
   modelLabel: z.string().nullable().optional(),
+  /** The model's id, which names its provider on the model providers' engine ("ollama/qwen3:8b"). Absent in older records. */
+  model: z.string().nullable().optional(),
   usage: Usage.nullable(),
   /** The change's commit in the checkpoint history. */
   commit: z.string(),
@@ -78,6 +80,8 @@ export interface NewChange {
   agentId?: AgentId | null;
   tier?: Tier | null;
   modelLabel?: string | null;
+  /** The model's id: on the model providers' engine it names the provider the job ran on. */
+  model?: string | null;
   usage?: Usage | null;
 }
 
@@ -146,6 +150,7 @@ export function recordChange(deps: ChangeDeps, suiteId: string, change: NewChang
       agentId: change.agentId ?? null,
       tier: change.tier ?? null,
       ...(change.modelLabel ? { modelLabel: change.modelLabel } : {}),
+      ...(change.model ? { model: change.model } : {}),
       usage: change.usage ?? null,
       commit: change.commit,
       undone: false,

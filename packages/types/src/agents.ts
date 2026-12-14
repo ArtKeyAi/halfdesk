@@ -243,6 +243,11 @@ export const AgentEvent = z.discriminatedUnion('type', [
     /** The command, or a short description of the change. */
     detail: z.string().nullable(),
     paths: z.array(z.string()),
+    /**
+     * For an ask about where a call works (the model providers' engine asks before work outside the folder, as kind
+     * `other`), what that call does: the card says "wants to read files", never the call's raw name ("read").
+     */
+    callKind: ToolKind.optional(),
     subagent,
   }),
   z.object({ type: z.literal('question'), requestId: z.string(), questions: z.array(Question), subagent }),

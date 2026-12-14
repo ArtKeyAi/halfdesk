@@ -191,7 +191,7 @@ export async function runFindSession(options: FindSessionOptions): Promise<McpPr
       mcpServers: [access.launch],
     });
     const live = session;
-    working = context.activity.start({ kind: 'import', agentId, suiteId: options.suiteId, label: options.label, modelLabel: options.modelLabel });
+    working = context.activity.start({ kind: 'import', agentId, suiteId: options.suiteId, label: options.label, modelLabel: options.modelLabel, model: options.model });
     let exited!: () => void;
     const exit = new Promise<void>((resolve) => (exited = resolve));
     // Ours first: the first listener gets the events the session queued at start.

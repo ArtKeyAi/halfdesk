@@ -19,6 +19,8 @@ export interface PermissionRequest {
   /** The command, or a short description of the change. */
   detail: string | null;
   paths: string[];
+  /** For an ask about where a call works (kind `other`), what the call does: the sentence says that instead of its name. */
+  callKind?: ToolKind;
 }
 
 const asks: Record<ToolKind, string> = {
@@ -88,7 +90,9 @@ export function PermissionCard({ request, agentName, state, note, error, onAllow
   const script = request.toolName === 'script';
   const sentence = script
     ? 'The suite wants to run one of its scripts.'
-    : `${agentName ?? 'The agent'} ${asks[request.kind]}${request.kind === 'other' ? `: ${request.toolName}` : ''}.`;
+    : request.kind === 'other' && request.callKind && request.callKind !== 'other'
+      ? `${agentName ?? 'The agent'} ${asks[request.callKind]}.`
+      : `${agentName ?? 'The agent'} ${asks[request.kind]}${request.kind === 'other' ? `: ${request.toolName}` : ''}.`;
 
   return (
     <section

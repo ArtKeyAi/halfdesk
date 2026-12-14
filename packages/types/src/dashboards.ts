@@ -117,6 +117,8 @@ export const SuiteChange = z.object({
   tier: Tier.nullable(),
   /** M6b: the model's name, for changes an agent made. Absent in older records. */
   modelLabel: z.string().nullable().optional(),
+  /** The model's id, which names its provider on the model providers' engine ("ollama/qwen3:8b"). Absent in older records. */
+  model: z.string().nullable().optional(),
   usage: Usage.nullable(),
   undone: z.boolean(),
   /** True while it can be undone (M6: any change not undone yet; a clash with later edits is refused then). */

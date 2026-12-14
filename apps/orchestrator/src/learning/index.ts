@@ -308,7 +308,7 @@ export function createLearningService(context: ServiceContext, { now = Date.now 
       const change = await recordChange(
         { dataDir, emit: context.emit, now },
         suiteId,
-        { kind: job.kind, by: 'learned', summary, request: job.text, commit, agentId: route.agentId, tier, modelLabel: route.modelLabel, usage },
+        { kind: job.kind, by: 'learned', summary, request: job.text, commit, agentId: route.agentId, tier, modelLabel: route.modelLabel, model: route.model, usage },
         checkpoints,
       );
       Object.assign(job, { change: job.kind === 'rule' ? submission.change : 'merged', summary, changeId: change.id });

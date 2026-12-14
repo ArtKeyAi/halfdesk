@@ -131,6 +131,29 @@ describe('OpenCode event translation', () => {
     });
   });
 
+  it('says what a call asking to work outside the folder does', () => {
+    const translator = createTranslator({ cwd: FIXTURE_CWD });
+    translator.setRoot('ses_1', null);
+    translator.push({ type: 'session.tool.input.started', data: { sessionID: 'ses_1', id: 'call_1', name: 'read' } });
+    const step = translator.push({
+      type: 'permission.asked',
+      data: { id: 'per_1', sessionID: 'ses_1', action: 'external_directory', resources: ['/home/tester/*'], save: ['*'], metadata: {}, source: { type: 'tool', id: 'call_1' } },
+    });
+    expect(step.events).toEqual([
+      {
+        type: 'permission',
+        requestId: 'per_1',
+        toolName: 'read',
+        kind: 'other',
+        callKind: 'read',
+        title: 'Work outside the folder: /home/tester/*',
+        detail: null,
+        paths: ['/home/tester/*'],
+        subagent: undefined,
+      },
+    ]);
+  });
+
   it('names an MCP tool that asks from inside Code Mode by its own id', () => {
     const translator = createTranslator({ cwd: FIXTURE_CWD });
     translator.setRoot('ses_1', null);

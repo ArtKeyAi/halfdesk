@@ -247,6 +247,7 @@ export async function runEditSession(options: EditSessionOptions): Promise<Sessi
       suiteId: options.suiteId,
       label: options.label,
       ...(options.modelLabel ? { modelLabel: options.modelLabel } : {}),
+      model: options.model,
     });
     let exited!: () => void;
     const exit = new Promise<void>((done) => (exited = done));

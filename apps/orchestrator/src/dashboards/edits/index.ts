@@ -272,6 +272,15 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     };
   }
 
+  /**
+   * What a parameters save changed, by the fields' titles ("your site, tone"): not the values it kept, defaults
+   * included (the Linux re-test: questions left for Later read as saved, by their ids).
+   */
+  function savedTitles(fields: SuiteDetail['declares']['parameters'], saved: InputValues, values: InputValues): string {
+    const titles = fields.filter((field) => values[field.id] !== saved[field.id]).map((field) => field.title.replace(/^[A-Z](?![A-Z])/, (first) => first.toLowerCase()));
+    return titles.length > 0 ? titles.join(', ') : 'your values';
+  }
+
   /** Checks parameter values like a run's inputs; unknown ones are refused. Returns the merged values. */
   function checkValues(detail: SuiteDetail, saved: InputValues, given: InputValues): InputValues {
     const fields = detail.declares.parameters;
@@ -359,6 +368,8 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       if (!(closing && job.status === 'stopped')) saveJob(job);
       internals.editing.delete(suiteId);
       running.delete(suiteId);
+      // Setup's state says how the last parameters save went (`applyError`): a setup chat open now shows it at once.
+      if (kind === 'parameters') context.emit({ name: 'services.changed', payload: { suiteId } });
       try {
         internals.jobChanged(suiteId);
       } catch (error) {
@@ -534,7 +545,7 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       const file = join(stage, PREFERENCES_FILE);
       writeFileSync(file, withParameterValues(existsSync(file) ? readFileSync(file, 'utf8') : PREFERENCES_TEXT, values));
     }
-    let summary = valuesOnly ? `Saved ${Object.keys(values).join(', ')}. The rest of the suite wasn't updated to match.` : (outcome.accepted?.summary ?? null);
+    let summary = valuesOnly ? `Saved ${savedTitles(detail.declares.parameters, saved, values)}. The rest of the suite wasn't updated to match.` : (outcome.accepted?.summary ?? null);
     // The agent may have kept editing after its submit: the final state is checked again.
     let problems = outcome.accepted ? (await checkJob(stage, needsBuild(), types)).problems : valuesOnly && !(await loadSuite(stage)).ok ? [{ file: PREFERENCES_FILE, line: null, message: "The suite doesn't load with these values." }] : [];
     if (job.kind === 'create') {
@@ -625,6 +636,7 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       agentId: job.agentId,
       tier: job.tier,
       modelLabel: job.route?.modelLabel ?? null,
+      model: job.route?.model ?? null,
       usage: job.usage,
       files: changes,
     });

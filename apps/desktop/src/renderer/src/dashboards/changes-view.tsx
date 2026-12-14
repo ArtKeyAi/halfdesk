@@ -153,7 +153,7 @@ function ChangeRow({
   const [filesOpen, setFilesOpen] = useState(false);
   const facts = [
     // M6b: the model's name, never the tier it was asked for.
-    change.agentId ? labelOn(change.agentId, change.modelLabel) : null,
+    change.agentId ? labelOn(change.agentId, change.modelLabel, change.model) : null,
     ...usageParts(change.usage, costShown([change.agentId])),
   ].filter((fact): fact is string => Boolean(fact));
 

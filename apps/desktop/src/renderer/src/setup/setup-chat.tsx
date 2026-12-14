@@ -62,6 +62,7 @@ export function SetupChat({
   const browserLater = (later = true) => act(() => call('setup.later', { suiteId: suite.id, step: 'browser', later }), false);
   // The last save of the answers into the suite failed: Try again sends them once more (`setup.applyAgain`).
   const [retrying, setRetrying] = useState(false);
+  const [detailShown, setDetailShown] = useState(false);
   const applyAgain = async () => {
     setRetrying(true);
     await act(() => call('setup.applyAgain', { suiteId: suite.id }), false);
@@ -109,6 +110,20 @@ export function SetupChat({
             >
               Your answers weren’t saved into the suite: {setup.applyError.replace(/\.?$/, '.')} Try again, or set them on the
               dashboard’s Settings page.
+              {setup.applyErrorDetail && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    aria-expanded={detailShown}
+                    onClick={() => setDetailShown((shown) => !shown)}
+                    className="rounded-xs text-fg underline underline-offset-2"
+                  >
+                    {detailShown ? 'Hide details' : 'Details'}
+                  </button>
+                  {detailShown && <span className="appear mt-1 block font-mono text-fg-tertiary">{setup.applyErrorDetail}</span>}
+                </>
+              )}
             </Notice>
           )}
           {current ? (

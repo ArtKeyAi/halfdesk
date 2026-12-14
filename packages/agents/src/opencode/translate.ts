@@ -220,6 +220,8 @@ export function createTranslator({ cwd, providerNames = {} }: { cwd: string; pro
           title: verb ? `${verb} ${resources.join(', ')}` : `${action}: ${resources.join(', ')}`,
           detail: action === 'shell' ? resources.join('\n') : action === 'edit' ? editSummary(metadata) : null,
           paths: PATH_ACTIONS.has(action) ? resources.map((item) => (isAbsolute(item) ? item : resolve(cwd, item))) : [],
+          // Work outside the folder stays `other` (never an edit's paths), and says what the call there does.
+          ...(action === 'external_directory' && callName && kindOf(callName) !== 'other' ? { callKind: kindOf(callName) } : {}),
           subagent: subagent(sessionID),
         });
         return;

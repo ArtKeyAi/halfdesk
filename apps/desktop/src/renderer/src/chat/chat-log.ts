@@ -190,7 +190,14 @@ function applyEvent(log: ChatMessage[], event: AgentEvent, at: number): ChatMess
         push(message, at, {
           type: 'permission',
           requestId: event.requestId,
-          request: { title: event.title, toolName: event.toolName, kind: event.kind, detail: event.detail, paths: event.paths },
+          request: {
+            title: event.title,
+            toolName: event.toolName,
+            kind: event.kind,
+            detail: event.detail,
+            paths: event.paths,
+            ...(event.callKind ? { callKind: event.callKind } : {}),
+          },
           state: 'pending',
           fromSubagent: event.subagent !== undefined,
           answer: null,
@@ -238,7 +245,7 @@ function applyEvent(log: ChatMessage[], event: AgentEvent, at: number): ChatMess
 const SPAWNERS = new Set(['task', 'agent', 'subagent']);
 
 /** A plain line for a step that came with only its tool's raw name ("execute", "bash"), by what kind of step it is. */
-const KIND_TITLES: Record<ToolKind, string> = {
+export const KIND_TITLES: Record<ToolKind, string> = {
   execute: 'Run a command',
   read: 'Read a file',
   edit: 'Edit a file',

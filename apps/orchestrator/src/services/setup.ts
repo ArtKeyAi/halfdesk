@@ -7,6 +7,20 @@ import { browserConnected } from '../suites/requirements';
 import { profileAnswers, setupState, type ServiceState } from './state';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
 
+/**
+ * A failed save's system error in plain words (`EACCES: permission denied, open '…/preferences.md'` is "Halfdesk
+ * couldn't write to this suite's folder…"), or null for an error already in words.
+ */
+export function plainSaveError(error: string): string | null {
+  const code = /\b(EACCES|EPERM|EROFS|EBUSY|ENOSPC)\b/.exec(error)?.[1];
+  if (!code) return null;
+  const words = 'Halfdesk couldn’t write to this suite’s folder';
+  if (code === 'ENOSPC') return `${words}: the disk is full. Free some space.`;
+  if (code === 'EBUSY') return `${words}: another program has one of its files open. Close it.`;
+  // On Windows a file another program holds open (an antivirus scan, a synced folder) is refused as EPERM too.
+  return `${words}. Check its permissions${code === 'EPERM' ? ', or close any program that has its files open' : ''}.`;
+}
+
 /** Why the suite's last parameters save failed, from its job file; null when it didn't (or was something else). */
 function failedSave(dataDir: string, suiteId: string): string | null {
   try {
@@ -47,9 +61,12 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
     const { onboarding, services, browser } = await read(suiteId);
     const connected = browser && context.browser ? browserConnected((await context.browser.state()).state) : false;
     const store = readOnboarding(context.dataDir, suiteId);
+    const failed = store.savedParameters ? failedSave(context.dataDir, suiteId) : null;
+    const plain = failed ? plainSaveError(failed) : null;
     return {
       ...setupState({ suiteId, onboarding, services, store, profile: context.settings.get().company, browser: browser ? { connected } : null }),
-      applyError: store.savedParameters ? failedSave(context.dataDir, suiteId) : null,
+      applyError: plain ?? failed,
+      applyErrorDetail: plain ? failed : null,
     };
   }
   async function change(suiteId: string, apply: (current: OnboardingFile) => OnboardingFile): Promise<SetupState> {

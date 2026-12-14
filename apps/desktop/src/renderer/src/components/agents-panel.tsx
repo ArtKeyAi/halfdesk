@@ -250,7 +250,7 @@ function AgentsList({ enter }: { enter: string }) {
                       onOpen={opens ? (fromKeyboard) => openActivity(item, fromKeyboard) : null}
                       mark={<StatusDot tone="running" pulse />}
                       title={item.label}
-                      meta={`${kinds[item.kind]} · ${labelOn(item.agentId, item.modelLabel)}`}
+                      meta={`${kinds[item.kind]} · ${labelOn(item.agentId, item.modelLabel, item.model)}`}
                       end={
                         <>
                           <span className="text-caption whitespace-nowrap text-fg-tertiary tabular-nums">{formatDuration(Math.max(0, now - item.since))}</span>
