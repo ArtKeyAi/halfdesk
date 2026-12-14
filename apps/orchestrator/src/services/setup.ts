@@ -40,7 +40,7 @@ function failedSave(dataDir: string, suiteId: string): string | null {
  * connected counts as done.
  */
 
-type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss' | 'setup.applyAgain';
+type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss' | 'setup.expand' | 'setup.applyAgain';
 
 export interface SetupDeps {
   context: ServiceContext;
@@ -67,6 +67,7 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       ...setupState({ suiteId, onboarding, services, store, profile: context.settings.get().company, browser: browser ? { connected } : null }),
       applyError: plain ?? failed,
       applyErrorDetail: plain ? failed : null,
+      expanded: store.expanded === true,
     };
   }
   async function change(suiteId: string, apply: (current: OnboardingFile) => OnboardingFile): Promise<SetupState> {
@@ -171,5 +172,12 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
 
     // A dashboard's own checklist may hide itself; it never answers setup.
     'setup.dismiss': ({ suiteId, dismissed }) => change(suiteId, (current) => ({ ...current, dismissed })),
+
+    // Only how the dashboard shows the checklist: it doesn't count as opening setup.
+    'setup.expand': async ({ suiteId, expanded }) => {
+      updateOnboarding(context.dataDir, suiteId, (current) => ({ ...current, expanded }));
+      context.emit({ name: 'services.changed', payload: { suiteId } });
+      return state(suiteId);
+    },
   };
 }

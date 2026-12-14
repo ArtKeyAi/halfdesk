@@ -210,17 +210,23 @@ export function useParameters(): Resource<SuiteParameters> {
 
 /**
  * M11: the suite's setup, as the app's shared setup chat runs it: its steps and progress (`progress`, "3 of 5"), what's
- * left (`left`: services to connect, questions, the profile) and whether its checklist was dismissed. Live: it reads
- * again when a service is connected or a step is answered anywhere. `<SetupChecklist/>` shows it; `openSetup` opens
- * the app's setup chat (at one item when given), where keys go in.
+ * left (`left`: services to connect, questions, the profile), whether its checklist was dismissed and whether it's open
+ * (`expanded`). Live: it reads again when a service is connected or a step is answered anywhere. `<SetupChecklist/>`
+ * shows it; `open` opens the app's setup chat (at one item when given), where keys go in; `expand` keeps the checklist
+ * open or folded for the suite.
  */
-export function useSetup(): Resource<SetupState> & { open: (item?: string) => Promise<void>; dismiss: (dismissed?: boolean) => Promise<void> } {
+export function useSetup(): Resource<SetupState> & {
+  open: (item?: string) => Promise<void>;
+  dismiss: (dismissed?: boolean) => Promise<void>;
+  expand: (expanded: boolean) => Promise<void>;
+} {
   const { call } = useDashboard();
   const resource = useResource('setup', () => call('setup.get', {}), ['setup', 'suite']);
   return {
     ...resource,
     open: (item) => call('setup.open', item ? { item } : {}).then(() => undefined),
     dismiss: (dismissed = true) => call('setup.dismiss', { dismissed }).then(() => undefined),
+    expand: (expanded) => call('setup.expand', { expanded }).then(() => undefined),
   };
 }
 

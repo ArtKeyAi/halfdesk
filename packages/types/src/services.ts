@@ -143,6 +143,8 @@ export const SetupState = z.object({
   left: z.array(SetupLeft),
   /** The dashboard's checklist was dismissed. */
   dismissed: z.boolean(),
+  /** The dashboard's checklist is open: it starts as one line, and each suite keeps it open or closed (`setup.expand`). */
+  expanded: z.boolean().optional(),
   /**
    * Why setup's answers couldn't be saved into the suite (its last parameters save failed), or null. The setup chat
    * says so with Try again (`setup.applyAgain`), so a dashboard's "Add your site" never leads to a finished setup.
@@ -241,6 +243,8 @@ export const servicesApi = {
   'setup.skip': { params: z.object({ suiteId: SuiteId, skipped: z.boolean() }), result: SetupState },
   /** Hides (or shows again) the dashboard's checklist. */
   'setup.dismiss': { params: z.object({ suiteId: SuiteId, dismissed: z.boolean() }), result: SetupState },
+  /** Opens the dashboard's checklist (true) or folds it back to one line; kept per suite. */
+  'setup.expand': { params: z.object({ suiteId: SuiteId, expanded: z.boolean() }), result: SetupState },
   /** Saves setup's answered parameters into the suite again, after a save that failed. */
   'setup.applyAgain': { params: z.object({ suiteId: SuiteId }), result: SetupState },
   /**

@@ -195,6 +195,8 @@ async function run(deps: CallDeps, detail: SuiteDetail, facts: CallFacts, checke
       return context.call('setup.get', { suiteId }, DASHBOARD);
     case 'setup.dismiss':
       return context.call('setup.dismiss', { suiteId, dismissed: checked.params.dismissed }, DASHBOARD);
+    case 'setup.expand':
+      return context.call('setup.expand', { suiteId, expanded: checked.params.expanded }, DASHBOARD);
     case 'runs.answer':
       return context.call('runs.answer', checked.params, DASHBOARD);
     case 'runs.feedback':

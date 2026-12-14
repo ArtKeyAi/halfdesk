@@ -955,8 +955,13 @@ Setup is a short chat, never a form wall, and every service is one card. Same wo
     fetched by the orchestrator as a data: URL), and "Logo found" when it can't load. A question the profile already
     answers (the website) folds with that answer and is never asked.
 - **What's left:** "Continue setup" (a ghost button with ListChecks, no colour: nothing is blocked) on the suite's row,
-  in its header beside the mode and above its chat's message box; `SetupChecklist` on a dashboard ("Setup · N things
-  left", Continue setup, 36px rows that open the chat at that thing, and X to hide it).
+  in its header beside the mode and above its chat's message box; `SetupChecklist` on a dashboard. It starts as one
+  44px line, a button with a leading chevron (rotating 90° in 180ms), "Setup · N things left" in body-medium and "N of M
+  done" in caption; each suite keeps it open or folded. Open: Continue setup at the line's right, 36px rows that open
+  the chat at that thing, and Collapse and Dismiss as quiet ghost buttons below them (Dismiss removes it from the
+  dashboard; Continue setup stays in the header). The rows come in from 4px above with opacity (200ms ease-out) and
+  leave in 150ms; a dismiss fades the whole card the same way. From the keyboard it's instant; under reduced motion,
+  opacity only.
 - **About you** (Environment) holds the profile every suite reuses: name, website, what you do, who you serve, voice,
   logo and brand colours (with their swatches).
 

@@ -159,6 +159,23 @@ describe('a question asking for the website', () => {
   });
 });
 
+describe("the dashboard's checklist", () => {
+  it('stays open or folded per suite, without counting as opening setup', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'dash-setup-'));
+    try {
+      const context = { dataDir, settings: { get: () => defaultSettings() }, emit: () => {}, call: async () => {} } as unknown as ServiceContext;
+      const handlers = createSetup({ context, read: async () => ({ onboarding, services: services([]), browser: false }) });
+      expect((await handlers['setup.get']({ suiteId: 'abcdefgh' })).expanded).toBe(false);
+      expect((await handlers['setup.expand']({ suiteId: 'abcdefgh', expanded: true })).expanded).toBe(true);
+      expect((await handlers['setup.get']({ suiteId: 'other123' })).expanded).toBe(false);
+      // Only how the dashboard shows it: the suite's first open still shows the setup chat.
+      expect(readOnboarding(dataDir, 'abcdefgh').opened).toBe(false);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('the browser in the setup chat (M12)', () => {
   const question = onboarding.questions[0]!;
 

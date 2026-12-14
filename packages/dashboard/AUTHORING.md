@@ -327,7 +327,7 @@ loading, a `Notice tone="failed"` on error, and a useful empty state.
 | `useActiveRuns()` | `RunInfo[]`: the runs going now and those that ended in the last minute, kept across page switches and reloads (what the `RunPanel` shows) |
 | `useApprovals()` | `Approval[]`: pending gates (`type: 'gate'`, with `gate.spec.kind` and `gate.spec.label`) and the agents' permission and question requests |
 | `useParameters()` | `{ fields, values }` |
-| `useSetup()` | The suite's setup (M11), live: `progress` (`done`, `total`, `minutesLeft`), `left` (each thing still to do: `kind` `service`, `question`, `profile` or, M12, `browser` for a suite with `browser:`, its `title`, `later`), `dismissed`; plus `open(item?)` (the app's setup chat, at that item) and `dismiss()`. `<SetupChecklist/>` shows it |
+| `useSetup()` | The suite's setup (M11), live: `progress` (`done`, `total`, `minutesLeft`), `left` (each thing still to do: `kind` `service`, `question`, `profile` or, M12, `browser` for a suite with `browser:`, its `title`, `later`), `dismissed`, `expanded`; plus `open(item?)` (the app's setup chat, at that item), `dismiss()` and `expand(open)` (the checklist open or folded, kept per suite). `<SetupChecklist/>` shows it |
 | `useSchedules()` | `Schedule[]`: `title`, `target` (a workflow, or `{ kind: 'action', name }`), `cron`, `on`, `nextFireAt`, `createdBy`, `proposal`, `problem`, `events`. Live |
 | `useOutcomes(runId)` | `{ fields, values }`: the suite's `outcomes:` fields and what's recorded on that run. Live |
 | `useChanges()` | `SuiteChange[]`: the app's edits, each with `canUndo` |
@@ -414,8 +414,9 @@ Save dialogs, where the user picks every location, and through drag and drop.
   through the app's dialogs (Files from outside the suite, above).
 - `Schedules workflow? propose?`, `ProposeScheduleButton workflow? cron? title? inputs?`, `Parameters`, `ChangeHistory`,
   `Feedback runId`, `RunProblem run` (a failed run said plainly, with Try again).
-- `SetupChecklist` (M11): "Setup · N things left", with Continue setup and each thing left opening the app's setup chat
-  at it. Put it at the top of the home page: it renders nothing once nothing is left or the person dismissed it. A suite
+- `SetupChecklist` (M11): "Setup · N things left", one line until it's opened (each suite keeps it open or folded);
+  open, Continue setup and each thing left open the app's setup chat at it, with Collapse and Dismiss below. Put it at
+  the top of the home page: it renders nothing once nothing is left or the person dismissed it. A suite
   never writes its own onboarding screen: the app runs the setup chat from `suite.yaml` (`profile`, `features`,
   `services`, `setup.questions`), and asks for a service just in time when a run needs it.
 - **Agent plumbing**, for an Activity page or a sheet if at all: `TaskButton title prompt agents?`, `Stages runId?`,

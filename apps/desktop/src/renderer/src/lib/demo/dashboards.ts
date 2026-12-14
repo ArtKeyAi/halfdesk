@@ -320,6 +320,7 @@ export function dashboardsDemo(context: DemoContext, previous: Record<string, Ha
       case 'setup.get':
         return { suiteId, has: false, steps: [], features: [], next: null, progress: { done: 0, total: 0, minutesLeft: 0 }, skipped: false, fresh: false, left: [], dismissed: false };
       case 'setup.dismiss':
+      case 'setup.expand':
         return {};
       case 'runs.estimate':
         return ask('runs.estimate');

@@ -121,6 +121,7 @@ const cases: Record<string, { allowed: unknown; refused: unknown; reason: string
   'setup.get': { allowed: {}, refused: 'x', reason: 'expected object' },
   'setup.open': { allowed: { item: 'service:ahrefs' }, refused: { item: 'service:stripe' }, reason: "isn't something this suite's setup has" },
   'setup.dismiss': { allowed: { dismissed: true }, refused: { dismissed: 'yes' }, reason: 'expected boolean' },
+  'setup.expand': { allowed: { expanded: true }, refused: { expanded: 'yes' }, reason: 'expected boolean' },
   'records.collections': { allowed: {}, refused: 'x', reason: 'expected object' },
   'records.list': { allowed: { collection: 'backlinks', where: { status: 'live' }, limit: 50 }, refused: { collection: 'topics' }, reason: 'no collection "topics"' },
   'records.get': { allowed: { collection: 'backlinks', id: 'a' }, refused: { collection: 'posts', id: 'a' }, reason: 'no collection "posts"' },

@@ -259,6 +259,8 @@ export const dashboardSdk = {
   'setup.open': { params: z.object({ item: z.string().min(1).max(120).optional() }), result: none },
   /** M11: hides the checklist (true), or shows it again. It never answers setup. */
   'setup.dismiss': { params: z.object({ dismissed: z.boolean() }), result: none },
+  /** Opens the checklist (true) or folds it to its one line; the suite keeps it that way. It never answers setup. */
+  'setup.expand': { params: z.object({ expanded: z.boolean() }), result: none },
   'runs.decide': {
     params: z.object({ runId: RunId, stepId: z.string(), decision: z.enum(['approve', 'reject']), comment: z.string().max(4000).optional() }),
     result: RunInfo,

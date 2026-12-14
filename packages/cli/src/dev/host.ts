@@ -217,6 +217,7 @@ export function createDevHost(options: DevHostOptions) {
         return devSetup(loaded, new Set(keys().real));
       case 'setup.open':
       case 'setup.dismiss':
+      case 'setup.expand':
         return {};
       case 'runs.decide':
         return runs.decide(checked.params.runId, checked.params.stepId, checked.params.decision, checked.params.comment, 'dashboard');

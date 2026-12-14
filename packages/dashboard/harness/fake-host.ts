@@ -304,6 +304,10 @@ export function createFakeHost(
       log(dismissed ? 'The setup checklist was hidden' : 'The setup checklist was shown again');
       return {};
     },
+    'setup.expand': ({ expanded }) => {
+      log(expanded ? 'The setup checklist was opened' : 'The setup checklist was folded');
+      return {};
+    },
     'runs.answer': ({ runId, requestId }) => {
       const current = find(runId);
       put({ ...current, requests: current.requests.filter((r) => r.requestId !== requestId) });
