@@ -126,34 +126,34 @@ the language of its field, with tables, calendars, previews and buttons like **W
 
 ## Example suites
 
-Five suites are built and coming to the [marketplace](https://halfdesk.io/suites). In the marketplace you see what a
-suite can reach before you install it, and the Halfdesk team checks every suite before it's listed.
+Five suites are live in the [marketplace](https://halfdesk.io/suites). In the marketplace you see what a suite can
+reach before you install it, and the Halfdesk team checks every suite before it's listed.
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/suite-seo-studio.png" width="100%" alt="SEO Studio keywords: keywords grouped into topic clusters, with intent, monthly searches, difficulty and priority">
-      <p align="center"><strong>SEO Studio</strong> · marketing</p>
+      <p align="center"><a href="https://halfdesk.io/suites/seo-studio"><strong>SEO Studio</strong></a> · marketing</p>
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/suite-video-studio.png" width="100%" alt="Video Studio: every video in the works with its next step, the render queue and the next seven days">
-      <p align="center"><strong>Video Studio</strong> · content</p>
+      <p align="center"><a href="https://halfdesk.io/suites/video-studio"><strong>Video Studio</strong></a> · content</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/suite-sales-desk.png" width="100%" alt="Sales Desk today page: open pipeline, forecast, a to-do list, replies to handle and the pipeline by stage">
-      <p align="center"><strong>Sales Desk</strong> · sales</p>
+      <p align="center"><a href="https://halfdesk.io/suites/sales-desk"><strong>Sales Desk</strong></a> · sales</p>
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/suite-legal-desk.png" width="100%" alt="Legal Desk: contracts to review, issues to escalate, renewals coming up and a risk overview">
-      <p align="center"><strong>Legal Desk</strong> · legal</p>
+      <p align="center"><a href="https://halfdesk.io/suites/legal-desk"><strong>Legal Desk</strong></a> · legal</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/suite-finance-desk.png" width="100%" alt="Finance Desk: cash on hand, runway, net income, money owed, cash over time and transactions to categorize">
-      <p align="center"><strong>Finance Desk</strong> · finance</p>
+      <p align="center"><a href="https://halfdesk.io/suites/finance-desk"><strong>Finance Desk</strong></a> · finance</p>
     </td>
     <td width="50%" valign="middle" align="center">
       <p><strong>Your workflow, next.</strong></p>
@@ -245,6 +245,9 @@ Download the installer for your computer from [halfdesk.io/download](https://hal
 | **macOS** (Apple silicon) | `Halfdesk-<version>-arm64.dmg` | Drag Halfdesk to Applications |
 | **Ubuntu, Debian** and derivatives | `Halfdesk-<version>-amd64.deb` | `sudo apt install ./Halfdesk-<version>-amd64.deb` |
 | **Other Linux** | `Halfdesk-<version>-x86_64.AppImage` | `chmod +x` it, then open it |
+
+The Windows installer is signed by ArtKey Ai LLC, and the Mac app is notarized by Apple. Linux packages aren't
+code-signed, as is usual on Linux; [halfdesk.io/download](https://halfdesk.io/download) lists every file's checksum.
 
 Halfdesk updates itself. To check at once: **Settings → Updates → Check now**.
 
