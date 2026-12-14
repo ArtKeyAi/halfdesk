@@ -168,6 +168,35 @@ describe('route: picks, capabilities and limits', () => {
   });
 });
 
+describe("route: the model providers' slots", () => {
+  // A custom provider's two models with no strength and no price: automatic picks never use them on their own.
+  const fake: ModelInfo[] = [
+    { id: 'custom-fake/big', label: 'Big', description: null, provider: 'custom-fake' },
+    { id: 'custom-fake/small', label: 'Small', description: null, provider: 'custom-fake' },
+  ];
+  const listed = [...models.opencode, ...fake];
+  const slots = { chat: 'custom-fake/small', strong: 'custom-fake/big', standard: 'custom-fake/big', fast: 'custom-fake/small' };
+  const onEngine = (overrides: Partial<RouteRequest>, given: typeof slots | null = slots) =>
+    modelFor({ preferred: 'opencode', agents: [{ ...agent('opencode', listed), slots: given }], ...overrides });
+
+  it("runs each slot's model, one model in several slots, chats in their own, whatever its price", () => {
+    expect(onEngine({ role: 'writing' })).toBe('custom-fake/big');
+    expect(onEngine({ role: 'code' })).toBe('custom-fake/big');
+    expect(onEngine({ role: 'extraction' })).toBe('custom-fake/small');
+    // A tier floor raises the slot, and a chat takes its own.
+    expect(onEngine({ role: 'extraction', floor: 3 })).toBe('custom-fake/big');
+    expect(onEngine({ role: 'general', slot: 'chat' })).toBe('custom-fake/small');
+    expect(onEngine({ role: 'general', slot: 'chat' }, { ...slots, chat: undefined } as unknown as typeof slots)).toBe('custom-fake/big');
+    // With no slots, nothing picks them.
+    expect(onEngine({ role: 'writing' }, null)).not.toMatch(/custom-fake/);
+  });
+
+  it("leaves the person's pin and the suite's model hint first", () => {
+    expect(onEngine({ role: 'writing', pin: { agentId: 'opencode', model: 'opencode-go/deepseek-v4-pro', by: 'global' } })).toBe('opencode-go/deepseek-v4-pro');
+    expect(onEngine({ role: 'writing', modelHint: 'deepseek-v4-pro' })).toBe('opencode-go/deepseek-v4-pro');
+  });
+});
+
 describe('route: paid fallback', () => {
   const keysOnly = models.opencode.filter((model) => model.billing === 'key');
   const { usage, limited } = claudeUsedUp();

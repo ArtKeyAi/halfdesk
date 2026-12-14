@@ -320,6 +320,9 @@ export const MARKET_HTTP = {
   /** `BrowserExtensionListing`: whether the browser extension is live in the Chrome Web Store, and the owner's switch. */
   browserExtension: 'GET /v1/browser-extension',
   setBrowserExtension: 'PUT /admin/browser-extension',
+  /** `ProviderDefaults`: each model provider's default model per slot, which the owner edits on the admin page. */
+  providerDefaults: 'GET /v1/provider-defaults',
+  setProviderDefaults: 'PUT /admin/provider-defaults',
 } as const;
 
 // ---- The app's own methods (the UI and the chat, on the orchestrator) ----

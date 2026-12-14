@@ -1,4 +1,4 @@
-import type { AgentInfo, EndpointModel, EndpointProviderInput, ModelInfo, ProviderInfo, ProvidersState, Tier } from '@halfdesk/types';
+import type { AgentInfo, EndpointModel, EndpointProviderInput, ModelInfo, ProviderInfo, ProvidersState, SlotModels, Tier } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 
 /**
@@ -116,8 +116,18 @@ const base = (partial: Partial<ProviderInfo> & Pick<ProviderInfo, 'id' | 'name' 
   models: [],
   endpointModels: [],
   error: null,
+  slots: {},
+  defaults: {},
   ...partial,
 });
+
+/** Each slot's default, as the app picks it without the server's list: the strength that fits, else the first model. */
+function demoDefaults(models: ModelInfo[]): SlotModels {
+  const first = models[0];
+  if (!first) return {};
+  const at = (strength: number) => (models.find((model) => model.strength === strength) ?? first).id;
+  return { chat: at(2), standard: at(2), strong: at(3), fast: at(1) };
+}
 
 const ollamaModels: EndpointModel[] = [
   { id: 'qwen3:32b', strength: 'strong' },
@@ -157,11 +167,12 @@ function custom(id: string, name: string, baseUrl: string, keyName: string | nul
 
 function initial(fixture: DemoContext['fixture']): ProvidersState {
   if (fixture === 'empty') {
-    return { engine: { installed: false, error: null }, providers: [local('ollama'), local('lmstudio'), ...presets.map((entry) => preset(entry))] };
+    return { engine: { installed: false, error: null }, inUse: null, providers: [local('ollama'), local('lmstudio'), ...presets.map((entry) => preset(entry))] };
   }
   if (fixture === 'demo') {
     return {
       engine: { installed: true, error: null },
+      inUse: null,
       providers: [
         local('ollama', { connected: true, endpointModels: ollamaModels, models: endpointModels('ollama', ollamaModels, true) }),
         local('lmstudio', { error: 'Couldn’t reach LM Studio at localhost:1234. Start its server in LM Studio, then check again.' }),
@@ -190,6 +201,7 @@ function initial(fixture: DemoContext['fixture']): ProvidersState {
     keyUrl: i % 2 ? null : 'https://example.com/keys',
   }));
   return {
+    inUse: null,
     engine: { installed: true, error: 'The model runtime exited with code 3221225477 (0xC0000005) while starting. Try again; if it keeps failing, copy the diagnostics in Settings → About.' },
     providers: [
       local('ollama', {
@@ -261,6 +273,18 @@ export function providersDemo(
   const worst = fixture === 'worst';
   let state = initial(fixture);
   let firstList = true;
+  /** The provider last Used, and the slots set away from their default. */
+  let use: { providerId: string; models: SlotModels } | null = null;
+
+  /** The state with each provider's slots, and the one in use. */
+  const shown = (): ProvidersState => {
+    const providers = state.providers.map((provider) => {
+      const defaults = demoDefaults(provider.models);
+      return { ...provider, defaults, slots: use?.providerId === provider.id ? { ...defaults, ...use.models } : defaults };
+    });
+    const inUse = use && providers.some((provider) => provider.id === use?.providerId && provider.connected) ? use.providerId : null;
+    return structuredClone({ ...state, providers, inUse });
+  };
 
   /** The engine's agent entry follows the providers: installed with the engine, its models the connected ones'. */
   const syncEngine = () => {
@@ -279,9 +303,8 @@ export function providersDemo(
   const publish = () => {
     syncEngine();
     engine.changed();
-    const copy = structuredClone(state);
-    emit({ name: 'providers.changed', payload: copy });
-    return structuredClone(state);
+    emit({ name: 'providers.changed', payload: shown() });
+    return shown();
   };
 
   const change = (id: string, next: (provider: ProviderInfo) => ProviderInfo) => {
@@ -320,8 +343,19 @@ export function providersDemo(
     'providers.list': async () => {
       await sleep(firstList ? 700 : 150);
       firstList = false;
-      return structuredClone(state);
+      return shown();
     },
+    'providers.use': (async ({ providerId, models }: { providerId: string; models: SlotModels }) => {
+      await sleep(350);
+      if (worst) throw new Error('Couldn’t write the providers’ settings: EPERM: operation not permitted, rename settings.json.tmp.');
+      const found = shown().providers.find((provider) => provider.id === providerId);
+      if (!found?.connected) throw new Error('That provider isn’t connected any more.');
+      const own: SlotModels = {};
+      for (const [slot, id] of Object.entries({ ...found.slots, ...models }) as Array<[keyof SlotModels, string]>) if (id !== found.defaults[slot]) own[slot] = id;
+      use = { providerId, models: own };
+      engine.update({ isDefault: true });
+      return publish();
+    }) as Handler,
     'providers.connect': (async ({ providerId, keyName }: { providerId: string; keyName: string | null }) => {
       await sleep(400);
       if (keyName === null) {

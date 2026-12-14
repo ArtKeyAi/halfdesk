@@ -30,6 +30,19 @@ export const EndpointModel = z.object({
 });
 export type EndpointModel = z.infer<typeof EndpointModel>;
 
+/**
+ * What a provider's Use dialog sets a model for. Routing aims each piece of work at a strength (its kind's, raised to
+ * the tier it asks for), and each strength has its slot: `strong` (writing, reviews, imports), `standard` (suite runs,
+ * dashboards, Create), `fast` (summaries, extraction, learning rules). `chat` is the app chat's and the suites' chats,
+ * which otherwise run at standard.
+ */
+export const ModelSlot = z.enum(['chat', 'strong', 'standard', 'fast']);
+export type ModelSlot = z.infer<typeof ModelSlot>;
+
+/** A model per slot, by the id `ProviderInfo.models` lists ("openrouter/z-ai/glm-5"). One model may fill several. */
+export const SlotModels = z.partialRecord(ModelSlot, z.string().min(1).max(200));
+export type SlotModels = z.infer<typeof SlotModels>;
+
 export const ProviderInfo = z.object({
   id: ProviderId,
   name: z.string(),
@@ -51,6 +64,16 @@ export const ProviderInfo = z.object({
   endpointModels: z.array(EndpointModel),
   /** Why it couldn't be reached or listed, in plain words; null when fine. */
   error: z.string().nullable(),
+  /**
+   * The model each slot runs while this provider is in use: the person's own choice from its Use dialog, else the
+   * default. Empty while it lists no models.
+   */
+  slots: SlotModels,
+  /**
+   * Each slot's default: the first model of the admin's list (`ProviderDefaults`) that it serves, else routing's own
+   * pick for that strength, else its first model.
+   */
+  defaults: SlotModels,
 });
 export type ProviderInfo = z.infer<typeof ProviderInfo>;
 
@@ -66,6 +89,11 @@ export const ProvidersState = z.object({
   engine: ProviderEngine,
   /** Local servers first, then presets (connected ones first), then custom providers. */
   providers: z.array(ProviderInfo),
+  /**
+   * The provider whose models run by default (the last one Used), while the model providers are the default agent and
+   * it's connected; null otherwise.
+   */
+  inUse: ProviderId.nullable(),
 });
 export type ProvidersState = z.infer<typeof ProvidersState>;
 
@@ -82,7 +110,14 @@ export type EndpointProviderInput = z.infer<typeof EndpointProviderInput>;
 const provider = z.object({ providerId: ProviderId });
 
 export const providersApi = {
-  'providers.list': { params: z.object({}), result: ProvidersState },
+  /** `refresh`: ask the server for newer defaults too (the Agents page, on open); a newer copy comes as `providers.changed`. */
+  'providers.list': { params: z.object({ refresh: z.boolean().optional() }), result: ProvidersState },
+  /**
+   * Uses a connected provider: the model providers become the default agent, and each slot runs the model given (any of
+   * the provider's, by its listed id or the provider's own; the same one in several slots if wanted). A slot left out
+   * keeps the model it runs now; a slot given its default follows the default, so a newer default reaches it.
+   */
+  'providers.use': { params: z.object({ providerId: ProviderId, models: SlotModels }), result: ProvidersState },
   /** Connects a preset with a stored key, or disconnects it (null). Downloads the engine first when it's missing. */
   'providers.connect': { params: z.object({ providerId: ProviderId, keyName: KeyName.nullable() }), result: ProvidersState },
   /** Saves a local server (its URL and model strengths) or a custom provider, and connects it. */

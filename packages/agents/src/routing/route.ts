@@ -4,11 +4,14 @@ import {
   type LimitedAgent,
   type ModelInfo,
   type ModelPick,
+  type ModelSlot,
   type PaidFallback,
   type Role,
   type RouteInfo,
   type RouteMove,
   type RouteNudge,
+  type SlotModels,
+  type Tier,
   type Tiers,
   type UsageWindow,
 } from '@halfdesk/types';
@@ -25,6 +28,11 @@ export interface RouteAgent {
   models: ModelInfo[];
   /** The agent's tier mapping (the adapter's, or the user's `agents.setTiers`): among equally fitting models, its pick for that strength wins. */
   tiers?: Tiers | null;
+  /**
+   * The model providers' slots (a provider's Use dialog): work of a slot runs its model, the same model in several if
+   * so chosen, even one with no strength or paid per token, since the person chose it for this agent.
+   */
+  slots?: SlotModels | null;
 }
 
 export interface RouteRequest {
@@ -36,6 +44,8 @@ export interface RouteRequest {
   cap?: 1 | 2 | 3;
   /** A suite's `model:` hint: used when the chosen agent offers it, else the nearest of its family and strength. */
   modelHint?: string | null;
+  /** The work's own slot (chats); absent: the slot of its target strength. */
+  slot?: ModelSlot;
   /** The most specific pick of the user's, resolved by the caller. It wins over everything. */
   pin?: (ModelPick & { by: 'step' | 'suite' | 'global' | 'request' }) | null;
   /** The suite's agent setting, else the default agent. */
@@ -70,9 +80,21 @@ interface Pool {
   floor: Strength;
   cap?: Strength;
   hint?: string | null;
+  slot?: ModelSlot;
   needs?: RouteRequest['needs'];
   paidOk: boolean;
 }
+
+/** The slot that names each strength. */
+export const SLOT_OF: Readonly<Record<Strength, Tier>> = { 1: 'fast', 2: 'standard', 3: 'strong' };
+
+/** The model id this agent's slots give the work: its own slot's (a chat's), else its target strength's. */
+function slotId(pool: Pick<Pool, 'slot' | 'target'>, agent: RouteAgent): string | null {
+  return (pool.slot && agent.slots?.[pool.slot]) || agent.slots?.[SLOT_OF[pool.target]] || null;
+}
+
+/** Every model the agent's slots name: automatic picks may use them, and on the agent chosen, whatever they cost. */
+const slotted = (agent: RouteAgent): Set<string> => new Set(Object.values(agent.slots ?? {}));
 
 const active = (until: number | null, now: number) => until === null || until > now;
 
@@ -121,10 +143,11 @@ const blocked = (pool: Pool, agentId: AgentId, model: ModelInfo) => windowsFor(p
  */
 function modelsOf(pool: Pool, agent: RouteAgent, which: Billing | 'own' | 'moving', { windows = true } = {}): ModelInfo[] {
   const auto = pool.needs?.autoMode && agent.id === 'claude' && pool.needs.autoModeModels ? new Set(pool.needs.autoModeModels) : null;
+  const chosen = slotted(agent);
   const usable = agent.models.filter(
-    (model) => automatic(model) && (!auto || auto.has(model.id)) && (!windows || !blocked(pool, agent.id, model)),
+    (model) => (automatic(model) || chosen.has(model.id)) && (!auto || auto.has(model.id)) && (!windows || !blocked(pool, agent.id, model)),
   );
-  if (which === 'own') return keysAllowed(agent.models, pool.paidOk) ? usable : usable.filter(unmetered);
+  if (which === 'own') return keysAllowed(agent.models, pool.paidOk) ? usable : usable.filter((model) => unmetered(model) || chosen.has(model.id));
   if (which !== 'moving') return usable.filter((model) => billingOf(model) === which);
   const unpaid = usable.filter(unmetered);
   return unpaid.length || !pool.paidOk ? unpaid : usable;
@@ -134,7 +157,9 @@ function choose(pool: Pool, agent: RouteAgent, models: ModelInfo[]): ModelInfo |
   const known = pool.agents.flatMap((item) => item.models);
   const { target, floor, cap } = pool;
   const hinted = pool.hint ? pickHinted(models, { hint: pool.hint, target, floor, cap, known, tiers: agent.tiers }) : null;
-  return hinted ?? pickModel(models, target, cap, agent.tiers);
+  const id = slotId(pool, agent);
+  const slot = id ? (models.find((model) => model.id === id) ?? null) : null;
+  return hinted ?? slot ?? pickModel(models, target, cap, agent.tiers);
 }
 
 const canTake = (pool: Pool, agent: RouteAgent) => agent.signedIn && !capabilityProblem(agent, pool.needs) && !limitOf(pool, agent.id);
@@ -242,6 +267,7 @@ export function route(req: RouteRequest): RouteResult {
     floor: req.floor,
     cap: req.cap,
     hint: req.modelHint,
+    ...(req.slot ? { slot: req.slot } : {}),
     needs: req.needs,
     paidOk: req.paid.on && req.paid.spentUsd < req.paid.capUsd,
   };

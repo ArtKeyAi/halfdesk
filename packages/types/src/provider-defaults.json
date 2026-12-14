@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "updated": "2026-12-14T00:00:00Z",
+  "providers": {
+    "ollama": {
+      "chat": ["qwen4:35b-a3b", "qwen3.6:35b-a3b", "gpt-oss:20b", "gemma4:26b", "qwen3.5:9b", "qwen3:8b"],
+      "standard": ["qwen4:35b-a3b", "qwen3.6:35b-a3b", "qwen3.8:27b", "gpt-oss:20b", "gemma4:26b", "qwen3.5:9b"],
+      "strong": ["qwen4:35b-a3b", "qwen3.8:27b", "qwen3.6:35b-a3b", "inkling-2-mini:26b-a5b", "gemma4:31b", "gpt-oss:20b"],
+      "fast": ["qwen3.5:9b", "gpt-oss:20b", "gemma4:e4b", "qwen3.5:4b", "ministral-3:8b", "qwen3:8b"]
+    },
+    "lmstudio": {
+      "chat": ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b", "openai/gpt-oss-20b", "google/gemma-4-26b-a4b", "qwen/qwen3.5-9b", "qwen/qwen3-30b-a3b-2507"],
+      "standard": ["qwen/qwen4-35b-a3b", "qwen/qwen3.6-35b-a3b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "google/gemma-4-26b-a4b", "qwen/qwen3-coder-30b"],
+      "strong": ["qwen/qwen4-35b-a3b", "qwen/qwen3.8-27b", "qwen/qwen3.6-35b-a3b", "thinkingmachines/inkling-2-mini", "google/gemma-4-31b", "openai/gpt-oss-20b"],
+      "fast": ["qwen/qwen3.5-9b", "openai/gpt-oss-20b", "google/gemma-4-e4b", "qwen/qwen3.5-4b", "mistralai/ministral-3-8b", "qwen/qwen3-4b-2507"]
+    },
+    "opencode-go": {
+      "chat": ["minimax-m4", "glm-5.3", "claude-haiku-5-5"],
+      "standard": ["minimax-m4", "glm-5.3", "minimax-m3"],
+      "strong": ["kimi-k3.1-pro", "minimax-m4", "glm-5.4"],
+      "fast": ["claude-haiku-5-5", "minimax-m3.1-flash", "glm-5.3-flash"]
+    },
+    "openrouter": {
+      "chat": ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol", "google/gemini-4-hydrogen"],
+      "standard": ["anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol", "google/gemini-4-hydrogen"],
+      "strong": ["openai/gpt-6.3-astra", "anthropic/claude-opus-5.5", "anthropic/claude-fable-5.2"],
+      "fast": ["anthropic/claude-haiku-5.5", "openai/gpt-6-luna", "google/gemini-3.8-flash"]
+    },
+    "zai": {
+      "chat": ["glm-5.3-flashx", "glm-5.3-flash"],
+      "standard": ["glm-5.4", "glm-5.3"],
+      "strong": ["glm-5.4", "glm-5.3"],
+      "fast": ["glm-5.3-flash", "glm-5.3-flashx"]
+    },
+    "openai": {
+      "chat": ["gpt-6.2-sol", "gpt-6.1-terra"],
+      "standard": ["gpt-6.2-sol", "gpt-6.1-sol"],
+      "strong": ["gpt-6.3-astra", "gpt-6.2-astra"],
+      "fast": ["gpt-6-luna", "gpt-6.1-terra"]
+    },
+    "anthropic": {
+      "chat": ["claude-sonnet-5-5", "claude-haiku-5-5"],
+      "standard": ["claude-sonnet-5-5", "claude-sonnet-5"],
+      "strong": ["claude-opus-5-5", "claude-fable-5-2"],
+      "fast": ["claude-haiku-5-5", "claude-haiku-4-5"]
+    },
+    "google": {
+      "chat": ["gemini-4-hydrogen", "gemini-3.8-flash"],
+      "standard": ["gemini-4-hydrogen", "gemini-3.8-flash"],
+      "strong": ["gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash"],
+      "fast": ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    },
+    "deepseek": {
+      "chat": ["deepseek-flash", "deepseek-v4-pro"],
+      "standard": ["deepseek-flash", "deepseek-v4-pro"],
+      "strong": ["deepseek-flash", "deepseek-v4-pro"],
+      "fast": ["deepseek-flash", "deepseek-v4-pro"]
+    },
+    "mistral": {
+      "chat": ["mistral-large-4", "mistral-small-2603"],
+      "standard": ["mistral-large-4", "mistral-large-latest"],
+      "strong": ["mistral-large-4", "mistral-large-latest"],
+      "fast": ["mistral-small-2603", "mistral-small-latest"]
+    },
+    "xai": {
+      "chat": ["grok-4.7", "grok-4.6"],
+      "standard": ["grok-4.7", "grok-4.6"],
+      "strong": ["grok-4.7", "grok-4.6"],
+      "fast": ["grok-4.7", "grok-4.6"]
+    },
+    "groq": {
+      "chat": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+      "standard": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+      "strong": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"],
+      "fast": ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+    },
+    "opencode": {
+      "chat": ["claude-sonnet-5-5", "gpt-6.2-sol", "gemini-4-hydrogen"],
+      "standard": ["claude-sonnet-5-5", "gpt-6.2-sol", "gemini-4-hydrogen"],
+      "strong": ["gpt-6.3-astra", "claude-opus-5-5", "claude-fable-5-2"],
+      "fast": ["claude-haiku-5-5", "gpt-6-luna", "gemini-3.8-flash"]
+    },
+    "togetherai": {
+      "chat": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3"],
+      "standard": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3"],
+      "strong": ["moonshotai/Kimi-K3.1-Pro", "Qwen/Qwen4-Max", "moonshotai/Kimi-K3"],
+      "fast": ["zai-org/GLM-5.3-Flash", "MiniMaxAI/MiniMax-M3.1-Flash", "Qwen/Qwen3.8-Flash"]
+    },
+    "fireworks-ai": {
+      "chat": ["accounts/fireworks/models/deepseek-v4p1-flash-1017", "accounts/fireworks/models/glm-5p3"],
+      "standard": ["accounts/fireworks/models/deepseek-v4p1-flash-1017", "accounts/fireworks/models/glm-5p3"],
+      "strong": ["accounts/fireworks/models/kimi-k3p1-pro", "accounts/fireworks/models/qwen4-max", "accounts/fireworks/models/kimi-k3"],
+      "fast": ["accounts/fireworks/models/glm-5p3-flash", "accounts/fireworks/models/minimax-m3p1-flash"]
+    },
+    "cerebras": {
+      "chat": ["qwen-3.8-27b", "gpt-oss-120b"],
+      "standard": ["qwen-3.8-27b", "gpt-oss-120b"],
+      "strong": ["qwen-3.8-27b", "gpt-oss-120b"],
+      "fast": ["gpt-oss-120b", "qwen-3.8-27b"]
+    },
+    "moonshotai": {
+      "chat": ["kimi-k3.1-pro", "kimi-k3"],
+      "standard": ["kimi-k3.1-pro", "kimi-k3"],
+      "strong": ["kimi-k3.1-pro", "kimi-k3"],
+      "fast": ["kimi-k3.1-pro", "kimi-k3"]
+    },
+    "alibaba": {
+      "chat": ["qwen3.7-plus", "qwen3.8-flash"],
+      "standard": ["qwen3.7-plus", "qwen3.6-plus"],
+      "strong": ["qwen4-max", "qwen3.8-max"],
+      "fast": ["qwen3.8-flash", "qwen3.7-flash"]
+    },
+    "deepinfra": {
+      "chat": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3"],
+      "standard": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3"],
+      "strong": ["moonshotai/Kimi-K3.1-Pro", "Qwen/Qwen4-Max", "moonshotai/Kimi-K3"],
+      "fast": ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3.8-Flash"]
+    },
+    "huggingface": {
+      "chat": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3"],
+      "standard": ["deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3"],
+      "strong": ["moonshotai/Kimi-K3.1-Pro", "moonshotai/Kimi-K3", "zai-org/GLM-5.3"],
+      "fast": ["zai-org/GLM-5.3-Flash", "MiniMaxAI/MiniMax-M3.1-Flash"]
+    },
+    "minimax": {
+      "chat": ["MiniMax-M4", "MiniMax-M3.1-Flash"],
+      "standard": ["MiniMax-M4", "MiniMax-M3.1-Flash"],
+      "strong": ["MiniMax-M4", "MiniMax-M3"],
+      "fast": ["MiniMax-M3.1-Flash"]
+    }
+  }
+}

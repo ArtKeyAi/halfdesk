@@ -29,6 +29,7 @@ export * from './export';
 export * from './desktop';
 export * from './transfer';
 export * from './providers';
+export * from './provider-defaults';
 export * from './market';
 export * from './submissions';
 export * from './market-submit';

@@ -98,6 +98,7 @@ const ACTION_LABELS: Partial<Record<Method, string>> = {
   'providers.connect': 'Connecting model providers',
   'providers.save': 'Saving model providers',
   'providers.remove': 'Removing model providers',
+  'providers.use': 'Choosing which provider’s models run',
 };
 
 /** The rule "Always allow this" on a chat's card saves: its kind of action (the method the card confirms). */

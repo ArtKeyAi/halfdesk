@@ -218,7 +218,6 @@ function Agents() {
           download={downloads.get('opencode') ?? null}
           primary={recommended === 'opencode'}
           checks={checks}
-          onAgents={setAgents}
         />
       </div>
     </div>

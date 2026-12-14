@@ -39,8 +39,11 @@ export function ProviderRow({
   provider,
   engineReady,
   disabled,
+  inUse,
+  primaryUse,
   onState,
   onEdit,
+  onUse,
 }: {
   provider: ProviderInfo;
   /** The engine is installed: the first connect downloads it otherwise. */
@@ -50,6 +53,12 @@ export function ProviderRow({
   onState: (state: ProvidersState) => void;
   /** Opens the endpoint form for a local server or a custom endpoint, from this trigger. */
   onEdit: (trigger: HTMLElement | null, instant: boolean) => void;
+  /** Its models run by default now. */
+  inUse: boolean;
+  /** Nothing else on the page moves the person forward: this row's Use is the screen's primary. */
+  primaryUse: boolean;
+  /** Opens its Use dialog, from this trigger. */
+  onUse: (trigger: HTMLElement | null, instant: boolean) => void;
 }) {
   const display = describeProvider(provider);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -64,6 +73,8 @@ export function ProviderRow({
   const preset = provider.kind === 'preset';
   const custom = provider.kind === 'custom';
   const meta = preset ? provider.description : shortUrl(provider.baseUrl);
+  // Use needs models to choose from, and a provider that works.
+  const canUse = provider.connected && provider.models.length > 0 && !display.problem;
 
   const runAction = (instant: boolean) => {
     if (!display.action) return;
@@ -93,8 +104,11 @@ export function ProviderRow({
   return (
     <li className="col-span-3 grid grid-cols-subgrid border-b border-border py-3">
       <div className="min-w-0 self-center">
-        <p className="truncate text-body font-medium text-fg" title={provider.name.length > 40 ? provider.name : undefined}>
-          {provider.name}
+        <p className="flex min-w-0 items-center gap-2 text-body font-medium text-fg">
+          <span className="truncate" title={provider.name.length > 40 ? provider.name : undefined}>
+            {provider.name}
+          </span>
+          {inUse && <Badge className="shrink-0">In use</Badge>}
         </p>
         {/* A preset's description wraps at words (up to three lines at the narrowest window, the whole text on hover); an address can't, so it truncates. */}
         {meta && (
@@ -123,6 +137,17 @@ export function ProviderRow({
         <Popover open={panel !== null} onOpenChange={(open) => !open && setPanel(null)}>
           <PopoverPrimitive.Anchor asChild>
             <span className="inline-flex items-center gap-1">
+              {canUse && (
+                <Button
+                  variant={inUse ? 'ghost' : primaryUse ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={disabled || busy !== null}
+                  aria-label={inUse ? `Change the models ${provider.name} is used for` : `Use ${provider.name}`}
+                  onClick={(event) => onUse(event.currentTarget, event.detail === 0)}
+                >
+                  {inUse ? 'Change' : 'Use'}
+                </Button>
+              )}
               {display.action && (
                 <Button
                   ref={actionButton}

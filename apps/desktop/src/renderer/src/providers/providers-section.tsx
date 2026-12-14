@@ -21,6 +21,7 @@ import { useHotkey } from '@/lib/use-hotkey';
 import { groupLabel, groupOrder, matches } from './describe';
 import { EndpointDialog } from './endpoint-dialog';
 import { ProviderRow } from './provider-row';
+import { UseDialog } from './use-dialog';
 import { useProviders } from './use-providers';
 
 /** Beyond this many presets, the rest fold under "Show all" until the user searches or asks. */
@@ -30,31 +31,30 @@ const findKey = platform === 'darwin' ? '⌘F' : 'Ctrl+F';
 /**
  * Model providers on the Agents page (M6f), in place of the engine's own row, which never shows: servers on this
  * computer first, then the providers a key connects, then the user's own endpoints, with a search over all of them.
- * The section can make the providers the default for suites (agent `opencode`'s Use).
+ * Each connected provider's Use makes its models the default, with a model for each kind of work.
  */
 export function ProvidersSection({
   engine,
   download,
   primary,
   checks,
-  onAgents,
 }: {
-  /** The engine's agent entry: its default flag and Use. */
+  /** The engine's agent entry: its default flag. */
   engine: AgentInfo | null;
   /** The engine's first download (`agents.download` for `opencode`). */
   download: DownloadProgress | null;
-  /** Nothing else on the page moves the user forward: Use gets the screen's primary. */
+  /** Nothing else on the page moves the user forward: the first provider's Use gets the screen's primary. */
   primary: boolean;
   /** Grows with each "Check again", which reads the providers again too. */
   checks: number;
-  onAgents: (agents: AgentInfo[]) => void;
 }) {
   const headingId = useId();
-  const { state, error, load, take } = useProviders(true);
+  // Opening the page asks the server for newer default models too.
+  const { state, error, load, take } = useProviders(true, { refresh: true });
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [dialog, setDialog] = useState<{ provider: ProviderInfo | null; open: boolean; instant: boolean } | null>(null);
-  const [using, setUsing] = useState(false);
+  const [use, setUse] = useState<{ provider: ProviderInfo; open: boolean; instant: boolean } | null>(null);
   const [useError, setUseError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -66,6 +66,17 @@ export function ProvidersSection({
   const openDialog = (provider: ProviderInfo | null, trigger: HTMLElement | null, instant: boolean) => {
     returnTo.current = trigger;
     setDialog({ provider, open: true, instant });
+  };
+  const openUse = (provider: ProviderInfo, trigger: HTMLElement | null, instant: boolean) => {
+    returnTo.current = trigger;
+    setUse({ provider, open: true, instant });
+  };
+  const returnFocus = () => {
+    const target = returnTo.current;
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus();
+      else search.current?.focus();
+    });
   };
 
   useHotkey(
@@ -82,20 +93,10 @@ export function ProvidersSection({
   const downloading = download?.state === 'downloading' || download?.state === 'verifying';
   const engineReady = state?.engine.installed ?? false;
   const engineError = state?.engine.error ?? (download?.state === 'failed' ? (download.error ?? 'The download stopped without a reason.') : null);
-  const ready = (state?.providers ?? []).some((provider) => provider.connected && provider.models.length > 0);
   const isDefault = engine?.isDefault ?? false;
-
-  const makeDefault = async () => {
-    setUsing(true);
-    setUseError(null);
-    try {
-      onAgents(await call('agents.setDefault', { agentId: 'opencode' }));
-    } catch (cause) {
-      setUseError(errorMessage(cause));
-    } finally {
-      setUsing(false);
-    }
-  };
+  const inUse = state?.inUse ?? null;
+  // The screen's primary goes to the first provider that can be used, while none is.
+  const firstUsable = (state?.providers ?? []).find((provider) => provider.connected && provider.models.length > 0 && !provider.error)?.id ?? null;
 
   const retryEngine = async () => {
     setRetrying(true);
@@ -118,7 +119,7 @@ export function ProvidersSection({
       <div className="col-span-3 max-w-[640px]">
         <h2 id={headingId} className="flex items-center gap-2 text-title-sm text-fg">
           Model providers
-          {isDefault && <Badge>Default</Badge>}
+          {isDefault && !inUse && <Badge>Default</Badge>}
         </h2>
         <p className="mt-0.5 text-body text-fg-secondary">
           Run suites on models from a provider, with your own key, or on models running on this computer.
@@ -152,18 +153,6 @@ export function ProvidersSection({
           )}
         </div>
         <div className="ml-auto flex items-center gap-2">
-          {engine && !isDefault && ready && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <LoadingButton size="sm" variant={primary ? 'primary' : 'secondary'} aria-label="Use as default" loading={using} onClick={() => void makeDefault()}>
-                  Use as default
-                </LoadingButton>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" align="end">
-                Suites run on your providers’ models unless a suite picks another agent
-              </TooltipContent>
-            </Tooltip>
-          )}
           <Tooltip>
             <TooltipTrigger asChild>
               <Button size="sm" disabled={!state} onClick={(event) => openDialog(null, event.currentTarget, event.detail === 0)}>
@@ -248,8 +237,11 @@ export function ProvidersSection({
                       provider={provider}
                       engineReady={engineReady}
                       disabled={downloading}
+                      inUse={inUse === provider.id}
+                      primaryUse={primary && !inUse && !isDefault && provider.id === firstUsable}
                       onState={take}
                       onEdit={(trigger, instant) => openDialog(provider, trigger, instant)}
+                      onUse={(trigger, instant) => openUse(provider, trigger, instant)}
                     />
                   ))}
                 </ul>
@@ -274,13 +266,20 @@ export function ProvidersSection({
           others={providers}
           onState={take}
           onOpenChange={(open) => setDialog((current) => current && { ...current, open })}
-          returnFocus={() => {
-            const target = returnTo.current;
-            requestAnimationFrame(() => {
-              if (target?.isConnected) target.focus();
-              else search.current?.focus();
-            });
-          }}
+          returnFocus={returnFocus}
+        />
+      )}
+
+      {use && (
+        <UseDialog
+          key={use.provider.id}
+          open={use.open}
+          instant={use.instant}
+          provider={providers.find((provider) => provider.id === use.provider.id) ?? use.provider}
+          inUse={inUse === use.provider.id}
+          onState={take}
+          onOpenChange={(open) => setUse((current) => current && { ...current, open })}
+          returnFocus={returnFocus}
         />
       )}
     </section>

@@ -17,7 +17,7 @@ export {
 } from './pick';
 export { FAMILY_PRICES, familyPrice, modelPriceScore, priceScore } from './prices';
 export { ROLE_TARGET, ROLE_WORDS, guessReason, guessRole, inferRole, type RoleGuess } from './roles';
-export { nudgesFor, route, targetStrength, type NudgeInput, type RouteAgent, type RouteRequest, type RouteResult } from './route';
+export { nudgesFor, route, SLOT_OF, targetStrength, type NudgeInput, type RouteAgent, type RouteRequest, type RouteResult } from './route';
 export { catalogStrengths, clampStrength, tierStrengths, type CatalogEntry, type Strength, type TieredEntry } from './strength';
 export {
   agentWords,

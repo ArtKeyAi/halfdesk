@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs';
 import { presetOf, privateBinary, PROVIDER_PRESETS } from '@halfdesk/agents';
-import type { EndpointModel, ProvidersState } from '@halfdesk/types';
+import { BUNDLED_PROVIDER_DEFAULTS, type EndpointModel, type ProviderDefaults, type ProvidersState, type SlotModels } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import type { SavedProvider } from '../settings';
+import type { DefaultsFeed } from './defaults-feed';
 import { discoverModels } from './discover';
 import { customId, endpointsOf, kindOf, migrateProviders, savedProviders } from './saved';
+import { ownChoices } from './slots';
 import { providersState } from './state';
 
 /**
@@ -14,7 +16,7 @@ import { providersState } from './state';
  * `agents.download`), checks the engine again so `agents.changed` carries the new models, and sends `providers.changed`.
  */
 
-export type ProviderMethods = 'providers.list' | 'providers.connect' | 'providers.save' | 'providers.remove' | 'providers.discover';
+export type ProviderMethods = 'providers.list' | 'providers.use' | 'providers.connect' | 'providers.save' | 'providers.remove' | 'providers.discover';
 
 /** How long each saved local or custom provider gets to answer when the list is read. */
 const REACH_TIMEOUT_MS = 2_500;
@@ -33,9 +35,16 @@ const uniqueModels = (models: EndpointModel[]) => models.filter((model, index) =
 
 export interface ProvidersOptions {
   fetch?: typeof fetch;
+  /** The providers' default models (bundled, refreshed from the server). Absent: the bundled ones (tests). */
+  defaults?: Pick<DefaultsFeed, 'current' | 'refresh'>;
 }
 
-export function createProviders(context: ServiceContext, { fetch: fetchImpl = fetch }: ProvidersOptions = {}): HandlerGroup<ProviderMethods> {
+const bundledOnly = { current: (): ProviderDefaults => BUNDLED_PROVIDER_DEFAULTS, refresh: async () => false };
+
+export function createProviders(
+  context: ServiceContext,
+  { fetch: fetchImpl = fetch, defaults = bundledOnly }: ProvidersOptions = {},
+): HandlerGroup<ProviderMethods> & { defaultsChanged(): void } {
   const { settings, keychain, registry } = context;
   const unreachable = new Map<string, string | null>();
   let downloadError: string | null = null;
@@ -49,7 +58,22 @@ export function createProviders(context: ServiceContext, { fetch: fetchImpl = fe
 
   function state(): ProvidersState {
     const engine = registry.current().find((agent) => agent.id === 'opencode') ?? null;
-    return providersState({ saved: saved(), installed: engineInstalled(), engine, downloadError, unreachable, storedKeys: storedKeys() });
+    return providersState({
+      saved: saved(),
+      installed: engineInstalled(),
+      engine,
+      downloadError,
+      unreachable,
+      storedKeys: storedKeys(),
+      defaults: defaults.current(),
+      use: settings.get().providerUse,
+    });
+  }
+
+  /** Newer defaults arrived: the rows' slots and routing's automatic picks change with them. */
+  function defaultsChanged(): void {
+    changed();
+    context.emit({ name: 'models.changed', payload: {} });
   }
 
   function changed(): ProvidersState {
@@ -116,7 +140,7 @@ export function createProviders(context: ServiceContext, { fetch: fetchImpl = fe
     }
     if (event.name === 'agents.changed') {
       const engine = event.payload.find((agent) => agent.id === 'opencode');
-      const seen = JSON.stringify(engine && [engine.installed, engine.checkedAt, engine.checkingSince, engine.error, engine.models.length]);
+      const seen = JSON.stringify(engine && [engine.installed, engine.checkedAt, engine.checkingSince, engine.error, engine.models.length, engine.isDefault]);
       if (seen !== engineSeen) {
         engineSeen = seen;
         changed();
@@ -133,9 +157,32 @@ export function createProviders(context: ServiceContext, { fetch: fetchImpl = fe
   }
 
   return {
-    'providers.list': async () => {
+    'providers.list': async ({ refresh }) => {
+      if (refresh) void defaults.refresh().then((newer) => newer && defaultsChanged());
       await probe();
       return state();
+    },
+
+    'providers.use': async ({ providerId, models: given }) => {
+      const provider = state().providers.find((item) => item.id === providerId);
+      if (!provider) throw new Error(`There's no model provider "${providerId}".`);
+      if (!provider.connected) throw new Error(`${provider.name} isn't connected yet: connect it first.`);
+      if (provider.models.length === 0) throw new Error(`${provider.name} lists no models yet, so there's nothing to use.`);
+      const listed = new Set(provider.models.map((model) => model.id));
+      const chosen: SlotModels = {};
+      for (const [slot, id] of Object.entries(given) as Array<[keyof SlotModels, string | undefined]>) {
+        if (!id) continue;
+        // The chat may name a model as its provider does ("z-ai/glm-5"), without the provider in front.
+        const full = listed.has(id) ? id : `${providerId}/${id}`;
+        if (!listed.has(full)) throw new Error(`${provider.name} doesn't list the model "${id}". Its models are in providers_list.`);
+        chosen[slot] = full;
+      }
+      // A slot left out keeps the model it runs now; one set to its default follows the default from now on.
+      const own = ownChoices({ ...provider.slots, ...chosen }, provider.defaults);
+      await settings.update((current) => ({ ...current, defaultAgent: 'opencode', providerUse: { providerId, models: own } }));
+      registry.changed();
+      context.emit({ name: 'models.changed', payload: {} });
+      return changed();
     },
 
     'providers.connect': async ({ providerId, keyName }) => {
@@ -168,6 +215,8 @@ export function createProviders(context: ServiceContext, { fetch: fetchImpl = fe
     'providers.remove': async ({ providerId }) => {
       if (!saved().some((item) => item.id === providerId)) return state();
       await update((current) => current.filter((item) => item.id !== providerId));
+      // The provider in use goes with it: routing picks among the other providers' models again.
+      if (settings.get().providerUse?.providerId === providerId) await settings.update(({ providerUse: _gone, ...current }) => current);
       return afterChange();
     },
 
@@ -179,5 +228,6 @@ export function createProviders(context: ServiceContext, { fetch: fetchImpl = fe
       const name = servers.find((server) => sameServer(server.baseUrl, baseUrl))?.name ?? null;
       return { models: await discoverModels({ baseUrl, key, name, fetch: fetchImpl }) };
     },
+    defaultsChanged,
   };
 }

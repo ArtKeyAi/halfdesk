@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AgentId, AskState, BrowserKind, BrowserPairing, BrowserTest, CompanyBasics, EndpointModel, KeyInfo, KeyName, McpServer, ModelPick, ProviderId, Role, RouteMove, Tiers } from '@halfdesk/types';
+import { AgentId, AskState, BrowserKind, BrowserPairing, BrowserTest, CompanyBasics, EndpointModel, KeyInfo, KeyName, McpServer, ModelPick, ProviderId, Role, RouteMove, SlotModels, Tiers } from '@halfdesk/types';
 import { z } from 'zod';
 
 /** M6b: smart model choosing's own settings. Every field is optional, so a `settings.json` from before M6b loads. */
@@ -51,6 +51,12 @@ export const Settings = z.object({
   routing: RoutingSettings.optional(),
   /** M6f: the model providers on the app's engine. Absent before M6f. */
   modelProviders: z.array(SavedProvider).optional(),
+  /**
+   * The provider last Used (its Use dialog), and the slots the person set to another model than the default: the rest
+   * follow the defaults, so a newer default reaches them. Absent: none was Used, and routing picks among every
+   * connected provider's models.
+   */
+  providerUse: z.object({ providerId: ProviderId, models: SlotModels }).optional(),
   /** "Let other agents control Halfdesk" (2026-12-10): off unless you turned it on. */
   agentAccess: z.object({ on: z.boolean() }).optional(),
   /**

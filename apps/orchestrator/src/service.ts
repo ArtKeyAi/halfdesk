@@ -34,6 +34,8 @@ import { createAttention } from './attention';
 import { createOutcomes } from './outcomes';
 import { createRouting, type Routing } from './routing';
 import { createProviders } from './providers';
+import { openDefaultsFeed } from './providers/defaults-feed';
+import { engineSlots } from './providers/slots';
 import { createSuggestionService } from './suggestions';
 import { createContextService } from './user-context';
 import { createMcpFind } from './env/find';
@@ -165,7 +167,22 @@ export function createService({
     },
   });
   const { closeAll: closeAgents, registry, ...agentHandlers } = agents;
-  const routing: Routing = createRouting({ registry, settings, dataDir, emit: send, now });
+  // The providers' default models (bundled, refreshed from the server), which the engine's slots fall back on.
+  const providerDefaults = openDefaultsFeed({
+    dataDir,
+    serverUrl: serverUrlOf(marketOptions?.env ?? process.env),
+    firstRefreshMs: marketOptions?.firstCheckMs === null ? null : 15_000,
+    onChange: () => providers.defaultsChanged(),
+  });
+  const engineModels = () => registry.current().find((agent) => agent.id === 'opencode')?.models ?? [];
+  const routing: Routing = createRouting({
+    registry,
+    settings,
+    dataDir,
+    emit: send,
+    now,
+    slots: () => engineSlots(settings.get(), engineModels(), providerDefaults.current()),
+  });
 
   let bridge: Promise<Bridge> | null = null;
 
@@ -254,7 +271,8 @@ export function createService({
   // Connect round 2: an agent searches for a missing MCP server and proposes one ("Find it for me").
   const { closeAll: closeFinds, ...findHandlers } = createMcpFind({ context, probeSignIn: (url) => mcpAuth.detectSignIn(url) });
   // M6f: model providers on the app's engine.
-  const providerHandlers = createProviders(context);
+  const providers = createProviders(context, { defaults: providerDefaults });
+  const { defaultsChanged: _defaultsChanged, ...providerHandlers } = providers;
   // Other agents controlling Halfdesk through the MCP doorway (2026-12-10), when you turned it on.
   const { close: closeAgentAccess, ...agentAccessHandlers } = createAgentAccess(context, app);
   const closeAll = async () => {
@@ -262,6 +280,7 @@ export function createService({
     await closeSchedules();
     closeMarket();
     catalog.close();
+    providerDefaults.close();
     folders.close();
     await closeAgentAccess();
     await browser.close();

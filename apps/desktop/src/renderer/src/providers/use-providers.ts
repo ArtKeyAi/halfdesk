@@ -5,9 +5,9 @@ import { learnProviders } from './names';
 
 /**
  * The model providers (M6f): `providers.list` when enabled, then every `providers.changed`. A late answer never
- * replaces a newer state that an event or an action brought.
+ * replaces a newer state that an event or an action brought. `refresh` also asks the server for newer default models.
  */
-export function useProviders(enabled: boolean) {
+export function useProviders(enabled: boolean, { refresh = false }: { refresh?: boolean } = {}) {
   const [state, setState] = useState<ProvidersState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,14 +24,14 @@ export function useProviders(enabled: boolean) {
     const asked = fresh.current;
     setLoading(true);
     try {
-      const next = await call('providers.list', {});
+      const next = await call('providers.list', refresh ? { refresh } : {});
       if (fresh.current === asked) take(next);
     } catch (cause) {
       if (fresh.current === asked) setError(errorMessage(cause));
     } finally {
       setLoading(false);
     }
-  }, [take]);
+  }, [take, refresh]);
 
   useEffect(
     () =>

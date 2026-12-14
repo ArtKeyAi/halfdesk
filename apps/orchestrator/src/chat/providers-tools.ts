@@ -1,4 +1,4 @@
-import { EndpointProviderInput, KeyName, ProviderId, type KeyInfo, type ProviderInfo, type ProvidersState } from '@halfdesk/types';
+import { EndpointProviderInput, KeyName, ModelSlot, ProviderId, SLOT_ORDER, type KeyInfo, type ProviderInfo, type ProvidersState } from '@halfdesk/types';
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { askFirst, type ChatToolHooks } from './tools';
@@ -22,6 +22,18 @@ const ConnectParams = z.object({
 });
 const SaveParams = z.object({ provider: EndpointProviderInput });
 const RemoveParams = z.object({ providerId: ProviderId.describe('The provider\'s id from providers_list.') });
+const UseParams = z.object({
+  providerId: ProviderId.describe('A connected provider\'s id from providers_list.'),
+  models: z
+    .partialRecord(ModelSlot, z.string().min(1).max(200))
+    .default({})
+    .describe(
+      'Optional: a model id from that provider\'s models for any slot: chat (the app chat and suite chats), standard (suite runs, dashboards, Create), strong (writing, reviews, imports), fast (summaries, extraction, learning rules). The same model may fill several slots. A slot left out keeps the model it runs now.',
+    ),
+});
+
+/** The slots in the user's words, for the confirm card. */
+const SLOT_WORDS: Record<ModelSlot, string> = { chat: 'Chats', standard: 'Most work', strong: 'Hardest work', fast: 'Quick work' };
 const DiscoverParams = z.object({
   baseUrl: z.url({ protocol: /^https?$/ }).describe('The OpenAI-compatible base URL, usually ending in /v1, for example http://127.0.0.1:11434/v1.'),
   keyName: KeyName.nullable().optional().describe("The key of a saved provider at this address; leave it out for a server that needs none."),
@@ -46,6 +58,7 @@ function providerForChat(item: ProviderInfo) {
     models: ids.slice(0, MODELS_SHOWN),
     ...(ids.length > MODELS_SHOWN ? { moreModels: ids.length - MODELS_SHOWN } : {}),
     endpointModels: item.endpointModels,
+    ...(item.connected && item.models.length ? { slots: item.slots, defaults: item.defaults } : {}),
   };
 }
 
@@ -72,11 +85,11 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'providers_list',
       description:
-        "Lists the model providers suites can run on besides the agent CLIs: local servers first (Ollama, LM Studio), then presets connected with a stored key (OpenCode Go, OpenRouter, Z.ai, OpenAI, Anthropic, Google Gemini, DeepSeek…), then the user's custom OpenAI-compatible providers. Each with connected, keyName, keyUrl (where to get a key), baseUrl, error, model ids (agent \"opencode\" in model picks; the UI reads them as \"model on Provider\") and, for local and custom ones, endpointModels with the strength the user gave each (null: used only where picked). engine says whether the app's model engine is downloaded.",
+        "Lists the model providers suites can run on besides the agent CLIs: local servers first (Ollama, LM Studio), then presets connected with a stored key (OpenCode Go, OpenRouter, Z.ai, OpenAI, Anthropic, Google Gemini, DeepSeek…), then the user's custom OpenAI-compatible providers. Each with connected, keyName, keyUrl (where to get a key), baseUrl, error, model ids (agent \"opencode\" in model picks; the UI reads them as \"model on Provider\") and, for local and custom ones, endpointModels with the strength the user gave each (null: used only where picked). A connected one with models has slots (the model each slot runs while it's in use) and defaults (each slot's default). inUse is the provider whose models run by default, if any (providers_use). engine says whether the app's model engine is downloaded.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         const state = await list();
-        return { engine: state.engine, providers: state.providers.map(providerForChat) };
+        return { engine: state.engine, inUse: state.inUse, providers: state.providers.map(providerForChat) };
       },
     },
     {
@@ -121,6 +134,24 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
             ...(provider.models.some((model) => model.strength) ? ['Models with a strength can run suites\' work automatically.'] : []),
             ...engineLine(state),
           ].join('\n'),
+        });
+      },
+    },
+    {
+      name: 'providers_use',
+      description:
+        "Uses a connected model provider, as its Use button on the Agents page does: Model providers become the default agent, and each slot runs that provider's model: chat, standard, strong and fast (providers_list shows each slot's model now and its default). Give models only for the slots the user wants changed; the same model may fill several slots. The user's own pins in Settings → Models still win.",
+      inputSchema: inputSchema(UseParams),
+      async run(args) {
+        const params = parse(UseParams, 'providers_use', args);
+        yours();
+        const provider = (await list()).providers.find((item) => item.id === params.providerId);
+        if (!provider?.connected) throw new Error(`${provider?.name ?? params.providerId} isn't connected. Connect it first (providers_connect or providers_save).`);
+        const label = (id: string) => provider.models.find((model) => model.id === id || model.id === `${provider.id}/${id}`)?.label ?? id;
+        const slots = { ...provider.slots, ...params.models };
+        return askFirst(hooks, 'providers.use', params, {
+          title: `Use ${provider.name}`,
+          detail: SLOT_ORDER.flatMap((slot) => (slots[slot] ? [`${SLOT_WORDS[slot]}: ${label(slots[slot])}`] : [])).join('\n'),
         });
       },
     },

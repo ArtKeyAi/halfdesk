@@ -7,8 +7,10 @@ import {
   nudgesFor,
   parseUsageLimit,
   resolveModel,
+  ROLE_TARGET,
   roleDefaults,
   route,
+  SLOT_OF,
   targetStrength,
   usedPercent,
   type RouteAgent,
@@ -30,6 +32,7 @@ import {
   type RouteInfo,
   type RouteMove,
   type RouteNudge,
+  type SlotModels,
   type Tier,
 } from '@halfdesk/types';
 import type { Registry } from '../agents/registry';
@@ -73,6 +76,8 @@ export interface RoutingDeps {
   dataDir: string;
   emit: Emit;
   now?: () => number;
+  /** The model providers' slots (the Used provider's): work of a slot runs its model on the engine. */
+  slots?: () => SlotModels | null;
 }
 
 const FLOOR: Record<Tier, 1 | 2 | 3> = { fast: 1, standard: 2, strong: 3 };
@@ -86,7 +91,7 @@ interface Live {
   paid: PaidFallback;
 }
 
-export function createRouting({ registry, settings, dataDir, emit, now = Date.now }: RoutingDeps): Routing {
+export function createRouting({ registry, settings, dataDir, emit, now = Date.now, slots = () => null }: RoutingDeps): Routing {
   const own = (): RoutingSettings => settings.get().routing ?? {};
   // Routing's own words for each agent: the model providers' engine never shows by its name (M6f).
   const nameOf = (agentId: AgentId): string => AGENT_NAMES[agentId];
@@ -100,6 +105,7 @@ export function createRouting({ registry, settings, dataDir, emit, now = Date.no
       signedIn: agent.auth.state !== 'signedOut',
       models: agent.models,
       tiers: agent.tiers,
+      ...(agent.id === 'opencode' ? { slots: slots() } : {}),
     }));
     const usage: UsageByAgent = {};
     for (const agent of listed) usage[agent.id] = registry.limits.get(agent.id)?.windows ?? null;
@@ -161,6 +167,7 @@ export function createRouting({ registry, settings, dataDir, emit, now = Date.no
       pin,
       preferred: work.wanted ?? registry.defaultAgent(),
       preferredBy: work.wanted ? (work.wantedBy ?? 'request') : 'default',
+      ...(work.kind === 'chat' ? { slot: 'chat' as const } : {}),
       movable: MOVABLE[work.kind] && !pin,
       needs: { ...(hooks ? { hooks: true } : {}), ...(work.mode === 'auto' ? { autoMode: true } : {}) },
       agents: state.agents,
@@ -313,8 +320,11 @@ export function createRouting({ registry, settings, dataDir, emit, now = Date.no
     const agentId = registry.defaultAgent();
     const agent = state.agents.find((item) => item.id === agentId);
     if (!agent) return null;
+    // The Used provider's slot for the role's strength, else the automatic pick among the agent's models.
+    const slotted = agent.slots?.[SLOT_OF[ROLE_TARGET[role]]];
     const models = agent.id === 'opencode' && !state.paid.on ? agent.models.filter(unmetered) : agent.models;
-    const chosen = models.find((model) => model.id === roleDefaults(models, undefined, agent.tiers)[role]) ?? null;
+    const chosen =
+      agent.models.find((model) => model.id === slotted) ?? models.find((model) => model.id === roleDefaults(models, undefined, agent.tiers)[role]) ?? null;
     const base: RouteInfo = {
       agentId: agent.id,
       model: chosen?.id ?? null,

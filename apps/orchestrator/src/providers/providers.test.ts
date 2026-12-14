@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentInfo, EventOf, OrchestratorEvents } from '@halfdesk/types';
+import { BUNDLED_PROVIDER_DEFAULTS, type AgentInfo, type EventOf, type OrchestratorEvents } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import type { ServiceContext } from '../context';
 import { defaultSettings, type Settings, type SettingsStore } from '../settings';
@@ -84,6 +84,8 @@ describe('model providers', () => {
       downloadError: null,
       unreachable: new Map([['ollama', "Couldn't reach Ollama at http://127.0.0.1:11434. Is it running?"]]),
       storedKeys: new Set(['ZHIPU_API_KEY']),
+      defaults: BUNDLED_PROVIDER_DEFAULTS,
+      use: undefined,
     });
     expect(state.providers.slice(0, 3).map((item) => item.id)).toEqual(['ollama', 'lmstudio', 'zai']);
     expect(state.providers.at(-1)).toMatchObject({ id: 'custom-acme', kind: 'custom', description: 'api.acme.test', needsKey: true, connected: true });
