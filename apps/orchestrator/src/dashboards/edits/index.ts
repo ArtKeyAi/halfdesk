@@ -447,8 +447,15 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       if (before.unavailable) say(`The type check is unavailable (${before.unavailable}); the build alone checks the dashboard.`);
     }
 
-    // Checked before the session: a missing agent fails the job, Create's too, instead of leaving the template.
-    await detectionOf(registry, route.agentId);
+    // Checked before the session: a missing agent fails the job, Create's too, instead of leaving the template. A
+    // parameters job still saves the values themselves (below), which need no agent.
+    const noAgent = await detectionOf(registry, route.agentId).then(
+      () => null,
+      (error: unknown) => {
+        if (job.kind !== 'parameters') throw error;
+        return (error as Error).message;
+      },
+    );
     const options: Omit<EditSessionOptions, 'agentId' | 'detection' | 'model'> = {
       context,
       kind: job.kind,
@@ -491,7 +498,7 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       },
     };
     // runEditSession throws on the agent's error, which routing.session reads: a usage limit moves the job once.
-    const session = context.routing.session(routed, route, async (used) => {
+    const session = noAgent !== null ? Promise.reject<never>(new Error(noAgent)) : context.routing.session(routed, route, async (used) => {
       // The route that really runs (a retry may move it), for the job and its change record.
       Object.assign(job, { agentId: used.agentId, route: used });
       internals.jobChanged(job.suiteId);
@@ -506,7 +513,7 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     }, () => null);
     // Create always ends with a dashboard: an agent that fails or times out leaves the template (decision 2).
     const outcome =
-      job.kind === 'create'
+      job.kind === 'create' || job.kind === 'parameters'
         ? await session.catch((error: unknown) => {
             if (error instanceof EditStopped || signal.aborted) throw error;
             say(`The agent stopped: ${(error as Error).message}`);
@@ -514,14 +521,22 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
           })
         : await session;
 
+    // A parameters job saves its values even when the agent's part fails or there's no agent (the Linux re-test: a
+    // failed edit left "Add your site" for good): the agent's half-made edit goes, the folder's copy comes back, and
+    // only the values are written. The rest of the suite keeps its old words until a later edit.
+    const valuesOnly = job.kind === 'parameters' && !outcome.accepted;
+    if (valuesOnly) {
+      say(`Saved the values only. The agent couldn't update the rest of the suite: ${outcome.problems.join(' ')}`);
+      snapshot = stageSuite(detail.folder, stage);
+    }
     if (job.kind === 'parameters') {
       // The values are code's to write, whatever the agent did to the front matter.
       const file = join(stage, PREFERENCES_FILE);
       writeFileSync(file, withParameterValues(existsSync(file) ? readFileSync(file, 'utf8') : PREFERENCES_TEXT, values));
     }
-    let summary = outcome.accepted?.summary ?? null;
+    let summary = valuesOnly ? `Saved ${Object.keys(values).join(', ')}. The rest of the suite wasn't updated to match.` : (outcome.accepted?.summary ?? null);
     // The agent may have kept editing after its submit: the final state is checked again.
-    let problems = outcome.accepted ? (await checkJob(stage, needsBuild(), types)).problems : [];
+    let problems = outcome.accepted ? (await checkJob(stage, needsBuild(), types)).problems : valuesOnly && !(await loadSuite(stage)).ok ? [{ file: PREFERENCES_FILE, line: null, message: "The suite doesn't load with these values." }] : [];
     if (job.kind === 'create') {
       if (!outcome.accepted || problems.length > 0) {
         // Decision 2: the template stays. First only the dashboard goes back; if the suite still doesn't load,
@@ -542,7 +557,7 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       await writeGeneratedSection(stage, true);
       finishCreate(stage);
       problems = (await loadSuite(stage)).ok ? [] : [{ file: MANIFEST_FILE, line: null, message: "The suite doesn't load after Create." }];
-    } else if (!outcome.accepted) {
+    } else if (!outcome.accepted && !valuesOnly) {
       throw new Error(`The agent's edit didn't pass the checks after its tries: ${outcome.problems.join(' ')}`);
     }
     if (problems.length > 0) throw new Error(`The edit didn't pass the final checks: ${problems.map(problemLine).join(' ')}`);

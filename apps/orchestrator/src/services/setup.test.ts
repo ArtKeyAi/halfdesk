@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CompanyBasics, SuiteOnboarding } from '@halfdesk/types';
@@ -139,6 +139,13 @@ describe('a question asking for the website', () => {
       // Answered after all: both go in once.
       await handlers['setup.answer']({ suiteId: 'abcdefgh', step: 'q:postsPerWeek', value: 3 });
       expect(saved()).toEqual([{ site: 'https://acme.example' }, { site: 'https://acme.example', postsPerWeek: 3 }]);
+      // A save that failed is said, and Try again sends the same values once more.
+      mkdirSync(join(dataDir, 'suites', 'abcdefgh'), { recursive: true });
+      writeFileSync(join(dataDir, 'suites', 'abcdefgh', 'job.json'), JSON.stringify({ kind: 'parameters', status: 'failed', error: 'The agent stopped.' }));
+      expect((await handlers['setup.get']({ suiteId: 'abcdefgh' })).applyError).toBe('The agent stopped.');
+      await handlers['setup.applyAgain']({ suiteId: 'abcdefgh' });
+      expect(saved()).toHaveLength(3);
+      expect(saved().at(-1)).toEqual({ site: 'https://acme.example', postsPerWeek: 3 });
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

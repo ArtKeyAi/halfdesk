@@ -143,6 +143,11 @@ export const SetupState = z.object({
   left: z.array(SetupLeft),
   /** The dashboard's checklist was dismissed. */
   dismissed: z.boolean(),
+  /**
+   * Why setup's answers couldn't be saved into the suite (its last parameters save failed), or null. The setup chat
+   * says so with Try again (`setup.applyAgain`), so a dashboard's "Add your site" never leads to a finished setup.
+   */
+  applyError: z.string().nullable().optional(),
 });
 export type SetupState = z.infer<typeof SetupState>;
 
@@ -232,6 +237,8 @@ export const servicesApi = {
   'setup.skip': { params: z.object({ suiteId: SuiteId, skipped: z.boolean() }), result: SetupState },
   /** Hides (or shows again) the dashboard's checklist. */
   'setup.dismiss': { params: z.object({ suiteId: SuiteId, dismissed: z.boolean() }), result: SetupState },
+  /** Saves setup's answered parameters into the suite again, after a save that failed. */
+  'setup.applyAgain': { params: z.object({ suiteId: SuiteId }), result: SetupState },
   /**
    * Reads a website (https, public hosts only) for the About you profile: answers with what the page's head says (name,
    * what it does, logo, colours), while the person's agent (the suite's, else the default) reads more of the site in

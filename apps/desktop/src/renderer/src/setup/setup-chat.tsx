@@ -60,6 +60,13 @@ export function SetupChat({
   const later = (step: string) => act(() => call('setup.later', { suiteId: suite.id, step }));
   // M12: Later on the browser's card, as on a service's: it stays on the checklist, and the connect step stays up.
   const browserLater = (later = true) => act(() => call('setup.later', { suiteId: suite.id, step: 'browser', later }), false);
+  // The last save of the answers into the suite failed: Try again sends them once more (`setup.applyAgain`).
+  const [retrying, setRetrying] = useState(false);
+  const applyAgain = async () => {
+    setRetrying(true);
+    await act(() => call('setup.applyAgain', { suiteId: suite.id }), false);
+    setRetrying(false);
+  };
   const skip = async () => {
     setSkipping(true);
     await act(() => call('setup.skip', { suiteId: suite.id, skipped: true }));
@@ -89,6 +96,21 @@ export function SetupChat({
           {answered.map((step) => (
             <Answered key={step.id} step={step} setup={setup} />
           ))}
+          {setup.applyError && (
+            // Never a finished setup with nothing to do: a dashboard's "Add your site" lands here when the save failed.
+            <Notice
+              tone="failed"
+              className="appear"
+              action={
+                <LoadingButton size="sm" loading={retrying} onClick={() => void applyAgain()}>
+                  Try again
+                </LoadingButton>
+              }
+            >
+              Your answers weren’t saved into the suite: {setup.applyError.replace(/\.?$/, '.')} Try again, or set them on the
+              dashboard’s Settings page.
+            </Notice>
+          )}
           {current ? (
             <div key={current.id} className="appear flex flex-col gap-3">
               {current.kind === 'profile' && <ProfileStep suiteId={suite.id} known={current.known} onDone={() => answer('profile')} onLater={() => later('profile')} />}
@@ -793,10 +815,13 @@ function Finished({ setup, onClose }: { setup: SetupState; onClose: () => void }
   const left = setup.left.length;
   return (
     <div className="appear flex flex-col gap-3">
-      <p className="flex items-center gap-2 text-body text-fg">
-        <Check className="size-4 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
-        You’re set.
-      </p>
+      {/* Not while the answers' save failed: the notice above says what's left to do. */}
+      {!setup.applyError && (
+        <p className="flex items-center gap-2 text-body text-fg">
+          <Check className="size-4 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
+          You’re set.
+        </p>
+      )}
       {left > 0 && (
         <p className="text-caption text-fg-secondary">
           {left} {left === 1 ? 'thing is' : 'things are'} left for later. {left === 1 ? 'It’s' : 'They’re'} on the dashboard’s checklist, and anything it needs is asked for when it’s needed.

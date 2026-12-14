@@ -3,12 +3,16 @@ import { useSyncExternalStore } from 'react';
 import { call, listen } from '@/lib/data';
 
 /**
- * Whether an agent's tokens are charged per use: signed in with an API key, or the model providers' engine on stored
- * keys. On a subscription (or when it can't be told) an agent's dollar figure is only an API-price equivalent, so the
- * app shows tokens instead (the Mac test: "$0.79" on a Claude Team plan read as a charge).
+ * Whether an agent's tokens are charged per use: signed in with an API key, or the model providers' engine with a
+ * provider linked to a stored key (a local or key-less endpoint isn't: the Linux re-test's "$0.00" for "Price
+ * unknown"). On a subscription (or when it can't be told) an agent's dollar figure is only an API-price equivalent, so
+ * the app shows tokens instead (the Mac test: "$0.79" on a Claude Team plan read as a charge).
  */
 export const chargedPerUse = (agent: AgentInfo | undefined): boolean =>
-  !!agent && (agent.id === 'opencode' ? agent.providers.length > 0 : agent.auth.state === 'signedIn' && !agent.auth.plan && /api.?key/i.test(agent.auth.method ?? ''));
+  !!agent && (agent.id === 'opencode' ? agent.connections.length > 0 : agent.auth.state === 'signedIn' && !agent.auth.plan && /api.?key/i.test(agent.auth.method ?? ''));
+
+/** A dollar figure worth showing: a known price. Zero means the price isn't known (a local model), so tokens show. */
+export const pricedUsd = (costUsd: number | null | undefined): costUsd is number => typeof costUsd === 'number' && costUsd > 0;
 
 /** The agents as last listed, shared by every row that asks (one list, kept current by `agents.changed`). */
 const agentsNow = (() => {

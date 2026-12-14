@@ -237,13 +237,33 @@ function applyEvent(log: ChatMessage[], event: AgentEvent, at: number): ChatMess
 
 const SPAWNERS = new Set(['task', 'agent', 'subagent']);
 
+/** A plain line for a step that came with only its tool's raw name ("execute", "bash"), by what kind of step it is. */
+const KIND_TITLES: Record<ToolKind, string> = {
+  execute: 'Run a command',
+  read: 'Read a file',
+  edit: 'Edit a file',
+  search: 'Search',
+  fetch: 'Fetch a web page',
+  question: 'Ask a question',
+  other: 'Use a tool',
+};
+
+/**
+ * The step's line: the agent's own title, unless it's just the tool's raw name (one word, such as Code Mode's
+ * "execute"); then a plain line for its kind.
+ */
+export function toolTitle(kind: ToolKind, title: string): string {
+  const raw = title.trim();
+  return raw && !/^[A-Za-z][\w-]*$/.test(raw) ? raw : KIND_TITLES[kind];
+}
+
 function applyTool(log: ChatMessage[], event: Extract<AgentEvent, { type: 'tool' }>, at: number): ChatMessage[] {
   const entry: ToolEntry = {
     id: event.id,
     name: event.name,
     kind: event.kind,
     // Claude Code loads deferred tools with ToolSearch ("select:mcp__halfdesk__runs_start"): plumbing, not an action.
-    title: event.name === 'ToolSearch' && event.title.startsWith('select:') ? 'Load tools' : event.title,
+    title: event.name === 'ToolSearch' && event.title.startsWith('select:') ? 'Load tools' : toolTitle(event.kind, event.title),
     status: event.status,
     app: appAction(event.name) ?? appAction(event.title),
   };
@@ -395,7 +415,9 @@ export function appAction(name: string): AppAction | null {
   const [, area, snake] = match as unknown as [string, string, string];
   const verb = snake.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
   const method = `${area}.${verb}`;
-  return { method, area, title: appTitles[method] ?? `${area} ${verb}` };
+  // A call without a title of its own reads in words: "Suites: read file", not "suites readFile".
+  const words = verb.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return { method, area, title: appTitles[method] ?? `${area.charAt(0).toUpperCase()}${area.slice(1)}: ${words}` };
 }
 
 // ---- Settling a turn --------------------------------------------------------------------------------

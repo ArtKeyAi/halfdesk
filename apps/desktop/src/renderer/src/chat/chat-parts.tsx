@@ -41,6 +41,7 @@ import { BrowserSetupCard } from '@/browser/browser-card';
 import { ChatConnectCard } from '@/connect/chat-connect-card';
 import { useChatActions } from './chat-context';
 import type { ChatPart, ToolEntry, ToolStatus, TurnEnd, TurnUsage } from './chat-log';
+import { chargedPerUse, pricedUsd } from '@/lib/cost';
 
 /** What a `data-*` part carries: one folded part, or the turn's closing line. */
 export type PartData =
@@ -462,7 +463,7 @@ function TurnFooter({ model, usage, end }: { model: string | null; usage: TurnUs
     details && model && (label ? <span title={model}>{label}</span> : <span className="font-mono">{model}</span>),
     details && usage?.inputTokens != null && `${formatCount(usage.inputTokens)} input tokens`,
     details && usage?.outputTokens != null && `${formatCount(usage.outputTokens)} output`,
-    details && charged && usage?.costUsd != null && formatUsd(usage.costUsd),
+    details && charged && pricedUsd(usage?.costUsd) && formatUsd(usage!.costUsd!),
     toggle,
   ].filter(Boolean);
 
@@ -486,23 +487,16 @@ function TurnFooter({ model, usage, end }: { model: string | null; usage: TurnUs
 
 // ---- Model names --------------------------------------------------------------------------------
 
-/**
- * The agents' model names by id ("gpt-6-luna@medium" is "GPT-6-Luna (medium)"), from their catalogs: read once for
- * every footer on screen, kept current by `agents.changed`, and dropped when the last footer goes.
- */
-/**
- * Whether an agent's tokens are charged per use: signed in with an API key, or the model providers' engine on stored
- * keys. On a subscription (or when it can't be told) the agent's dollar figure is only an API-price equivalent.
- */
-const chargedPerUse = (agent: AgentInfo) =>
-  agent.id === 'opencode' ? agent.providers.length > 0 : agent.auth.state === 'signedIn' && !agent.auth.plan && /api.?key/i.test(agent.auth.method ?? '');
-
 /** Each model's name, and whether its agent is charged per use (`charged`), from the agents list. */
 interface ModelNames {
   labels: ReadonlyMap<string, string>;
   charged: ReadonlySet<string>;
 }
 
+/**
+ * The agents' model names by id ("gpt-6-luna@medium" is "GPT-6-Luna (medium)"), from their catalogs: read once for
+ * every footer on screen, kept current by `agents.changed`, and dropped when the last footer goes.
+ */
 const modelNames = (() => {
   let names: ModelNames | null = null;
   let stop: (() => void) | null = null;

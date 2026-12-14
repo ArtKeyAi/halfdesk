@@ -8,7 +8,7 @@ import { Button } from '@halfdesk/ui';
 import { Badge, Notice } from '@halfdesk/ui';
 import { LoadingButton, Spinner } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
-import { useCostRule } from '@/lib/cost';
+import { pricedUsd, useCostRule } from '@/lib/cost';
 import { openAppPage } from '@/lib/navigate';
 import { formatDuration } from '@/lib/format';
 import { formatAgo, formatCount } from '@halfdesk/ui';
@@ -185,7 +185,7 @@ function RunView({
               <>
                 <span aria-hidden>·</span>
                 {/* A dollar figure says what it means on the user's plan (M6e QA); a token count needs nothing. */}
-                {run.usage.costUsd !== null && costShown(ranOnIds) ? <RunCost agentIds={ranOnIds}>{cost}</RunCost> : <span>{cost}</span>}
+                {pricedUsd(run.usage.costUsd) && costShown(ranOnIds) ? <RunCost agentIds={ranOnIds}>{cost}</RunCost> : <span>{cost}</span>}
               </>
             )}
           </p>

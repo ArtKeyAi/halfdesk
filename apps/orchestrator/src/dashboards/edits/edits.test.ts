@@ -637,6 +637,22 @@ describe('changes and parameter saves', () => {
     expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toBe('---\ntone: Calm\n---\nBe calm.\n');
     await service.closeAll();
   }, 60_000);
+
+  it("saves the values even when the agent never hands in its edit (the Linux re-test's stuck \"Add your site\")", async () => {
+    // The agent writes something, then stops without submitting: its half-made edit goes, the value stays.
+    const { service, call, settled } = open(async ({ cwd }) => {
+      write(cwd, 'suite/AGENTS.md', `${readFileSync(join(cwd, 'suite/AGENTS.md'), 'utf8')}\nHalf-made.\n`);
+    });
+    const yaml = `${readFileSync(join(SAMPLE, 'suite.yaml'), 'utf8')}parameters:\n  site: { type: text, title: Your site }\n`;
+    const suite = await addSuite(call, { 'suite.yaml': yaml, 'preferences.md': '---\nsite: ""\n---\nOur site.\n' });
+    const job = await call<EditJob>('suites.setParameters', { suiteId: suite.id, values: { site: 'https://acme.example' } });
+    const done = await settled(suite.id, job.id);
+    expect(done, done.error ?? '').toMatchObject({ status: 'done' });
+    expect(done.progress.some((line) => line.startsWith('Saved the values only.'))).toBe(true);
+    expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toContain('site: "https://acme.example"');
+    expect(readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8')).not.toContain('Half-made.');
+    await service.closeAll();
+  }, 120_000);
 });
 
 it('denies commands and anything outside the staging folder', () => {

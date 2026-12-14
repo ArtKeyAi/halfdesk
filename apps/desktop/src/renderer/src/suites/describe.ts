@@ -161,12 +161,13 @@ export function formatTokens(tokens: number): string {
 export function usageParts(usage: Usage | null, cost = true): string[] {
   if (!usage) return [];
   const tokens = (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
-  const what = cost && usage.costUsd !== null ? formatUsd(usage.costUsd) : tokens > 0 ? formatTokens(tokens) : null;
+  // Zero is an unknown price (a local model), never "$0.00".
+  const what = cost && usage.costUsd !== null && usage.costUsd > 0 ? formatUsd(usage.costUsd) : tokens > 0 ? formatTokens(tokens) : null;
   return [formatDuration(usage.durationMs), ...(what ? [what] : [])];
 }
 
 function figure(costUsd: number | null, tokens: number | null, durationMs: number | null): string | null {
-  const what = costUsd !== null ? formatUsd(costUsd) : tokens !== null ? formatTokens(tokens) : null;
+  const what = costUsd !== null && costUsd > 0 ? formatUsd(costUsd) : tokens !== null ? formatTokens(tokens) : null;
   const time = durationMs !== null ? formatDuration(durationMs) : null;
   if (what && time) return `About ${what} and ${time}`;
   if (what ?? time) return `About ${what ?? time}`;

@@ -3,7 +3,7 @@ import { Ban, Check, CircleCheck, CircleHelp, CircleMinus, FileText, Globe, Penc
 import type { ReactNode } from 'react';
 import { cn, formatCount, formatUsd, Notice, Spinner, StatusDot } from '@halfdesk/ui';
 import type { LogItem, SessionLog } from '@/agents/session-log';
-import { useCostRule } from '@/lib/cost';
+import { pricedUsd, useCostRule } from '@/lib/cost';
 
 /**
  * What an agent said and did, item by item: its text, its thinking, its tools and its errors. Shared by an agent's
@@ -83,7 +83,7 @@ export function TurnEnd({ end, usage, agentId }: { end: NonNullable<SessionLog['
     ? [
         usage.inputTokens !== null && `${formatCount(usage.inputTokens)} input tokens`,
         usage.outputTokens !== null && `${formatCount(usage.outputTokens)} output`,
-        costShown && usage.costUsd !== null && formatUsd(usage.costUsd),
+        costShown && pricedUsd(usage.costUsd) && formatUsd(usage.costUsd),
       ].filter(Boolean)
     : [];
   const label = end.status === 'completed' ? 'Completed' : end.status === 'interrupted' ? 'Stopped' : 'Failed';

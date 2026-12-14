@@ -1,9 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { InputValue, SetupState, SuiteOnboarding } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
 import { browserConnected } from '../suites/requirements';
 import { profileAnswers, setupState, type ServiceState } from './state';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
+
+/** Why the suite's last parameters save failed, from its job file; null when it didn't (or was something else). */
+function failedSave(dataDir: string, suiteId: string): string | null {
+  try {
+    // The edit jobs' own file (`jobFile` in dashboards/edits), read here without pulling in the editor.
+    const job = JSON.parse(readFileSync(join(dataDir, 'suites', suiteId, 'job.json'), 'utf8')) as { kind?: string; status?: string; error?: string | null };
+    return job.kind === 'parameters' && job.status === 'failed' ? (job.error ?? 'The save failed.') : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * M11: the shared setup chat and the dashboard's checklist, from what a suite declares (`declares.onboarding`). The
@@ -13,7 +26,7 @@ import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
  * connected counts as done.
  */
 
-type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss';
+type SetupMethod = 'setup.get' | 'setup.answer' | 'setup.later' | 'setup.skip' | 'setup.dismiss' | 'setup.applyAgain';
 
 export interface SetupDeps {
   context: ServiceContext;
@@ -33,14 +46,11 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
   async function state(suiteId: string): Promise<SetupState> {
     const { onboarding, services, browser } = await read(suiteId);
     const connected = browser && context.browser ? browserConnected((await context.browser.state()).state) : false;
-    return setupState({
-      suiteId,
-      onboarding,
-      services,
-      store: readOnboarding(context.dataDir, suiteId),
-      profile: context.settings.get().company,
-      browser: browser ? { connected } : null,
-    });
+    const store = readOnboarding(context.dataDir, suiteId);
+    return {
+      ...setupState({ suiteId, onboarding, services, store, profile: context.settings.get().company, browser: browser ? { connected } : null }),
+      applyError: store.savedParameters ? failedSave(context.dataDir, suiteId) : null,
+    };
   }
   async function change(suiteId: string, apply: (current: OnboardingFile) => OnboardingFile): Promise<SetupState> {
     updateOnboarding(context.dataDir, suiteId, (current) => ({ ...apply(current), opened: true }));
@@ -132,6 +142,14 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       const next = await change(suiteId, (current) => ({ ...current, skipped, ...(skipped ? {} : { laterSteps: [] }) }));
       if (skipped) await saveAnswers(suiteId, (await read(suiteId)).onboarding);
       return next;
+    },
+
+    'setup.applyAgain': async ({ suiteId }, origin?: CallOrigin) => {
+      fromThePerson(origin);
+      // What was sent last didn't go in: forget it, so the same values are sent again.
+      updateOnboarding(context.dataDir, suiteId, ({ savedParameters: _sent, ...current }) => current);
+      await saveAnswers(suiteId, (await read(suiteId)).onboarding);
+      return state(suiteId);
     },
 
     // A dashboard's own checklist may hide itself; it never answers setup.
