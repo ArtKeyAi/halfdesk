@@ -72,6 +72,15 @@ describe('Claude Code launch', () => {
     expect(launch({ mode: 'acceptEdits', model: null }).args).not.toContain('--disallowedTools');
   });
 
+  it('keeps a lean session to the files, the shell and ToolSearch, and a lean session without a shell to the files', () => {
+    const lean = launch({ mode: 'auto', model: null, lean: true }).args;
+    const tools = lean[lean.indexOf('--tools') + 1]?.split(',') ?? [];
+    expect(tools).toEqual(['Read', 'Edit', 'Write', 'Glob', 'Grep', 'ToolSearch', 'Bash', 'PowerShell']);
+    for (const heavy of ['WebFetch', 'WebSearch', 'Task', 'Workflow', 'Skill', 'Monitor', 'CronCreate']) expect(tools).not.toContain(heavy);
+    const noShell = launch({ mode: 'auto', model: null, lean: true, shell: false }).args;
+    expect(noShell[noShell.indexOf('--tools') + 1]).not.toContain('Bash');
+  });
+
   it('keeps no transcript for a throwaway session', () => {
     expect(launch({ mode: 'manual', model: null, persist: false }).args).toContain('--no-session-persistence');
     expect(launch({ mode: 'manual', model: null }).args).not.toContain('--no-session-persistence');

@@ -192,14 +192,15 @@ describe('chat service', () => {
     await restarted.closeAll();
   });
 
-  it("starts the app chat without the agent's shell and web tools (the app's own tools do its work)", async () => {
+  it("starts the app chat lean: files and the shell, without the agent's web, subagent and other tools", async () => {
     dataDir = mkdtempSync(join(tmpdir(), 'halfdesk-chat-'));
     const agent = fakeAdapter();
     const fake = fakeContext(dataDir, agent.adapter);
     const service = createChatService(fake.context);
     await service['chat.send']({ chatId: 'app', text: 'hello' });
     await fake.idle();
-    expect(agent.starts[0]).toMatchObject({ shell: false });
+    expect(agent.starts[0]).toMatchObject({ lean: true });
+    expect(agent.starts[0]?.shell).not.toBe(false);
   });
 
   it("adds a folder's suite in the mode the user picks on the card, Auto when they pick nothing", async () => {

@@ -536,10 +536,11 @@ export function createChatService(
       model: route.model,
       effort: route.effort ?? null,
       persist: true,
-      // The app chat works through the app's own tools (found with ToolSearch as needed), so Claude Code's shell, web,
-      // subagent and other built-in tools stay out: their descriptions went with every call of every turn (the Mac
-      // test: 165k input tokens for a one-line task). It keeps reading files (attachments). A suite's chat keeps them.
-      ...(suite ? {} : { shell: false }),
+      // The app chat works through the app's own tools (found with ToolSearch as needed), yet makes small edits and runs
+      // single commands itself (M9 C), so it keeps the files and the shell; Claude Code's web, subagent, scheduling and
+      // other built-in tools stay out: their descriptions went with every call of every turn (the Mac test: 165k input
+      // tokens for a one-line task). A suite's chat keeps every tool.
+      ...(suite ? {} : { lean: true }),
       mcpServers: [access.launch, ...(proxy?.servers ?? [])],
       ...(Object.keys(env).length > 0 ? { env } : {}),
       ...(launch?.hooks ? { hooks: launch.hooks } : {}),

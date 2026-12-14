@@ -43,6 +43,7 @@ export interface LaunchOptions {
   persist?: boolean;
   shell?: boolean;
   noSubagents?: boolean;
+  lean?: boolean;
 }
 
 /** Claude Code's own subagent tools: `Agent` (shown as `Task` in `system/init`) and `Workflow` (M5b messaging spike). */
@@ -56,12 +57,19 @@ export const SUBAGENT_TOOLS = ['Agent', 'Workflow'];
 export const FILE_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'NotebookEdit', 'ToolSearch'];
 
 /**
+ * A lean session's built-in tools: the files, the shell (Bash, and PowerShell on Windows) and `ToolSearch`. Measured with
+ * 2.1.346 on a one-word reply: about 12.5k input tokens against 38.8k with every built-in tool, and 7.3k with the file
+ * tools alone.
+ */
+export const LEAN_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'ToolSearch', 'Bash', 'PowerShell'];
+
+/**
  * `--setting-sources ""` plus `--strict-mcp-config` keep the user's CLAUDE.md, rules, plugins, skills,
  * MCP servers and claude.ai connectors out; either flag alone leaks. `--permission-prompt-tool stdio`
  * (undocumented) routes permission requests to us as `can_use_tool` control requests.
  * A suite's hooks go in through `--settings`, which still applies under `--setting-sources ""` (M4 runtime spike).
  */
-export function launch({ mode, model, effort, resumeId, mcpServers, hooks, persist = true, shell = true, noSubagents = false }: LaunchOptions): { args: string[]; env: Record<string, string> } {
+export function launch({ mode, model, effort, resumeId, mcpServers, hooks, persist = true, shell = true, noSubagents = false, lean = false }: LaunchOptions): { args: string[]; env: Record<string, string> } {
   const mcp = mcpConfig(mcpServers);
   const args = [
     '-p',
@@ -83,6 +91,7 @@ export function launch({ mode, model, effort, resumeId, mcpServers, hooks, persi
   if (!persist) args.push('--no-session-persistence');
   // Claude Code runs read-only shell commands without asking, so a session that must not run commands has no shell.
   if (!shell) args.push('--tools', FILE_TOOLS.join(','));
+  else if (lean) args.push('--tools', LEAN_TOOLS.join(','));
   // Subagent turns go through the app so they're tracked; every other tool stays.
   if (noSubagents) args.push('--disallowedTools', SUBAGENT_TOOLS.join(','));
   return { args, env: mcp.env };

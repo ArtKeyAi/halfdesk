@@ -78,6 +78,13 @@ export interface SessionOptions {
    * rule after the mode rules. Antigravity has no switch: the runner interrupts a turn that starts one.
    */
   noSubagents?: boolean;
+  /**
+   * True keeps the agent's own tools to files, commands and finding the app's tools: no web, subagent, scheduling or
+   * other built-in tools, whose descriptions go with every call (the app chat: it works through the app's tools, yet
+   * makes small edits and runs single commands itself). Claude Code only; the other agents bring no such set. With
+   * `shell: false`, the file tools alone stay.
+   */
+  lean?: boolean;
 }
 
 /** M9: an image file sent with a prompt (PNG, JPEG, GIF or WebP). */
