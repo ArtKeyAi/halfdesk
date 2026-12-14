@@ -96,10 +96,10 @@ export function ProviderRow({
         <p className="truncate text-body font-medium text-fg" title={provider.name.length > 40 ? provider.name : undefined}>
           {provider.name}
         </p>
-        {/* A preset's description wraps at words (two lines at the narrowest window); an address can't, so it truncates. */}
+        {/* A preset's description wraps at words (up to three lines at the narrowest window, the whole text on hover); an address can't, so it truncates. */}
         {meta && (
           <p
-            className={cn('text-caption text-fg-tertiary', preset ? 'line-clamp-2 text-pretty' : 'truncate font-mono')}
+            className={cn('text-caption text-fg-tertiary', preset ? 'line-clamp-3 text-pretty' : 'truncate font-mono')}
             title={preset ? meta : (provider.baseUrl ?? undefined)}
           >
             {meta}

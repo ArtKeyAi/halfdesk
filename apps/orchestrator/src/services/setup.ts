@@ -51,21 +51,24 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
   const adding = (list: string[], id: string) => [...new Set([...list, id])];
 
   /**
-   * Saves what the About you profile answers (a question asking for the website, `profileAnswers`): a setup answer at
-   * once, a parameter with the other parameters, which go in once every parameter question has an answer (each save
-   * runs an agent edit). A profile answer that's used is kept with the answers, so the setup chat shows what was saved
-   * even when the profile changes later. `answered`: a parameter question was just answered, so the parameters go in
-   * even when the profile adds nothing.
+   * Saves what setup answered into the suite. A setup answer (`into: answer`) goes in at once. Parameters go in together
+   * (each save runs an agent edit) as soon as no parameter question still waits: each is answered, set to Later, or
+   * setup was skipped. Then the answered ones go in, so a site taken from the profile reaches the suite even when the
+   * other questions wait for later (the Linux re-test: "Add your site" stayed on the dashboard). What went in is
+   * remembered, so the same values never run a second edit; a later answer sends them again with it. A profile answer
+   * that's used (`profileAnswers`) is kept with the answers, so the chat shows what was saved even if the profile
+   * changes later.
    */
-  async function saveAnswers(suiteId: string, onboarding: SuiteOnboarding | undefined, answered: boolean): Promise<void> {
+  async function saveAnswers(suiteId: string, onboarding: SuiteOnboarding | undefined): Promise<void> {
     const questions = onboarding?.questions ?? [];
-    const stored = readOnboarding(context.dataDir, suiteId).answers;
-    const derived = profileAnswers(onboarding, stored, context.settings.get().company);
-    const answers: Record<string, InputValue> = { ...derived, ...stored };
+    const store = readOnboarding(context.dataDir, suiteId);
+    const derived = profileAnswers(onboarding, store.answers, context.settings.get().company);
+    const answers: Record<string, InputValue> = { ...derived, ...store.answers };
     const parameters = questions.filter((question) => question.into === 'parameter');
-    const ready = parameters.length > 0 && parameters.every((question) => answers[question.saves] !== undefined);
+    const waits = (saves: string) => answers[saves] === undefined && !store.skipped && !store.laterSteps.includes(`q:${saves}`);
+    const answered = parameters.filter((question) => answers[question.saves] !== undefined);
+    const ready = answered.length > 0 && !parameters.some((question) => waits(question.saves));
     const used = questions.filter((question) => derived[question.saves] !== undefined && (question.into === 'answer' || ready));
-    if (used.length === 0 && !answered) return;
     const setupValues = Object.fromEntries(used.filter((question) => question.into === 'answer').map((question) => [question.saves, derived[question.saves]!]));
     if (Object.keys(setupValues).length > 0) await context.call('suites.setSetup', { suiteId, values: setupValues });
     if (used.length > 0) {
@@ -76,10 +79,14 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       }));
     }
     if (!ready) return;
-    const values = Object.fromEntries(parameters.map((question) => [question.saves, answers[question.saves]!]));
-    await context.call('suites.setParameters', { suiteId, values }).catch((error: unknown) => {
+    const values = Object.fromEntries(answered.map((question) => [question.saves, answers[question.saves]!]));
+    if (JSON.stringify(values) === JSON.stringify(store.savedParameters ?? null)) return;
+    try {
+      await context.call('suites.setParameters', { suiteId, values });
+      updateOnboarding(context.dataDir, suiteId, (current) => ({ ...current, savedParameters: values }));
+    } catch (error) {
       console.error(`[orchestrator] Couldn't save the setup answers as parameters: ${(error as Error).message}`);
-    });
+    }
   }
 
   return {
@@ -89,7 +96,6 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       fromThePerson(origin);
       const { onboarding } = await read(suiteId);
       let next: SetupState;
-      let parameter = false;
       if (step === 'features') {
         const known = new Set((onboarding?.features ?? []).map((feature) => feature.id));
         const picked = (features ?? []).filter((id) => known.has(id));
@@ -101,13 +107,12 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
         // A question with choices is a choice field, whose options are text (`setupFields`): 2 is saved as "2".
         if (question.into === 'answer') await context.call('suites.setSetup', { suiteId, values: { [question.saves]: question.choices.length > 0 ? String(value) : value } });
         next = await change(suiteId, (current) => ({ ...current, answers: { ...current.answers, [question.saves]: value }, done: adding(current.done, step), laterSteps: without(current.laterSteps, step) }));
-        parameter = question.into === 'parameter';
       } else {
         if (step !== 'profile' && step !== 'connect' && step !== 'firstWin') throw new Error(`There's no setup step "${step}".`);
         next = await change(suiteId, (current) => ({ ...current, done: adding(current.done, step), laterSteps: without(current.laterSteps, step) }));
       }
       // What the profile answers (saved with `company.set` before its step) is used at the first answer that can use it.
-      await saveAnswers(suiteId, onboarding, parameter);
+      await saveAnswers(suiteId, onboarding);
       return next;
     },
 
@@ -115,13 +120,18 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       fromThePerson(origin);
       const toggle = (list: string[]) => (later ? adding(list, step) : without(list, step));
       if (step === BROWSER_STEP) return change(suiteId, (current) => ({ ...current, later: toggle(current.later) }));
-      return change(suiteId, (current) => ({ ...current, laterSteps: toggle(current.laterSteps) }));
+      const next = await change(suiteId, (current) => ({ ...current, laterSteps: toggle(current.laterSteps) }));
+      // The last parameter question set to Later saves the answered ones.
+      if (step.startsWith('q:')) await saveAnswers(suiteId, (await read(suiteId)).onboarding);
+      return next;
     },
 
     'setup.skip': async ({ suiteId, skipped }, origin?: CallOrigin) => {
       fromThePerson(origin);
-      // Continue setup asks the steps set to Later again, from the next one.
-      return change(suiteId, (current) => ({ ...current, skipped, ...(skipped ? {} : { laterSteps: [] }) }));
+      // Continue setup asks the steps set to Later again, from the next one. Skip setup saves what was answered so far.
+      const next = await change(suiteId, (current) => ({ ...current, skipped, ...(skipped ? {} : { laterSteps: [] }) }));
+      if (skipped) await saveAnswers(suiteId, (await read(suiteId)).onboarding);
+      return next;
     },
 
     // A dashboard's own checklist may hide itself; it never answers setup.

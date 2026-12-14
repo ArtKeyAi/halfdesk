@@ -6,6 +6,7 @@ import { BrowserConnectCard } from '@/browser/browser-card';
 import { ConnectCard, ServiceMark } from '@/connect/connect-card';
 import { useServices } from '@/connect/use-services';
 import { call, errorMessage, listen } from '@/lib/data';
+import { wordsAround } from './typed-words';
 
 /**
  * M11: the shared setup chat, in place of every suite's own onboarding. One short question at a time, in the order the
@@ -293,7 +294,7 @@ function ProfileStep({ suiteId, known, onDone, onLater }: { suiteId: string; kno
     setQuiet(null);
     // What was typed around the address ("We are Northwind, find us at …") isn't lost: it's the description draft
     // when the site says nothing about itself.
-    const words = text.replace(link, ' ').replace(/\s+/g, ' ').replace(/^[\s,.;:!?–—-]+|[\s,.;:!?–—-]+$/g, '').slice(0, 4000);
+    const words = wordsAround(text, link);
     const withWords = (profile: CompanyBasics): CompanyBasics => (words && !profile.description.trim() ? { ...profile, description: words } : profile);
     try {
       const started = await call('setup.readSite', { url: link, suiteId });

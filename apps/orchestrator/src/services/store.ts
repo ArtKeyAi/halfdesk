@@ -29,6 +29,8 @@ export const OnboardingFile = z.object({
   skipped: z.boolean(),
   /** The dashboard's checklist was dismissed. */
   dismissed: z.boolean(),
+  /** The parameter values setup last saved into the suite, so the same ones never run a second agent edit. */
+  savedParameters: z.record(z.string(), InputValue).optional(),
 });
 export type OnboardingFile = z.infer<typeof OnboardingFile>;
 

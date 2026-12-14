@@ -116,6 +116,33 @@ describe('a question asking for the website', () => {
       rmSync(dataDir, { recursive: true, force: true });
     }
   });
+
+  it('saves the answered parameters once the rest are set to Later or setup is skipped, and never the same values twice', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'dash-setup-'));
+    try {
+      const calls: Array<[string, unknown]> = [];
+      const context = {
+        dataDir,
+        settings: { get: () => ({ ...defaultSettings(), company: profile({ website: 'https://acme.example' }) }) },
+        emit: () => {},
+        call: async (method: string, params: unknown) => void calls.push([method, params]),
+      } as unknown as ServiceContext;
+      const handlers = createSetup({ context, read: async () => ({ onboarding: asking, services: services([]), browser: false }) });
+      const saved = () => calls.filter(([method]) => method === 'suites.setParameters').map(([, params]) => (params as { values: unknown }).values);
+      await handlers['setup.answer']({ suiteId: 'abcdefgh', step: 'profile' });
+      expect(saved()).toEqual([]);
+      // The Linux re-test: the site came from the profile and the other question went to Later, so the site goes in now.
+      await handlers['setup.later']({ suiteId: 'abcdefgh', step: 'q:postsPerWeek' });
+      expect(saved()).toEqual([{ site: 'https://acme.example' }]);
+      await handlers['setup.skip']({ suiteId: 'abcdefgh', skipped: true });
+      expect(saved()).toHaveLength(1);
+      // Answered after all: both go in once.
+      await handlers['setup.answer']({ suiteId: 'abcdefgh', step: 'q:postsPerWeek', value: 3 });
+      expect(saved()).toEqual([{ site: 'https://acme.example' }, { site: 'https://acme.example', postsPerWeek: 3 }]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the browser in the setup chat (M12)', () => {
