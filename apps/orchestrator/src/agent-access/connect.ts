@@ -134,8 +134,13 @@ function jsonPlan(client: AgentClient, file: string, found: boolean, entry: Door
   };
 }
 
-/** Hermes: `mcp_servers.halfdesk` in `~/.hermes/config.yaml`, with its comments and order kept. */
-function yamlPlan(file: string, found: boolean, entry: DoorwayEntry): Plan {
+/**
+ * Hermes: `mcp_servers.halfdesk` in `~/.hermes/config.yaml`, with its comments and order kept. The entry carries
+ * `trust: untrusted`, as Hermes's catalog entry and halfdesk-mcp's README do, so Hermes keeps its own approval checks
+ * (asked for in Hermes's review, NousResearch/hermes-agent#169272).
+ */
+function yamlPlan(file: string, found: boolean, doorway: DoorwayEntry): Plan {
+  const entry = { ...doorway, trust: 'untrusted' };
   const read = () => {
     const raw = existsSync(file) ? readFileSync(file, 'utf8') : '';
     const doc = parseDocument(raw);
@@ -162,7 +167,7 @@ function yamlPlan(file: string, found: boolean, entry: DoorwayEntry): Plan {
   };
 }
 
-function yamlText(entry: DoorwayEntry): string {
+function yamlText(entry: DoorwayEntry & { trust: string }): string {
   return stringify({ mcp_servers: { [SERVER_NAME]: entry } });
 }
 

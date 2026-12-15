@@ -61,6 +61,15 @@ describe('connect an agent', () => {
     expect(text).toMatch(/halfdesk:\n\s+command: C:\\Halfdesk\\Halfdesk.exe/);
   });
 
+  it('marks Hermes’s entry trust: untrusted, in the preview and in the file', async () => {
+    const file = join(home, 'AppData', 'Local', 'hermes', 'config.yaml');
+    mkdirSync(join(home, 'AppData', 'Local', 'hermes'), { recursive: true });
+    const plan = connectPlan('hermes', deps());
+    expect(plan.preview.text).toMatch(/halfdesk:[\s\S]*\n\s+trust: untrusted/);
+    await plan.write();
+    expect(readFileSync(file, 'utf8')).toMatch(/halfdesk:[\s\S]*\n\s+trust: untrusted/);
+  });
+
   it('writes nothing for a test instance with no agent home', () => {
     expect(() => connectPlan('cursor', deps({ home: null }))).toThrow(/no agent home/);
   });
