@@ -1,6 +1,7 @@
 import { Check, Minus } from 'lucide-react';
 import { Checkbox, RadioGroup } from 'radix-ui';
 import { useId, useState } from 'react';
+import { Textarea } from '../components/input';
 import { StatusDot } from '../components/status-dot';
 import { LoadingButton } from '../components/spinner';
 import { cn } from '../lib/utils';
@@ -22,7 +23,10 @@ type QuestionCardProps = {
   /** What was sent, shown once answered: question text to the chosen labels. */
   answers?: Record<string, string>;
   error?: string | null;
-  /** Question text to the chosen label; several labels are joined with ", " for multi-select. */
+  /**
+   * Question text to the answer: the chosen label, or the person's own words (Other); several are joined with ", "
+   * for multi-select.
+   */
   onSubmit: (answers: Record<string, string>) => void;
   className?: string;
 };
@@ -32,13 +36,25 @@ type QuestionCardProps = {
 const optionClass =
   'flex w-full min-w-0 items-start gap-3 rounded-sm border border-border px-3 py-2 text-left transition-colors duration-120 ease-out hover:bg-bg-muted disabled:text-fg-disabled data-[state=checked]:border-border-strong data-[state=checked]:bg-bg-emphasis';
 
+/** The Other row's value: never an agent's label. */
+const OTHER = 'halfdesk:other-answer';
+
+/** One question's answer as sent: the labels picked, then the person's own words when Other is picked. */
+function answerOf(chosen: string[], typed: string): string {
+  const own = chosen.includes(OTHER) || chosen.length === 0 ? typed.trim() : '';
+  return [...chosen.filter((label) => label !== OTHER), ...(own ? [own] : [])].join(', ');
+}
+
 /**
- * An agent asking the user to choose: one or several questions, each with options, single or multi-select.
- * Standalone, so the chat (M3) shows the same card. Once answered it folds to one line per question.
+ * An agent asking the user: one or several questions, each with options, single or multi-select. Every question can
+ * also be answered in the person's own words (Other…), as Claude Code's own question tool allows; a question with no
+ * options is just a text field. Standalone, so the chat (M3) shows the same card. Once answered it folds to one line
+ * per question.
  */
 export function QuestionCard({ questions, agentName, state, answers, error, onSubmit, className }: QuestionCardProps) {
   const titleId = useId();
   const [picked, setPicked] = useState<Record<number, string[]>>({});
+  const [typed, setTyped] = useState<Record<number, string>>({});
 
   if (state === 'answered' || state === 'cancelled') {
     const Icon = state === 'answered' ? Check : Minus;
@@ -58,10 +74,14 @@ export function QuestionCard({ questions, agentName, state, answers, error, onSu
   }
 
   const busy = state === 'sending';
-  const complete = questions.every((_, index) => (picked[index]?.length ?? 0) > 0);
+  // Other picked with nothing typed isn't an answer yet.
+  const complete = questions.every((_, index) => {
+    const chosen = picked[index] ?? [];
+    return answerOf(chosen, typed[index] ?? '') !== '' && (!chosen.includes(OTHER) || (typed[index] ?? '').trim() !== '');
+  });
   const submit = () => {
     if (!complete || busy) return;
-    onSubmit(Object.fromEntries(questions.map((question, index) => [question.question, picked[index]!.join(', ')])));
+    onSubmit(Object.fromEntries(questions.map((question, index) => [question.question, answerOf(picked[index] ?? [], typed[index] ?? '')])));
   };
 
   return (
@@ -84,8 +104,11 @@ export function QuestionCard({ questions, agentName, state, answers, error, onSu
               key={`${index}-${question.question}`}
               question={question}
               chosen={chosen}
+              typed={typed[index] ?? ''}
               disabled={busy}
               onChange={set}
+              onType={(text) => setTyped((current) => ({ ...current, [index]: text }))}
+              onSubmit={submit}
             />
           );
         })}
@@ -109,29 +132,69 @@ export function QuestionCard({ questions, agentName, state, answers, error, onSu
 function QuestionField({
   question,
   chosen,
+  typed,
   disabled,
   onChange,
+  onType,
+  onSubmit,
 }: {
   question: Question;
   chosen: string[];
+  typed: string;
   disabled: boolean;
   onChange: (labels: string[]) => void;
+  onType: (text: string) => void;
+  onSubmit: () => void;
 }) {
   const labelId = useId();
   const hintId = useId();
+  const options = question.options.filter((option) => option.label !== OTHER);
+  const other = chosen.includes(OTHER);
 
   const legend = (
     <div className="mb-2">
       <p id={labelId} className="text-body font-medium text-fg [overflow-wrap:anywhere]">
         {question.question}
       </p>
-      {question.multiSelect && (
+      {question.multiSelect && options.length > 0 && (
         <p id={hintId} className="text-caption text-fg-tertiary">
           Choose any that apply.
         </p>
       )}
     </div>
   );
+
+  // Enter sends once every question has an answer; Shift+Enter starts a new line.
+  const field = (focus: boolean) => (
+    <Textarea
+      aria-labelledby={labelId}
+      value={typed}
+      disabled={disabled}
+      maxLength={2000}
+      rows={2}
+      autoFocus={focus}
+      placeholder="Type your answer"
+      onChange={(event) => onType(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          onSubmit();
+        }
+      }}
+      className="min-h-16"
+    />
+  );
+
+  // No options: the agent wants words, so the field is the whole answer (never focused on its own: a card can
+  // arrive while the person types elsewhere).
+  if (options.length === 0) {
+    return (
+      <div>
+        {legend}
+        {field(false)}
+      </div>
+    );
+  }
 
   const content = (option: Question['options'][number], checked: boolean) => (
     <>
@@ -148,21 +211,22 @@ function QuestionField({
       />
     </>
   );
+  const otherRow = { label: 'Other…', description: 'Answer in your own words' };
 
   if (question.multiSelect) {
     return (
       <div role="group" aria-labelledby={labelId} aria-describedby={hintId}>
         {legend}
         <div className="flex flex-col gap-1.5">
-          {question.options.map((option) => {
-            const checked = chosen.includes(option.label);
+          {[...options.map((option) => ({ ...option, value: option.label })), { ...otherRow, value: OTHER }].map((option) => {
+            const checked = chosen.includes(option.value);
             return (
               <Checkbox.Root
-                key={option.label}
+                key={option.value}
                 checked={checked}
                 disabled={disabled}
                 onCheckedChange={(next) =>
-                  onChange(next ? [...chosen, option.label] : chosen.filter((label) => label !== option.label))
+                  onChange(next ? [...chosen, option.value] : chosen.filter((label) => label !== option.value))
                 }
                 className={optionClass}
               >
@@ -170,6 +234,8 @@ function QuestionField({
               </Checkbox.Root>
             );
           })}
+          {/* Picking Other is the person's own move, so its field takes the focus. */}
+          {other && <div className="appear">{field(true)}</div>}
         </div>
       </div>
     );
@@ -185,12 +251,16 @@ function QuestionField({
         onValueChange={(value) => onChange([value])}
         className="flex flex-col gap-1.5"
       >
-        {question.options.map((option) => (
+        {options.map((option) => (
           <RadioGroup.Item key={option.label} value={option.label} className={optionClass}>
             {content(option, chosen[0] === option.label)}
           </RadioGroup.Item>
         ))}
+        <RadioGroup.Item value={OTHER} className={optionClass}>
+          {content(otherRow, other)}
+        </RadioGroup.Item>
       </RadioGroup.Root>
+      {other && <div className="appear mt-1.5">{field(true)}</div>}
     </div>
   );
 }

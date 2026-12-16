@@ -153,7 +153,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'runs.answer',
     description:
-      "Answers a permission or question request from a running step's agent. Only when the user tells you to: it is their decision. They can also answer the card directly. always: true with allow (\"Always allow this\", only on the user's own words) also lets the suite's runs use that tool, or a command that starts the same way, without asking again.",
+      "Answers a permission or question request from a running step's agent. Only when the user tells you to: it is their decision. They can also answer the card directly. A question takes an option's label or the user's own words, as they said them, when no option fits (the card's Other…). always: true with allow (\"Always allow this\", only on the user's own words) also lets the suite's runs use that tool, or a command that starts the same way, without asking again.",
   },
   {
     method: 'runs.decide',

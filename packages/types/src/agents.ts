@@ -286,8 +286,11 @@ export const RequestAnswer = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('question'),
-    /** Question text to the chosen label (several labels joined with ", " for multi-select). */
-    answers: z.record(z.string(), z.string()),
+    /** Question text to the answer: an option's label (several joined with ", " for multi-select) or the person's own words. */
+    answers: z.record(z.string(), z.string()).meta({
+      description:
+        "Question text to the answer: the chosen option's label (several joined with \", \" for multi-select), or the user's own words when no option fits or the question has none.",
+    }),
   }),
 ]);
 export type RequestAnswer = z.infer<typeof RequestAnswer>;
