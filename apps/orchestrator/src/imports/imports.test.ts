@@ -606,11 +606,10 @@ describe('import gaps', () => {
       const added = (name: string) => settings.get().mcpServers.find((server) => server.name === name)!;
       expect(await resolveServer(added('files'), keychain)).toMatchObject({ args: ['-y', 'files-mcp-example@0.3.0', '--token', 'canary-arg-7K2'] });
       expect(await resolveServer(added('search'), keychain)).toMatchObject({ url: 'https://search.example.com/mcp?key=canary-url-4Q8' });
-      // DRAFT_MAX_WORDS (found in the helper by code) has no value in the project, so it stays unlinked.
+      // The helper's DRAFT_MAX_WORDS is a setting, not a key, so Setup never asks for it.
       expect(second.setup.keys.map((key) => [key.name, key.boundTo, key.stored])).toEqual([
         ['NOTES_LOGIN', 'NOTES_LOGIN', true],
         ['SEARCH_TOKEN', 'SEARCH_TOKEN', true],
-        ['DRAFT_MAX_WORDS', null, false],
       ]);
       await service.closeAll();
 
