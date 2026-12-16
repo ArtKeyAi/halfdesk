@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, LoadingButton, Notice, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { useHotkey } from '@/lib/use-hotkey';
+import { ConnectCard } from '@/connect/connect-card';
+import { useServices } from '@/connect/use-services';
 import { Connect } from '@/onboarding/connect';
 import { missingLine } from '@/onboarding/describe';
 import { useRequirements } from '@/onboarding/use-requirements';
@@ -11,11 +13,21 @@ import { SetupForm } from './setup-form';
 import { SetupKeys } from './setup-keys';
 import { describeMissing, initialData, toValues, type SetupData } from './setup-schema';
 
-/** True when the suite asks for anything before a run (fields, keys, MCP servers, tools or files): it gets a Setup tab. */
+/** True when the suite asks for anything before a run (fields, keys, MCP servers, tools, files or a service's CLI): it gets a Setup tab. */
 export const hasSetup = (suite: SuiteDetail) => {
   const { setup, keys, requirements } = suite.declares;
-  return setup.length > 0 || keys.length > 0 || requirements.tools.length > 0 || (requirements.mcp?.length ?? 0) > 0 || (requirements.files?.length ?? 0) > 0;
+  return (
+    setup.length > 0 ||
+    keys.length > 0 ||
+    requirements.tools.length > 0 ||
+    (requirements.mcp?.length ?? 0) > 0 ||
+    (requirements.files?.length ?? 0) > 0 ||
+    usesCli(suite)
+  );
 };
+
+/** Its services take a command-line tool (`cli: official`). */
+const usesCli = (suite: SuiteDetail) => suite.declares.onboarding?.services.some((service) => service.cli) ?? false;
 
 const bindingsOf = (setup: SuiteSetup) => Object.fromEntries(setup.keys.map((key) => [key.name, key.boundTo]));
 
@@ -111,8 +123,35 @@ export function SetupTab({
   return (
     <div className="flex flex-col gap-8 px-4 pt-4 pb-8">
       <Connect suiteId={suite.id} suiteName={suite.name} data={requirements} focus={focus} reason={reason} onRun={onRun} />
+      {usesCli(suite) && <CliTools suiteId={suite.id} />}
       {others.length > 0 && requirements.setup && <OtherDetails fields={others} setup={requirements.setup} state={state} />}
     </div>
+  );
+}
+
+/**
+ * The command-line tools the suite's agents run (`cli: official`), each in its connect card: installed and signed in
+ * here, or again later (a sign-in that expired, another account). The same cards as setup's Connect step.
+ */
+function CliTools({ suiteId }: { suiteId: string }) {
+  const { services, put } = useServices(suiteId);
+  const tools = (services ?? []).filter((service) => service.cli !== null);
+  return (
+    <section aria-labelledby="setup-clis" className="min-w-0 border-t border-border pt-5">
+      <h3 id="setup-clis" className="text-label text-fg">
+        Command-line tools
+      </h3>
+      <p className="mt-0.5 mb-3 text-caption text-fg-tertiary">The agents run these on this computer, signed in as you.</p>
+      {services === null ? (
+        <Skeleton className="h-24 w-full" />
+      ) : (
+        <div className="flex flex-col gap-3">
+          {tools.map((service) => (
+            <ConnectCard key={service.id} suiteId={suiteId} service={service} primary={false} onSaved={put} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

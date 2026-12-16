@@ -386,7 +386,7 @@ function breakable(path: string): ReactNode {
 }
 
 /** A small Copy, with a check for a moment once it's on the clipboard. */
-function CopyButton({ text, what }: { text: string; what: string }) {
+export function CopyButton({ text, what }: { text: string; what: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);

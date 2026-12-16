@@ -4,12 +4,14 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, cn, Input, LoadingButton, Notice } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { useOnWindowFocus } from '@/lib/use-hotkey';
+import { CliConnect } from './cli-connect';
 
 /**
  * M11: the connect card, the same everywhere (the setup chat, the just-in-time popup, the checklist). One service:
- * "Sign in with <service>" first when it has an official MCP server; otherwise (or "Use an API key instead") the key
- * page's exact button, short numbered steps, and the secure field, focused again when the person comes back from the
- * page. A saved key is checked at once ("Connected as …") and kept only when it works. Later is always there.
+ * its command-line tool first when the suite's agents run one (Install, then Sign in: `CliConnect`); else "Sign in
+ * with <service>" when it has an official MCP server; otherwise (or "Use an API key instead") the key page's exact
+ * button, short numbered steps, and the secure field, focused again when the person comes back from the page. A saved
+ * key is checked at once ("Connected as …") and kept only when it works. Later is always there.
  *
  * `bare`: drawn without its own border, inside a surface that already is one (the popup). `primary`: its main button
  * is the surface's primary (the popup); in the setup chat several cards stand together, so none is.
@@ -34,7 +36,10 @@ export function ConnectCard({
   autoFocus?: boolean;
 }) {
   const connected = service.via !== null;
+  const cli = service.cli;
   const [useKey, setUseKey] = useState(!service.signIn);
+  // The tool's own way first; the sign-in or key the suite also takes stays one link away.
+  const [useCli, setUseCli] = useState(cli !== null);
   const [signing, setSigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justConnected, setJustConnected] = useState(false);
@@ -76,7 +81,15 @@ export function ConnectCard({
             <p role="status" className={cn('flex min-w-0 items-center gap-1.5 text-caption text-fg-secondary', justConnected && 'appear')}>
               <Check className="size-3.5 shrink-0 text-status-running" strokeWidth={2} aria-hidden />
               <span className="truncate">
-                {service.account ? `Connected as ${service.account}` : service.via === 'mcp' ? 'Signed in' : 'Connected'}
+                {service.via === 'cli'
+                  ? cli?.account
+                    ? `Signed in to ${cli.title} as ${cli.account}`
+                    : `Signed in to ${cli?.title ?? 'its CLI'}`
+                  : service.account
+                    ? `Connected as ${service.account}`
+                    : service.via === 'mcp'
+                      ? 'Signed in'
+                      : 'Connected'}
               </span>
             </p>
           ) : (
@@ -93,8 +106,23 @@ export function ConnectCard({
         )}
       </div>
 
-      {!connected && (
+      {!connected && cli && useCli && (
         <div className="mt-3 flex min-w-0 flex-col gap-2.5">
+          <CliConnect status={cli} primary={primary} autoFocus={autoFocus} />
+          {(service.signIn || service.key) && (
+            <button type="button" className="self-start text-caption text-fg-secondary underline underline-offset-2 hover:text-fg" onClick={() => setUseCli(false)}>
+              {service.signIn ? `Sign in with ${service.title} instead` : 'Use an API key instead'}
+            </button>
+          )}
+        </div>
+      )}
+      {!connected && !(cli && useCli) && (
+        <div className="mt-3 flex min-w-0 flex-col gap-2.5">
+          {cli && (
+            <button type="button" className="self-start text-caption text-fg-secondary underline underline-offset-2 hover:text-fg" onClick={() => setUseCli(true)}>
+              Use the {cli.title} instead
+            </button>
+          )}
           {service.signIn && !useKey && (
             <>
               {signing ? (
@@ -134,7 +162,7 @@ export function ConnectCard({
               Sign in with {service.title} instead
             </button>
           )}
-          {!service.signIn && !service.key && (
+          {!service.signIn && !service.key && !cli && (
             <p className="text-caption text-fg-secondary">It’s connected in Environment → MCP servers.</p>
           )}
           {error && <Notice tone="failed">{error}</Notice>}

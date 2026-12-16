@@ -87,8 +87,8 @@ export function InstallDetails({
   );
 }
 
-/** The script and its output, following new output while the reader stays at the bottom. */
-function InstallLog({ id, install }: { id: string; install: AgentInstall }) {
+/** The script and its output, following new output while the reader stays at the bottom. Also a CLI's install or sign-in. */
+export function InstallLog({ id, install, label = 'Installer output' }: { id: string; install: Pick<AgentInstall, 'script' | 'output' | 'state'>; label?: string }) {
   const box = useRef<HTMLPreElement>(null);
   const atBottom = useRef(true);
 
@@ -105,7 +105,7 @@ function InstallLog({ id, install }: { id: string; install: AgentInstall }) {
       <pre
         ref={box}
         tabIndex={0}
-        aria-label="Installer output"
+        aria-label={label}
         onScroll={(event) => {
           const element = event.currentTarget;
           atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 8;
@@ -121,7 +121,7 @@ function InstallLog({ id, install }: { id: string; install: AgentInstall }) {
 /** The last lines that say something: not blank, and not PowerShell's position and category lines under an error. */
 const NOISE = /^\s*(?:\+|~|At line:\d|At [A-Za-z]:\\)/;
 
-function lastLines(output: string, count: number): string {
+export function lastLines(output: string, count: number): string {
   return output
     .split('\n')
     .filter((line) => line.trim() !== '' && !NOISE.test(line))

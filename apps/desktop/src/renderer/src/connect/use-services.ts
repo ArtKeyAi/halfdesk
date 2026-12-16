@@ -5,7 +5,7 @@ import { useOnWindowFocus } from '@/lib/use-hotkey';
 
 /**
  * M11: a suite's services for the connect card, as the orchestrator says: read again after a sign-in or a key changes
- * anywhere (`mcp.changed`, `keys.changed`, `services.changed`, `suites.changed`) and when the window comes back into
+ * anywhere (`mcp.changed`, `keys.changed`, `services.changed`, `suites.changed`, a CLI's `clis.changed`) and when the window comes back into
  * focus (the browser sign-in or the key page happened outside the app). A late answer never replaces a newer one.
  */
 export function useServices(suiteId: string | null) {
@@ -32,6 +32,8 @@ export function useServices(suiteId: string | null) {
     void refresh();
     return listen((event) => {
       if (event.name === 'mcp.changed' || event.name === 'keys.changed' || event.name === 'suites.changed') void refresh();
+      // A tool's check or the end of its install or sign-in (not each line it prints: the card follows those itself).
+      else if (event.name === 'clis.changed' && event.payload.run?.state !== 'running') void refresh();
       else if (event.name === 'services.changed' && event.payload.suiteId === suiteId) void refresh();
     });
   }, [suiteId, refresh]);
