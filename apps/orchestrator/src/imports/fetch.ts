@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { copySource, DsuiteError, findRepoRoot, readDsuite, scrubSecrets, type CopyReport } from '@halfdesk/importer';
+import { CopyError, copySource, DsuiteError, findRepoRoot, readDsuite, scrubSecrets, type CopyReport } from '@halfdesk/importer';
 import type { ImportSource } from '@halfdesk/types';
 import { cloneGithub, parseGithubUrl } from './github';
 import type { Origin } from './outside';
@@ -126,7 +126,14 @@ export async function fetchSource(
         if (!existsSync(inside)) throw new Error(`There is no ${target.path} in ${target.owner}/${target.repo}.`);
         const isFile = statSync(inside).isFile();
         if (target.blob !== isFile) throw new Error(`${target.path} is ${isFile ? 'a file' : 'a folder'} in ${target.owner}/${target.repo}.`);
-        const copy = await copySource({ type: isFile ? 'file' : 'folder', path: inside }, folders.copy, undefined, isFile ? {} : { gitignoreRoot: folders.clone });
+        // A repo's tests and CI never run in a suite: left out before the 5,000-file cap counts.
+        const copy = await copySource({ type: isFile ? 'file' : 'folder', path: inside }, folders.copy, undefined, isFile ? {} : { gitignoreRoot: folders.clone, withoutTests: true }).catch(
+          (error: unknown) => {
+            if (!(error instanceof CopyError) || error.limit !== 'files') throw error;
+            const repo = `github.com/${target.owner}/${target.repo}`;
+            throw new Error(`${repo} has more than 5,000 files besides its tests. Import one of its folders instead, with a ${repo}/tree/<branch>/<folder> link.`);
+          },
+        );
         kept = keepClone && !isFile;
         // `cloneGithub` makes a partial clone for a URL with a path (never for a local test repo).
         const sparse = target.path !== null && !(deps.githubBase ?? '').startsWith('file:');

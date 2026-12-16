@@ -187,6 +187,34 @@ describe('the safe copy', () => {
     ).rejects.toBeInstanceOf(CopyError);
   });
 
+  it("leaves a GitHub repo's tests and CI out before the file limit counts, but never a skill called test", async () => {
+    // career-ops' shape: 2,764 of its 5,933 files are tests, and its skill needs the root.
+    const dir = await tempDir();
+    const repo = join(dir, 'repo');
+    const files = [
+      'AGENTS.md',
+      'modes/scan.md',
+      'tests/test_scan.mjs',
+      'tests/fixtures/board.json',
+      'web/src/app.tsx',
+      'web/tests/app.test.tsx',
+      'test-fixtures/cv.md',
+      '.github/workflows/ci.yml',
+      '.github/ISSUE_TEMPLATE.md',
+      '.claude/skills/test/SKILL.md',
+    ];
+    for (const path of files) {
+      await mkdir(join(repo, path, '..'), { recursive: true });
+      await writeFile(join(repo, path), 'x\n');
+    }
+    const limits = { maxFiles: 5, maxBytes: 200 * 1024 * 1024, maxFileBytes: 5 * 1024 * 1024 };
+    const copy = await copySource({ type: 'folder', path: repo }, join(dir, 'src'), limits, { gitignoreRoot: repo, withoutTests: true });
+    expect((await listFiles(join(dir, 'src'))).sort()).toEqual(['.claude/skills/test/SKILL.md', '.github/ISSUE_TEMPLATE.md', 'AGENTS.md', 'modes/scan.md', 'web/src/app.tsx']);
+    expect(copy.skipped.map((item) => item.path).sort()).toEqual(['.github/workflows/', 'test-fixtures/', 'tests/', 'web/tests/']);
+    // A folder or a file source keeps its tests, and the limit counts them.
+    await expect(copySource({ type: 'folder', path: repo }, join(dir, 'all'), limits, { gitignoreRoot: repo })).rejects.toMatchObject({ limit: 'files' });
+  });
+
   it('source_read refuses paths outside the copy', async () => {
     const dir = await tempDir();
     await copySource({ type: 'folder', path: join(FIXTURES, 'skill', 'word-count') }, join(dir, 'src'));

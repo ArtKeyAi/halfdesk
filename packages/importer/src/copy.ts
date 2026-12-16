@@ -52,12 +52,36 @@ export interface CopyOptions {
    * `.halfdesk/context/**` passes the filter: the one part of `.halfdesk/` that travels.
    */
   dsuite?: boolean;
+  /**
+   * A GitHub repo: its test folders and CI workflows are left out before the file cap counts, since a suite never
+   * runs them. A popular repo is often half tests (career-ops: 2,764 of 5,933 files), and its skill may need the root.
+   */
+  withoutTests?: boolean;
 }
 
 const IGNORED = 'ignored by .gitignore';
 
 /** The copy stops: too many files or bytes, or a source that can't be read. */
-export class CopyError extends Error {}
+export class CopyError extends Error {
+  /** Which limit stopped it, if one did. */
+  readonly limit: 'files' | 'bytes' | null;
+  constructor(message: string, limit: 'files' | 'bytes' | null = null) {
+    super(message);
+    this.limit = limit;
+  }
+}
+
+/** Test folders, by name, and CI folders, by path from the root: what `withoutTests` leaves out. */
+const TEST_DIRS = new Set(['tests', 'test', '__tests__', 'test-fixtures']);
+const CI_DIRS = new Set(['.github/workflows', '.circleci', '.gitlab-ci']);
+/** A folder whose name is an item's (`skills/test/`) is that item, whatever it's called. */
+const ITEM_FOLDER = /(?:^|\/)(?:skills|agents|commands|prompts)\/[^/]+$/i;
+
+function testFolder(path: string): string | null {
+  const lower = path.toLowerCase();
+  if (CI_DIRS.has(lower)) return 'CI workflows (a suite never runs them)';
+  return TEST_DIRS.has(posix.basename(lower)) && !ITEM_FOLDER.test(path) ? 'tests (a suite never runs them)' : null;
+}
 
 const ENV_EXAMPLES = new Set(['.env.example', '.env.sample', '.env.template']);
 const SKIP_DIRS: Record<string, string> = {
@@ -189,8 +213,8 @@ async function newWriter(dest: string, limits: CopyLimits): Promise<Writer> {
       const reason = skipReason(rawPath, false, writer.context);
       if (reason) return skip(rawPath, reason);
       if (data.length > limits.maxFileBytes) return skip(path, 'over 5 MB');
-      if (state.files + 1 > limits.maxFiles) throw new CopyError('The source has more than 5,000 files. Import a smaller folder.');
-      if (state.bytes + data.length > limits.maxBytes) throw new CopyError('The source is over 200 MB. Import a smaller folder.');
+      if (state.files + 1 > limits.maxFiles) throw new CopyError('The source has more than 5,000 files. Import a smaller folder.', 'files');
+      if (state.bytes + data.length > limits.maxBytes) throw new CopyError('The source is over 200 MB. Import a smaller folder.', 'bytes');
 
       const safe = safeBytes(path, data);
       const out = safe.data;
@@ -224,11 +248,14 @@ interface Walk {
   rules: IgnoreRules | null;
   prefix: string;
   base: string;
+  /** Leave out test folders and CI workflows (`CopyOptions.withoutTests`). */
+  withoutTests?: boolean;
 }
 
 async function walkFor(folder: string, options: CopyOptions, base: string): Promise<Walk> {
-  if (!options.gitignoreRoot) return { rules: newRules(), prefix: '', base };
-  return { ...(await chainRules(options.gitignoreRoot, folder)), base };
+  const withoutTests = options.withoutTests === true;
+  if (!options.gitignoreRoot) return { rules: newRules(), prefix: '', base, withoutTests };
+  return { ...(await chainRules(options.gitignoreRoot, folder)), base, withoutTests };
 }
 
 const joinPath = (a: string, b: string) => (a && b ? `${a}/${b}` : a || b);
@@ -245,8 +272,11 @@ async function copyFolder(root: string, relative: string, writer: Writer, walk: 
     if (info.isSymbolicLink()) {
       writer.skip(target, 'symlink or junction');
     } else if (info.isDirectory()) {
-      // The safety filter's reason first; then the .gitignore.
-      const reason = skipReason(path, true, writer.context) ?? (rules?.ignored(joinPath(walk.prefix, path), true) ? IGNORED : null);
+      // The safety filter's reason first; then the .gitignore, then tests.
+      const reason =
+        skipReason(path, true, writer.context) ??
+        (rules?.ignored(joinPath(walk.prefix, path), true) ? IGNORED : null) ??
+        (walk.withoutTests ? testFolder(path) : null);
       if (reason) writer.skip(`${target}/`, reason);
       else await copyFolder(root, path, writer, walk);
     } else if (info.isFile()) {
