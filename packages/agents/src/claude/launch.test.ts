@@ -102,7 +102,13 @@ describe('Claude Code launch', () => {
         web: { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: '${HALFDESK_MCP_3}' } },
       },
     });
-    expect(env).toEqual({ HALFDESK_MCP_1: 'secret-one', HALFDESK_MCP_2: 'eu', HALFDESK_MCP_3: 'Bearer secret-two' });
+    expect(env).toMatchObject({ HALFDESK_MCP_1: 'secret-one', HALFDESK_MCP_2: 'eu', HALFDESK_MCP_3: 'Bearer secret-two' });
+  });
+
+  it('runs subagents in the foreground, so their replies come back in the turn that asked for them', () => {
+    // As the session starts it: the launch's variables go through the allow-list environment.
+    const env = claudeEnv(launch({ mode: 'manual', model: null }).env, { Path: 'C:\\bin' });
+    expect(env['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']).toBe('1');
   });
 
   it('keeps the user\'s CLAUDE_CONFIG_DIR but no other Claude or Anthropic variable', () => {

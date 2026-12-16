@@ -46,6 +46,14 @@ export interface LaunchOptions {
   lean?: boolean;
 }
 
+/**
+ * Subagents and shell commands run in the foreground, so their results come back in the turn the app started. A
+ * background subagent (the model picks `run_in_background` itself) ended the turn at once, and Claude Code started a turn
+ * of its own for the reply later, after the chat had ended its turn: the reply, and any permission prompt the subagent
+ * raised, went unseen (2.1.348).
+ */
+const FOREGROUND_ONLY = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' };
+
 /** Claude Code's own subagent tools: `Agent` (shown as `Task` in `system/init`) and `Workflow` (M5b messaging spike). */
 export const SUBAGENT_TOOLS = ['Agent', 'Workflow'];
 
@@ -94,7 +102,7 @@ export function launch({ mode, model, effort, resumeId, mcpServers, hooks, persi
   else if (lean) args.push('--tools', LEAN_TOOLS.join(','));
   // Subagent turns go through the app so they're tracked; every other tool stays.
   if (noSubagents) args.push('--disallowedTools', SUBAGENT_TOOLS.join(','));
-  return { args, env: mcp.env };
+  return { args, env: { ...mcp.env, ...FOREGROUND_ONLY } };
 }
 
 /** The allow-list environment, plus the user's own `CLAUDE_CONFIG_DIR` so their sign-in still resolves. */
