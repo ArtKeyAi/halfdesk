@@ -56,7 +56,7 @@ describe('which saved parameters need an agent', () => {
         '',
       ].join('\n'),
       'AGENTS.md': `# Blog\n\n${GENERATED_START}\nWrite two posts a week.\n${GENERATED_END}\n\n2. Plan the posts for the week.\n`,
-      'agents/editor.md': 'Never let two posts chase one keyword in the same week of the plan.\n',
+      'agents/editor.md': 'Never let two posts chase one keyword in the same week of the plan.\n| Refreshing old posts | 2-5 posts per week at most |\n',
       'skills/voice/SKILL.md': 'The tone setting is plain-spoken, expert or playful.\n',
     });
     expect(staleLines(folder, FIELDS, SAVED, { ...SAVED, postsPerWeek: 3, tone: 'expert' })).toEqual([]);

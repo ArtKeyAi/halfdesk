@@ -618,7 +618,12 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
         ? `Saved ${savedTitles(detail.declares.parameters, saved, values)}. The rest of the suite wasn't updated to match.`
         : (outcome.accepted?.summary ?? null);
     // The agent may have kept editing after its submit: the final state is checked again.
-    let problems = outcome.accepted ? (await checkJob(stage, needsBuild(), types)).problems : valuesOnly && !(await loadSuite(stage)).ok ? [{ file: PREFERENCES_FILE, line: null, message: "The suite doesn't load with these values." }] : [];
+    // A save code made alone changed only preferences.md, which loading the suite never reads: nothing to check.
+    let problems = outcome.accepted
+      ? (await checkJob(stage, needsBuild(), types)).problems
+      : valuesOnly && agentPart && !(await loadSuite(stage)).ok
+        ? [{ file: PREFERENCES_FILE, line: null, message: "The suite doesn't load with these values." }]
+        : [];
     if (job.kind === 'create') {
       if (!outcome.accepted || problems.length > 0) {
         // Decision 2: the template stays. First only the dashboard goes back; if the suite still doesn't load,
@@ -645,9 +650,11 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     if (problems.length > 0) throw new Error(`The edit didn't pass the final checks: ${problems.map(problemLine).join(' ')}`);
     if (signal.aborted) throw new EditStopped('The edit was stopped.');
     // M6d: a job that changed suite.yaml keeps AGENTS.md's generated section current, so every agent reads the change.
-    if (job.kind !== 'create' && stagedChanges(stage, snapshot).some((change) => change.path === MANIFEST_FILE)) await writeGeneratedSection(stage, false);
-
-    const changes = stagedChanges(stage, snapshot);
+    let changes = stagedChanges(stage, snapshot);
+    if (job.kind !== 'create' && changes.some((change) => change.path === MANIFEST_FILE)) {
+      await writeGeneratedSection(stage, false);
+      changes = stagedChanges(stage, snapshot);
+    }
     if (changes.length === 0) {
       say('Nothing needed changing.');
       return;

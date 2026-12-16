@@ -45,9 +45,13 @@ const fold = (word: string) => {
 /** The words of a text, where each starts. */
 const tokens = (text: string) => [...text.matchAll(/[a-z0-9]+/gi)].map((match) => ({ word: fold(match[0]), at: match.index }));
 
+/** A number in figures or, up to twelve, in words. */
+const ANY_NUMBER = `(?:\\d+|\\b(?:${NUMBER_WORDS.filter(Boolean).join('|')}))`;
+
 /**
  * How an old value is written in prose, as a pattern, or null when it can't be hard-coded: not set, empty, a toggle, or
- * a long text. A number is itself, not part of a bigger one ("12", "2.5", "2,000"), or for 1 to 12 its word too.
+ * a long text. A number is itself, not part of a bigger one ("12", "2.5", "2,000") or of a range ("3-5", "two or
+ * three"), or for 1 to 12 its word too.
  */
 export function valuePattern(value: InputValue | null | undefined): RegExp | null {
   if (value === null || value === undefined || typeof value === 'boolean') return null;
@@ -56,7 +60,9 @@ export function valuePattern(value: InputValue | null | undefined): RegExp | nul
   if (typeof value === 'number' || /^\d+$/.test(text)) {
     const number = Number(text);
     const word = Number.isInteger(number) ? NUMBER_WORDS[number] : undefined;
-    return new RegExp(`(?<![\\w.,])${escape(text)}(?![\\w]|[.,]\\d)${word ? `|\\b${word}\\b` : ''}`, 'gi');
+    const range = { before: `(?<!${ANY_NUMBER}\\s*(?:[-–]|to|or)\\s*)`, after: `(?!\\s*(?:[-–]|to|or)\\s*${ANY_NUMBER}\\b)` };
+    const forms = [`(?<![\\w.,])${escape(text)}(?![\\w]|[.,]\\d)`, ...(word ? [`\\b${word}\\b`] : [])];
+    return new RegExp(forms.map((form) => `${range.before}${form}${range.after}`).join('|'), 'gi');
   }
   return new RegExp(`(?<![\\w-])${escape(text)}(?![\\w-])`, 'gi');
 }
