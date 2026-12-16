@@ -73,6 +73,53 @@ export const CatalogMcp = z.object({
 });
 export type CatalogMcp = z.infer<typeof CatalogMcp>;
 
+/**
+ * One argument of a CLI command. Each is passed single-quoted to the shell (PowerShell on Windows, bash elsewhere), so
+ * quotes, backticks, `$` and whitespace are refused: the catalog can't hide a second command in one.
+ */
+const CliArg = z.string().regex(/^[A-Za-z0-9@%+=:,./_()[\]{}*!?#~^-]{1,120}$/, 'Use one plain argument: no spaces, quotes, $ or backticks.');
+function isPattern(value: string): boolean {
+  try {
+    new RegExp(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** A one-line install script, as a person would paste it in a terminal (`winget install …`, `brew install …`). */
+const InstallScript = z.string().min(1).max(500).regex(/^[^\r\n]+$/, 'Use one line.');
+
+/**
+ * The service's official command-line tool, which a suite's agents run (`gh`, `gcloud`). Halfdesk installs it with its
+ * official installer (with no window, as it installs agents) and starts its own sign-in, which opens the browser; it
+ * then reads the tool's own status command. Halfdesk never sees the token and never reads the tool's files.
+ */
+export const CatalogCli = z.object({
+  /** The program, as typed in a terminal. */
+  command: z.string().regex(/^[a-z][a-z0-9._-]{0,39}$/, 'Use the program name, such as gh.'),
+  /** Its name, such as "GitHub CLI". */
+  title: z.string().min(1).max(60),
+  /** The official install, one line per system (PowerShell on Windows, bash elsewhere). Null: there's none that runs without a window, so the card links `docs`. */
+  install: z.object({ win32: InstallScript.nullable(), darwin: InstallScript.nullable(), linux: InstallScript.nullable() }),
+  /** One line the card shows with Install, such as the systems it runs on. */
+  note: z.string().max(160).optional(),
+  /** Arguments that print its version: it's installed when this answers. */
+  version: z.array(CliArg).max(5),
+  /**
+   * Its own sign-in, which opens the browser or prints a page and a code to finish there. `terminal`: it signs in only
+   * in a terminal (it asks for a code typed back), so Sign in opens one; Halfdesk never relays what's typed there.
+   */
+  signIn: z.object({ args: z.array(CliArg).min(1).max(10), terminal: z.boolean().optional() }),
+  /**
+   * Its own check: signed in when it exits with 0 and prints something (`gcloud auth list` prints nothing when signed
+   * out). `account`: a pattern whose first group is the account shown ("Signed in as octocat").
+   */
+  status: z.object({ args: z.array(CliArg).min(1).max(10), account: z.string().max(200).refine(isPattern, 'Use a valid regular expression.').optional() }),
+  /** The tool's own docs on installing it and signing in. */
+  docs: Https,
+});
+export type CatalogCli = z.infer<typeof CatalogCli>;
+
 export const CatalogService = z.object({
   id: ServiceId,
   title: z.string().min(1).max(60),
@@ -90,6 +137,8 @@ export const CatalogService = z.object({
   mcp: CatalogMcp.nullable(),
   /** The fallback (or the only way, without an MCP server). */
   key: CatalogKey.nullable(),
+  /** Its official command-line tool, for a suite that takes it (`cli: official`). */
+  cli: CatalogCli.optional(),
 });
 export type CatalogService = z.infer<typeof CatalogService>;
 

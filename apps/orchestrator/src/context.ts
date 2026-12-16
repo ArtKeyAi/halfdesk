@@ -3,6 +3,7 @@ import type { Activity } from './activity';
 import type { Registry } from './agents/registry';
 import type { Bridge } from './bridge';
 import type { BrowserService } from './browser';
+import type { Clis } from './clis';
 import type { ServicesHelper } from './services/helper';
 import type { Emit } from './handlers';
 import type { Keychain } from './keychain';
@@ -61,6 +62,8 @@ export interface ServiceContext {
   servicesHelper?: ServicesHelper;
   /** M11: the service catalog as it is now (the bundled copy, or the server's newer one). */
   catalog?: () => ServiceCatalog;
+  /** The services' command-line tools (`cli: official`): installed and signed in, as last checked. Absent in tests that don't need it. */
+  clis?: Pick<Clis, 'ensure' | 'signedIn' | 'status'>;
   /** M11: a signed-in server refused its token: refreshed once, else signed out (`McpAuth.rejected`). True when refreshed. */
   mcpRejected?: (serverId: string) => Promise<boolean>;
   /** M10: the person's own browser (Playwright MCP), for suites that declare `browser:`. Absent in tests that don't need it. */

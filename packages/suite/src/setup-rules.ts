@@ -38,6 +38,13 @@ export function setupFindings(manifest: Manifest, lineOf: LineOf, catalog: Servi
         `Remove mcp: official and connect it with a key. ${SEE_SERVICES}`,
       );
     }
+    if (service.cli === 'official' && !entry?.cli) {
+      error(
+        [...at, 'cli'],
+        entry ? `The catalog's ${entry.title} has no official command-line tool.` : `${id} isn't in the service catalog, so it has no official command-line tool.`,
+        `Remove cli: official, or use a catalog id whose service has one. ${SEE_SERVICES}`,
+      );
+    }
     if (!entry) {
       const missing = [service.title ? null : 'title:', service.key && !service.link ? 'link:' : null, service.key && !service.steps ? 'steps:' : null].filter((part) => part !== null);
       if (missing.length > 0) {

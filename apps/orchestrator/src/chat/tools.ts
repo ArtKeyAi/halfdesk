@@ -18,6 +18,8 @@ import {
   type AgentId,
   type AgentInfo,
   type AgentInstall,
+  type CliStatus,
+  type TerminalLaunch,
   type DashboardInfo,
   type EditJob,
   type EditResult,
@@ -118,6 +120,22 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   { method: 'mcp.test', description: `Starts an added MCP server once and lists its tools, to check that it works. ${MAY_ASK}` },
   { method: 'tools.check', description: 'Checks the shared tools suites use (ffmpeg, Chrome, Python, Node).' },
   { method: 'tools.install', description: `Opens a shared tool's installer in a visible terminal. ${MAY_ASK}` },
+  {
+    method: 'clis.status',
+    description:
+      "A service's command-line tool (services_list says which service has one, as cli.command, such as gh or gcloud): installed or not, its version, signed in and as whom, and its install or sign-in going now (with the sign-in's page and one-time code).",
+  },
+  { method: 'clis.check', description: 'Checks a command-line tool again now (its version and its own status command), after the user installed or signed in to it outside Halfdesk.' },
+  {
+    method: 'clis.install',
+    description: `Installs a service's command-line tool with its official installer, inside the app with no window (the connect card shows its progress). Waits up to about 100 seconds and says how it ended. When it fails or asks for a password, offer terminal: true, which opens the same installer in a visible terminal. ${MAY_ASK}`,
+  },
+  {
+    method: 'clis.signIn',
+    description:
+      "Starts a command-line tool's own sign-in (install it first). It opens the user's browser, or prints a page and a one-time code: the result has them, so tell the user to open that page and enter that code (the connect card shows them too, with Copy). Some tools sign in only in a terminal: then it opens one, where the user finishes. Halfdesk never signs in for the user and never sees their password or token; check with clis_status afterwards.",
+  },
+  { method: 'clis.stop', description: "Stops a command-line tool's install or sign-in that is going." },
   { method: 'suites.list', description: 'Lists the suites, with their settings and the state of their latest run.' },
   { method: 'suites.get', description: "Reads a suite: its workflows (saved tasks; default runs the SOP in AGENTS.md), inputs, subagents, collections, declared actions and settings." },
   {
@@ -772,6 +790,12 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
     }
     case 'tools.install':
       return { title: `Install ${String(values['id'])}`, detail: "Opens the tool's installer in a terminal window." };
+    case 'clis.install': {
+      const status = (await call('clis.status', { command: values['command'] }).catch(() => null)) as CliStatus | null;
+      const title = status?.title ?? String(values['command']);
+      if (values['terminal'] === true) return { title: `Open the ${title} installer in a terminal`, detail: `Runs ${status?.installer ?? 'its official installer'} in a terminal window, where you answer what it asks.` };
+      return { title: `Start installing the ${title}`, detail: `Runs its official installer inside Halfdesk, with no window: ${status?.installer ?? 'its own install command'}` };
+    }
     case 'suites.update': {
       if (values['mode'] === undefined && values['autoApprove'] === undefined && values['ask'] === undefined) return null;
       const current = (await call('suites.get', { suiteId: values['suiteId'] })) as SuiteDetail;
@@ -1128,6 +1152,43 @@ export async function waitForInstall(call: Call, agentId: AgentId, waitMs: numbe
   return { ended: true, reply: { ...view, message: 'Failed. Offer to open the same installer in a terminal (agents_install with terminal: true), where the user can answer it.' } };
 }
 
+/** A command-line tool as the chat reads it: the end of its run's output, not all of it. */
+export function cliForChat(status: CliStatus) {
+  const { run, docs: _docs, ...rest } = status;
+  if (!run) return { ...rest, run: null };
+  const { output, ...state } = run;
+  return { ...rest, run: { ...state, lastLines: output.trimEnd().split('\n').slice(-INSTALL_LINES).join('\n') } };
+}
+
+/**
+ * Waits for a tool's install or sign-in, up to `waitMs`: a sign-in answers as soon as it shows its page or code (the
+ * user finishes it in the browser), or when it ends; an install when it ends. A sign-in in a terminal answers at once.
+ */
+export async function waitForCli(call: Call, command: string, waitMs: number): Promise<unknown> {
+  const deadline = Date.now() + waitMs;
+  const read = async () => (await call('clis.status', { command })) as CliStatus;
+  let status = await read();
+  const waiting = (current: CliStatus) => current.run?.state === 'running' && !(current.run.kind === 'signIn' && (current.run.url || current.run.code));
+  while (waiting(status) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(0, deadline - Date.now()))));
+    status = await read();
+  }
+  const view = cliForChat(status);
+  const run = status.run;
+  if (!run || run.state === 'running') {
+    if (run?.kind === 'signIn' && (run.url || run.code)) {
+      const where = run.url ? `open ${run.url}` : 'go to the page in your browser';
+      return { ...view, message: `Signing in. Tell the user to ${where}${run.code ? ` and enter the code ${run.code}` : ''}; the connect card shows it too. Check with clis_status once they're done.` };
+    }
+    if (status.signInTerminal && !run) return { ...view, message: `Opened a terminal with ${status.signInCommand}: the user finishes signing in there. Check with clis_status once they're done.` };
+    return { ...view, message: `Still ${run?.kind === 'signIn' ? 'signing in' : 'installing'}. Check with clis_status.` };
+  }
+  if (run.state === 'done') {
+    return { ...view, message: run.kind === 'install' ? (status.signedIn ? `Installed, and already signed in as ${status.account ?? 'someone'}.` : 'Installed. Next the user signs in: clis_sign_in starts its own sign-in.') : `Signed in${status.account ? ` as ${status.account}` : ''}.` };
+  }
+  return { ...view, message: `Failed: ${run.error ?? 'no reason given'} Offer terminal: true, which runs the same command in a visible terminal where the user can answer it.` };
+}
+
 const AGENT_RESULTS = new Set<Method>(['agents.list', 'agents.scan', 'agents.setDefault', 'agents.connect', 'agents.setTiers']);
 
 /**
@@ -1265,6 +1326,9 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
       return { ...(result as object), message: REVIEW_REPLY };
     }
     if (method === 'schedules.create' || method === 'schedules.update') return scheduleReply(hooks.call, result as Schedule);
+    if ((method === 'clis.install' || method === 'clis.signIn') && (result as TerminalLaunch).started && (params as { terminal?: boolean }).terminal !== true) {
+      return waitForCli(hooks.call, (params as { command: string }).command, hooks.installWaitMs ?? INSTALL_WAIT_MS);
+    }
     const installing = installsInApp(method, params, result);
     if (installing) {
       const { ended, reply } = await waitForInstall(hooks.call, installing, hooks.installWaitMs ?? INSTALL_WAIT_MS);

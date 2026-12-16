@@ -597,6 +597,8 @@ A service the suite connects to, by id. With the id of a catalog service (`eleve
 
 - **`mcp`** · optional · `official`  
   `official`: offer the catalog's official MCP server first, with a sign-in in the browser. Agents reach it as `mcp__<id>__<tool>`; give per-tool gates under `mcp:` with the same id.
+- **`cli`** · optional · `official`  
+  `official`: the agents run the catalog's official command-line tool for it (such as `gh` or `gcloud`). Setup installs it with its official installer and starts its own sign-in in the browser; it's connected once the tool says it's signed in.
 - **`key`** · optional · text or list of text, at least 1, up to 10  
   The key fallback: the environment variable(s) your scripts read. For a catalog service, use the catalog's names (`halfdesk docs services` lists them); a name outside the catalog is declared under `keys:`.
 - **`title`** · optional · text, 1–60 characters  
@@ -609,8 +611,9 @@ A service the suite connects to, by id. With the id of a catalog service (`eleve
 
 Rules:
 
-- A service has `mcp: official`, a `key`, or both.
+- A service has `mcp: official`, `cli: official`, a `key`, or more than one.
 - `mcp: official` needs a catalog service with an official MCP server.
+- `cli: official` needs a catalog service with an official command-line tool (`halfdesk docs services` lists them).
 - A service outside the catalog has a `title`, and with a `key` it has a `link` and `steps` (`halfdesk validate`).
 - A key name outside the service's catalog entry is declared under `keys:`.
 - A feature needs the service: `halfdesk validate` reports a service no feature uses.
@@ -628,6 +631,10 @@ key:
   - WORDPRESS_URL
   - WORDPRESS_USER
   - WORDPRESS_APP_PASSWORD
+```
+
+```yaml
+cli: official
 ```
 
 ### Setup chat

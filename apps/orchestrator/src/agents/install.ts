@@ -90,11 +90,16 @@ export function readInstallResult(end: InstallEnd, timeoutMs = INSTALL_TIMEOUT_M
 export interface HiddenRun {
   done: Promise<{ code: number | null; spawnError: string | null }>;
   kill(): Promise<void>;
+  /** Writes to its input: only a run started with `input` has one (a CLI's sign-in answering "Press Enter"). */
+  write?(text: string): void;
 }
-export type RunHidden = (script: string, onOutput: (text: string) => void) => HiddenRun;
+export type RunHidden = (script: string, onOutput: (text: string) => void, options?: { input?: boolean }) => HiddenRun;
 
-/** The real runner: no window, no input, its own process group (so no terminal to ask on), killed with everything it started. */
-export const runHidden: RunHidden = (script, onOutput) => {
+/**
+ * The real runner: no window, no input (unless `input`), its own process group (so no terminal to ask on), killed
+ * with everything it started.
+ */
+export const runHidden: RunHidden = (script, onOutput, { input = false } = {}) => {
   const { file, args } = installCommand(script, process.platform);
   let child: ReturnType<typeof spawnAgent>;
   try {
@@ -102,14 +107,21 @@ export const runHidden: RunHidden = (script, onOutput) => {
   } catch (error) {
     return { done: Promise.resolve({ code: null, spawnError: (error as Error).message }), kill: async () => {} };
   }
-  child.stdin.end();
+  if (!input) child.stdin.end();
+  child.stdin.on('error', () => {});
   child.stdout.setEncoding('utf8').on('data', onOutput);
   child.stderr.setEncoding('utf8').on('data', onOutput);
   const done = new Promise<{ code: number | null; spawnError: string | null }>((resolve) => {
     child.once('error', (error) => resolve({ code: null, spawnError: error.message }));
     child.once('close', (code) => resolve({ code, spawnError: null }));
   });
-  return { done, kill: () => (child.pid === undefined ? Promise.resolve() : killTree(child.pid)) };
+  return {
+    done,
+    kill: () => (child.pid === undefined ? Promise.resolve() : killTree(child.pid)),
+    write: (text) => {
+      if (input && child.stdin.writable) child.stdin.write(text);
+    },
+  };
 };
 
 /** A test instance's stand-in scripts (`HALFDESK_TEST_INSTALL`: `{ "<agentId>": "<script>" }`), so a live check installs nothing real. */
@@ -133,11 +145,69 @@ export interface InstallsDeps {
   now?: () => number;
 }
 
+/** A started hidden script: stop it early, or write to its input (when started with `input`). */
+export interface ScriptHandle {
+  stop(): void;
+  write(text: string): void;
+}
+
+/**
+ * Runs a script with no window and streams its cleaned output (at most every 200 ms) until it ends once: by itself,
+ * past its time limit, or stopped. Agents' and command-line tools' installs, and tools' sign-ins, run this way.
+ */
+export function startScript({
+  script,
+  run,
+  timeoutMs,
+  input = false,
+  onOutput,
+  onEnd,
+}: {
+  script: string;
+  run: RunHidden;
+  timeoutMs: number;
+  input?: boolean;
+  onOutput: (output: string) => void;
+  onEnd: (end: InstallEnd) => void;
+}): ScriptHandle {
+  let raw = '';
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    timer = null;
+    onOutput(cleanOutput(raw).slice(-OUTPUT_LIMIT));
+  };
+  const hidden = run(
+    script,
+    (text) => {
+      raw = (raw + text).slice(-OUTPUT_LIMIT * 2);
+      timer ??= setTimeout(flush, EMIT_EVERY_MS);
+    },
+    input ? { input } : undefined,
+  );
+  let stopped = false;
+  let timedOut = false;
+  const deadline = setTimeout(() => {
+    timedOut = true;
+    void hidden.kill();
+  }, timeoutMs);
+  void hidden.done.then(({ code, spawnError }) => {
+    clearTimeout(deadline);
+    if (timer) clearTimeout(timer);
+    onEnd({ code, spawnError, timedOut, stopped, output: cleanOutput(raw).slice(-OUTPUT_LIMIT) });
+  });
+  return {
+    stop: () => {
+      stopped = true;
+      void hidden.kill();
+    },
+    write: (text) => hidden.write?.(text),
+  };
+}
+
 /** One install per agent at a time; the last one stays readable until the next (`agents.installs`). */
 export function createInstalls({ emit, detect, run = runHidden, timeoutMs = INSTALL_TIMEOUT_MS, now = Date.now }: InstallsDeps) {
   const installs = new Map<AgentId, AgentInstall>();
   const stops = new Map<AgentId, () => void>();
-
   const publish = (install: AgentInstall) => {
     installs.set(install.agentId, install);
     emit({ name: 'agents.installChanged', payload: install });
@@ -150,45 +220,29 @@ export function createInstalls({ emit, detect, run = runHidden, timeoutMs = INST
     console.log(`[orchestrator] Installing ${AGENT_PROGRAMS[agentId]} in the app.`);
     let install: AgentInstall = { agentId, state: 'running', script, output: '', reason: null, error: null, startedAt: now(), endedAt: null };
     publish(install);
-
-    let raw = '';
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const flush = () => {
-      timer = null;
-      install = { ...install, output: cleanOutput(raw).slice(-OUTPUT_LIMIT) };
-      publish(install);
-    };
-    const hidden = run(script, (text) => {
-      raw = (raw + text).slice(-OUTPUT_LIMIT * 2);
-      timer ??= setTimeout(flush, EMIT_EVERY_MS);
+    const handle = startScript({
+      script,
+      run,
+      timeoutMs,
+      onOutput: (output) => {
+        install = { ...install, output };
+        publish(install);
+      },
+      onEnd: (end) =>
+        void (async () => {
+          stops.delete(agentId);
+          let failure = readInstallResult(end, timeoutMs);
+          if (!failure) {
+            const found = await detect(agentId).catch(() => ({ installed: false }));
+            if (!found.installed) {
+              failure = { reason: 'notFound', error: `The installer finished, but Halfdesk couldn't find ${AGENT_PROGRAMS[agentId]} afterwards.` };
+            }
+          }
+          console.log(`[orchestrator] Installing ${AGENT_PROGRAMS[agentId]} ${failure ? `failed (${failure.reason})` : 'worked'}.`);
+          publish({ ...install, output: end.output, state: failure ? 'failed' : 'done', reason: failure?.reason ?? null, error: failure?.error ?? null, endedAt: now() });
+        })(),
     });
-
-    let stopped = false;
-    let timedOut = false;
-    const deadline = setTimeout(() => {
-      timedOut = true;
-      void hidden.kill();
-    }, timeoutMs);
-    stops.set(agentId, () => {
-      stopped = true;
-      void hidden.kill();
-    });
-
-    void hidden.done.then(async ({ code, spawnError }) => {
-      clearTimeout(deadline);
-      if (timer) clearTimeout(timer);
-      stops.delete(agentId);
-      const output = cleanOutput(raw).slice(-OUTPUT_LIMIT);
-      let failure = readInstallResult({ code, spawnError, timedOut, stopped, output }, timeoutMs);
-      if (!failure) {
-        const found = await detect(agentId).catch(() => ({ installed: false }));
-        if (!found.installed) {
-          failure = { reason: 'notFound', error: `The installer finished, but Halfdesk couldn't find ${AGENT_PROGRAMS[agentId]} afterwards.` };
-        }
-      }
-      console.log(`[orchestrator] Installing ${AGENT_PROGRAMS[agentId]} ${failure ? `failed (${failure.reason})` : 'worked'}.`);
-      publish({ ...install, output, state: failure ? 'failed' : 'done', reason: failure?.reason ?? null, error: failure?.error ?? null, endedAt: now() });
-    });
+    stops.set(agentId, handle.stop);
     return install;
   }
 

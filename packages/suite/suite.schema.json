@@ -468,6 +468,11 @@
             "type": "string",
             "const": "official"
           },
+          "cli": {
+            "description": "`official`: the agents run the catalog's official command-line tool for it (such as `gh` or `gcloud`). Setup installs it with its official installer and starts its own sign-in in the browser; it's connected once the tool says it's signed in.",
+            "type": "string",
+            "const": "official"
+          },
           "key": {
             "description": "The key fallback: the environment variable(s) your scripts read. For a catalog service, use the catalog's names (`halfdesk docs services` lists them); a name outside the catalog is declared under `keys:`.",
             "anyOf": [
@@ -517,8 +522,9 @@
         "title": "Service",
         "description": "A service the suite connects to, by id. With the id of a catalog service (`elevenlabs`, `wordpress`, `stripe`…), it inherits the catalog's name, MCP sign-in, key page, steps and key check: `elevenlabs: { mcp: official, key: ELEVENLABS_API_KEY }` is enough. Any other id is the suite's own service, with its own `title`, `link` and `steps`. People connect it in one click (MCP sign-in) or with \"Get your key\"; scripts reach it either way through the connection helper (`HALFDESK_SERVICES_URL`).",
         "x-rules": [
-          "A service has `mcp: official`, a `key`, or both.",
+          "A service has `mcp: official`, `cli: official`, a `key`, or more than one.",
           "`mcp: official` needs a catalog service with an official MCP server.",
+          "`cli: official` needs a catalog service with an official command-line tool (`halfdesk docs services` lists them).",
           "A service outside the catalog has a `title`, and with a `key` it has a `link` and `steps` (`halfdesk validate`).",
           "A key name outside the service's catalog entry is declared under `keys:`.",
           "A feature needs the service: `halfdesk validate` reports a service no feature uses.",
@@ -535,6 +541,9 @@
               "WORDPRESS_USER",
               "WORDPRESS_APP_PASSWORD"
             ]
+          },
+          {
+            "cli": "official"
           }
         ]
       }

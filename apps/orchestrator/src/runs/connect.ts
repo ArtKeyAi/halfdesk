@@ -1,6 +1,6 @@
 import type { RunRecord } from '@halfdesk/suite';
 import { BUNDLED_CATALOG, connectNames, type ConnectNeed, type RequirementItem } from '@halfdesk/types';
-import { serviceOf, serviceStates } from '../services/state';
+import { cliSignedIn, serviceOf, serviceStates } from '../services/state';
 import { readOnboarding } from '../services/store';
 import { missingRefusal, requirementsFor } from '../suites/requirements';
 import { syncWaiting, type Live, type RunKit } from './kit';
@@ -21,7 +21,7 @@ export const connectable = (item: Pick<RequirementItem, 'kind'>): boolean => ite
 /** How often a wait looks again without an event (a key added from another app, a sign-in that expired). */
 const RECHECK_MS = 15_000;
 /** The events after which a wait looks again at what's connected. */
-const RECHECK_ON = new Set(['suites.changed', 'mcp.changed', 'keys.changed', 'browser.changed', 'services.changed']);
+const RECHECK_ON = new Set(['suites.changed', 'mcp.changed', 'keys.changed', 'browser.changed', 'services.changed', 'clis.changed']);
 
 /** M12: the browser's title reads in a sentence: "Waiting for your browser", "Studio needs your browser to continue". */
 const needOf = (item: RequirementItem): ConnectNeed =>
@@ -45,7 +45,8 @@ async function missingFor(kit: RunKit, record: RunRecord, { also, browser }: Wai
   const checked = await requirementsFor(kit.context, kit.entry(record.suiteId), kit.connect);
   if (!checked) return null;
   const onboarding = checked.suite.declares.onboarding;
-  const states = serviceStates(onboarding, checked.items, kit.context.catalog?.() ?? BUNDLED_CATALOG);
+  const catalog = kit.context.catalog?.() ?? BUNDLED_CATALOG;
+  const states = serviceStates(onboarding, checked.items, catalog, await cliSignedIn(kit.context, onboarding, catalog));
   // A service set to Later isn't waited for when it's only wanted (an action's needs, a script's ask): it goes on without.
   const later = new Set(readOnboarding(kit.dataDir, record.suiteId).later);
   const needs: ConnectNeed[] = [];

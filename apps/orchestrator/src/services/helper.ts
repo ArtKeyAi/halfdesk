@@ -10,7 +10,7 @@ import type { Live, RunKit } from '../runs/kit';
 import { requirementsFor, type ConnectDeps } from '../suites/requirements';
 import { boundKey, readSetup } from '../suites/setup';
 import type { SuiteEntry } from '../suites/store';
-import { serviceStates, type ServiceState } from './state';
+import { cliSignedIn, serviceStates, type ServiceState } from './state';
 import { readOnboarding } from './store';
 
 /**
@@ -81,7 +81,10 @@ export function createServicesHelper({
   async function stateOf(grant: HelperGrant, service: string): Promise<ServiceState | null> {
     const checked = await requirementsFor(context, entry(grant.suiteId), connect);
     if (!checked) return null;
-    return serviceStates(checked.suite.declares.onboarding, checked.items, context.catalog?.() ?? BUNDLED_CATALOG).find((item) => item.service.id === service) ?? null;
+    const onboarding = checked.suite.declares.onboarding;
+    const catalog = context.catalog?.() ?? BUNDLED_CATALOG;
+    const signedIn = await cliSignedIn(context, onboarding, catalog);
+    return serviceStates(onboarding, checked.items, catalog, signedIn).find((item) => item.service.id === service) ?? null;
   }
 
   /** The service, connected: at once, or after the run waited for the person to connect it. */
@@ -133,13 +136,21 @@ export function createServicesHelper({
       if (!service || rest.length > 0) return send(404, { error: 'Use GET /<service> or POST /<service>/tools/<tool>.' });
       if (request.method === 'GET' && !tools) {
         const state = await connected(grant, service, wait);
-        const reply: ServiceConnection = state.via === 'mcp' ? { service, via: 'mcp' } : { service, via: 'key', keys: await keysOf(grant, state) };
+        const reply: ServiceConnection =
+          state.via === 'mcp'
+            ? { service, via: 'mcp' }
+            : state.via === 'cli' && state.entry?.cli
+              ? { service, via: 'cli', command: state.entry.cli.command }
+              : { service, via: 'key', keys: await keysOf(grant, state) };
         return send(200, reply);
       }
       if (request.method === 'POST' && tools === 'tools' && tool) {
         const args = await readBody(request);
         const state = await connected(grant, service, wait);
-        if (state.via !== 'mcp') throw new Refusal({ error: 'connected_by_key', service, message: `${state.title} is connected with a key, not MCP: GET /${service} for its values.` });
+        if (state.via !== 'mcp') {
+          const how = state.via === 'cli' ? `through its command-line tool (${state.entry?.cli?.command ?? service}): run it yourself` : `with a key: GET /${service} for its values`;
+          throw new Refusal({ error: 'connected_by_key', service, message: `${state.title} is connected ${how}, not MCP.` });
+        }
         try {
           return send(200, await callUpstreamTool(context, grant.suiteId, service, tool, args, grant.run?.record.id));
         } catch (error) {

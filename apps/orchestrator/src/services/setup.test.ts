@@ -17,7 +17,7 @@ const onboarding: SuiteOnboarding = {
     { id: 'publish', title: 'Publish to your blog', unlocks: 'Posts go live when you approve them.', needs: [['wordpress', 'ghost']], recommended: true },
     { id: 'voice', title: 'Voiceovers', unlocks: null, needs: [['elevenlabs']], recommended: false },
   ],
-  services: ['wordpress', 'ghost', 'elevenlabs'].map((id) => ({ id, title: null, mcp: false, keys: [id.toUpperCase()], link: null, steps: [] })),
+  services: ['wordpress', 'ghost', 'elevenlabs'].map((id) => ({ id, title: null, mcp: false, cli: false, keys: [id.toUpperCase()], link: null, steps: [] })),
   questions: [{ ask: 'How often should I post?', choices: [1, 2, 3], default: 2, saves: 'postsPerWeek', into: 'parameter' }],
   firstWin: { kind: 'action', id: 'check-site', title: 'Check your site now' },
 };

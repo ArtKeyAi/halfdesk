@@ -6,7 +6,7 @@ import { requirementsFor, type ConnectDeps } from '../suites/requirements';
 import type { SuiteEntry } from '../suites/store';
 import type { CatalogStore } from './catalog';
 import { checkKey } from './check';
-import { serviceStates, type ServiceState } from './state';
+import { cliSignedIn, serviceStates, type ServiceState } from './state';
 import { readOnboarding, updateOnboarding } from './store';
 
 /**
@@ -40,7 +40,8 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
     for (const feature of onboarding?.features ?? []) {
       for (const name of feature.needs.flat()) features.set(name, [...(features.get(name) ?? []), feature.title]);
     }
-    return { states: serviceStates(onboarding, checked.items, catalog.current()), features, keys: checked.suite.declares.keys };
+    const current = catalog.current();
+    return { states: serviceStates(onboarding, checked.items, current, await cliSignedIn(context, onboarding, current)), features, keys: checked.suite.declares.keys };
   }
 
   async function stateOf(suiteId: string, service: string): Promise<{ state: ServiceState; features: Map<string, string[]>; keys: DeclaredKey[] }> {
@@ -94,6 +95,7 @@ export function createServices({ context, catalog, entry, connect }: ServicesDep
               checks: !!listed?.key?.check,
             }
           : null,
+      cli: service.cli && listed?.cli ? await context.clis?.status(listed.cli.command) ?? null : null,
       account: state.via === 'key' ? (onboarding.accounts[service.id] ?? null) : null,
       usedBy: features.get(service.id) ?? [],
       later: onboarding.later.includes(service.id),

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CompanyBasics, KeyName } from './environment';
 import type { Contract } from './rpc';
+import { CliStatus } from './clis';
 import { FirstWin, ProfilePart, ServiceId, SetupQuestion } from './setup';
 import { InputValue, SuiteId } from './suites';
 
@@ -33,8 +34,8 @@ export const SuiteService = z.object({
   /** Whether a free plan is enough (null: unknown), and a line on the price. */
   free: z.boolean().nullable(),
   note: z.string().nullable(),
-  /** How it's connected now; null while it isn't. */
-  via: z.enum(['mcp', 'key']).nullable(),
+  /** How it's connected now; null while it isn't. `cli`: its command-line tool is installed and signed in. */
+  via: z.enum(['mcp', 'key', 'cli']).nullable(),
   /** Its official MCP server, signed in with OAuth: offered first. Null when there's none (or the suite didn't take it). */
   signIn: z.object({ serverId: z.string().nullable(), signedIn: z.boolean() }).nullable(),
   /** The key fallback; null when signing in is the only way. */
@@ -52,6 +53,11 @@ export const SuiteService = z.object({
       checks: z.boolean(),
     })
     .nullable(),
+  /**
+   * Its official command-line tool, when the suite takes it (`cli: official`): Install, then Sign in, then Signed in.
+   * Offered first; null when the suite doesn't use one.
+   */
+  cli: CliStatus.nullable(),
   /** "Connected as …", from the last check of its key; null when unknown. */
   account: z.string().nullable(),
   /** The features that need it, by title (what connecting it unlocks). */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUNDLED_CATALOG, fillTemplate, newerCatalog, ServiceCatalog, templateNames } from './catalog';
+import { BUNDLED_CATALOG, CatalogCli, fillTemplate, newerCatalog, ServiceCatalog, templateNames } from './catalog';
 
 describe('the service catalog', () => {
   it('ships a catalog that parses, with unique ids and templates that name its own fields', () => {
@@ -15,8 +15,19 @@ describe('the service catalog', () => {
       const check = service.key?.check;
       const checkText = check ? [check.url, ...Object.values(check.headers), check.basic?.user ?? '', check.basic?.password ?? ''].join(' ') : '';
       for (const name of templateNames(checkText)) expect(all.has(name), `${service.id}: check {{${name}}}`).toBe(true);
-      expect(service.mcp !== null || service.key !== null, `${service.id} connects some way`).toBe(true);
+      expect(service.mcp !== null || service.key !== null || service.cli !== undefined, `${service.id} connects some way`).toBe(true);
     }
+    // One service per command-line tool: the tool's state is shared by every suite that uses it.
+    const commands = catalog.services.flatMap((service) => (service.cli ? [service.cli.command] : []));
+    expect(new Set(commands).size).toBe(commands.length);
+  });
+
+  it("refuses a CLI argument that could hide a second command, and a broken account pattern", () => {
+    const cli = BUNDLED_CATALOG.services.find((service) => service.id === 'github')!.cli!;
+    expect(CatalogCli.safeParse(cli).success).toBe(true);
+    expect(CatalogCli.safeParse({ ...cli, signIn: { args: ['login', "x'; rm -rf ~"] } }).success).toBe(false);
+    expect(CatalogCli.safeParse({ ...cli, signIn: { args: ['$(whoami)'] } }).success).toBe(false);
+    expect(CatalogCli.safeParse({ ...cli, status: { args: ['auth', 'status'], account: '(unclosed' } }).success).toBe(false);
   });
 
   it('fills a link template and keeps the later catalog', () => {

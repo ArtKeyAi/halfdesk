@@ -8,7 +8,7 @@ People set a suite up in one short chat that the app runs. A suite never draws i
 
 1. **"Drop your website link, or tell me about your business."** The app reads the site and fills in the parts of the shared profile the suite names in `profile:` (business, voice, audience, brand). It keeps them once, in Environment → About you, and every suite reuses them.
 2. **"What do you want me to do?"** One chip per entry under `features:`, with the recommended ones already on.
-3. **Connect what they picked.** One connect card per service the picked features need (`services:`). A service with an official MCP server signs in with one click; otherwise **Get your key** opens the exact page, shows short steps, and the key is checked as soon as it's pasted.
+3. **Connect what they picked.** One connect card per service the picked features need (`services:`). A service whose command-line tool the agents run shows **Install**, then **Sign in** (the tool's own sign-in, in the browser); a service with an official MCP server signs in with one click; otherwise **Get your key** opens the exact page, shows short steps, and the key is checked as soon as it's pasted.
 4. **A few preferences** from `setup.questions`, as buttons with the recommended answer selected.
 5. **A first result**, when the suite offers one in `setup.firstWin`. It is optional.
 
@@ -40,6 +40,7 @@ setup:
 - **A catalog service** (an id from the table below) inherits its name, MCP sign-in, key page, steps, free plan and key check. Use the catalog's key names: they are the environment variables your scripts read.
 - **Your own service** (any other id) gives `title`, `link` (the exact page where people make the key; it may start with `{{NAME}}` of a site address key) and `steps`, and declares its keys under `keys:` with their titles.
 - **`mcp: official`** offers the catalog's MCP sign-in first, and the key stays the fallback. Agents call its tools as `mcp__<id>__<tool>`; give a tool a gate under `mcp:` with the same id.
+- **`cli: official`** (`github: { cli: official }`) means your agents run the catalog's command-line tool (the CLI column below, such as `gh`). Setup installs it with its official installer, with no window, and starts the tool's own sign-in; it's connected once the tool's own status says it's signed in. The app never sees the token. An import adds it when the instructions run the tool (`gh pr create` in a code block).
 - **A question's `saves`** names a parameter (the answer sets it, and people change it later from the dashboard) or a name of your own (the answer joins the setup answers every agent sees under "Setup").
 - **An action's `needs`** may name a service: the action waits until it's connected, either way.
 
@@ -52,7 +53,7 @@ Errors:
 - A secret key that belongs to no service: it has no page to get it, and no feature uses it. (A key with `secret: false`, such as a folder or an address, is a setting, not a key.)
 - A service no feature needs.
 - A service outside the catalog without its own `title`, or with a key but no `link` and `steps`.
-- `mcp: official` on a service the catalog has no official MCP server for, and a key name that isn't the catalog's and isn't declared under `keys:`.
+- `mcp: official` on a service the catalog has no official MCP server for, `cli: official` on one without a command-line tool, and a key name that isn't the catalog's and isn't declared under `keys:`.
 
 Warnings:
 
@@ -77,27 +78,32 @@ In `halfdesk dev` and `halfdesk run`, services connect by key only: a service is
 
 ## The catalog
 
-The app ships this catalog and refreshes it from `https://api.halfdesk.io/v1/services`, so a changed key page is fixed without an app update. Catalog of 2026-12-11:
+The app ships this catalog and refreshes it from `https://api.halfdesk.io/v1/services`, so a changed key page is fixed without an app update. Catalog of 2026-12-16:
 
-| id | Service | MCP sign-in | Key names | Free plan |
-|---|---|---|---|---|
-| `elevenlabs` | ElevenLabs: Voices and speech from text. | yes | `ELEVENLABS_API_KEY` [key page](https://elevenlabs.io/app/developers/api-keys) | yes |
-| `wordpress` | WordPress: Your self-hosted WordPress site. | no | `WORDPRESS_URL`, `WORDPRESS_USER`, `WORDPRESS_APP_PASSWORD` `{{WORDPRESS_URL}}/wp-admin/profile.php#application-passwords-section` | yes |
-| `ghost` | Ghost: Publishing and newsletters on Ghost. | no | `GHOST_URL`, `GHOST_ADMIN_API_KEY` `{{GHOST_URL}}/ghost/#/settings/integrations` | yes |
-| `ahrefs` | Ahrefs: SEO data: backlinks, keywords, Domain Rating. | yes | `AHREFS_API_KEY` [key page](https://app.ahrefs.com/account/api-keys) | yes |
-| `dataforseo` | DataForSEO: SEO data: search results, keywords, backlinks. | yes | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` [key page](https://app.dataforseo.com/api-access) | no |
-| `resend` | Resend: Sends email through an API. | yes | `RESEND_API_KEY` [key page](https://resend.com/api-keys) | yes |
-| `hunter` | Hunter: Finds and verifies work email addresses. | yes | `HUNTER_API_KEY` [key page](https://hunter.io/api-keys) | yes |
-| `stripe` | Stripe: Payments, customers and subscriptions. | yes | `STRIPE_SECRET_KEY` [key page](https://dashboard.stripe.com/apikeys) | yes |
-| `gmail` | Gmail: Your Gmail inbox. | no | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` [key page](https://myaccount.google.com/apppasswords) | yes |
-| `youtube` | YouTube: Public YouTube data: videos, channels, search. | no | `YOUTUBE_API_KEY` [key page](https://console.cloud.google.com/apis/credentials) | yes |
-| `hubspot` | HubSpot: CRM: contacts, companies and deals. | no | `HUBSPOT_ACCESS_TOKEN`  | yes |
-| `pipedrive` | Pipedrive: Sales CRM: deals, people and activities. | yes | `PIPEDRIVE_API_TOKEN` [key page](https://app.pipedrive.com/settings/api) | no |
-| `notion` | Notion: Notes, docs and databases. | yes | `NOTION_TOKEN` [key page](https://app.notion.com/developers/connections) | yes |
-| `linear` | Linear: Issues and projects for software teams. | yes | `LINEAR_API_KEY` [key page](https://linear.app/settings/account/security) | yes |
-| `pexels` | Pexels: Free stock photos and videos. | no | `PEXELS_API_KEY` [key page](https://www.pexels.com/api/) | yes |
-| `pixabay` | Pixabay: Free stock images and videos. | no | `PIXABAY_API_KEY` [key page](https://pixabay.com/api/docs/) | yes |
-| `tinyfish` | TinyFish: Web search, page reading and browser automation for agents. | yes | `TINYFISH_API_KEY` [key page](https://agent.tinyfish.ai/api-keys) | yes |
-| `smtp` | Mail server: Sends email through any mail server. | no | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`  | yes |
+| id | Service | MCP sign-in | CLI | Key names | Free plan |
+|---|---|---|---|---|---|
+| `elevenlabs` | ElevenLabs: Voices and speech from text. | yes | no | `ELEVENLABS_API_KEY` [key page](https://elevenlabs.io/app/developers/api-keys) | yes |
+| `wordpress` | WordPress: Your self-hosted WordPress site. | no | no | `WORDPRESS_URL`, `WORDPRESS_USER`, `WORDPRESS_APP_PASSWORD` `{{WORDPRESS_URL}}/wp-admin/profile.php#application-passwords-section` | yes |
+| `ghost` | Ghost: Publishing and newsletters on Ghost. | no | no | `GHOST_URL`, `GHOST_ADMIN_API_KEY` `{{GHOST_URL}}/ghost/#/settings/integrations` | yes |
+| `ahrefs` | Ahrefs: SEO data: backlinks, keywords, Domain Rating. | yes | no | `AHREFS_API_KEY` [key page](https://app.ahrefs.com/account/api-keys) | yes |
+| `dataforseo` | DataForSEO: SEO data: search results, keywords, backlinks. | yes | no | `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` [key page](https://app.dataforseo.com/api-access) | no |
+| `resend` | Resend: Sends email through an API. | yes | no | `RESEND_API_KEY` [key page](https://resend.com/api-keys) | yes |
+| `hunter` | Hunter: Finds and verifies work email addresses. | yes | no | `HUNTER_API_KEY` [key page](https://hunter.io/api-keys) | yes |
+| `stripe` | Stripe: Payments, customers and subscriptions. | yes | `stripe` | `STRIPE_SECRET_KEY` [key page](https://dashboard.stripe.com/apikeys) | yes |
+| `gmail` | Gmail: Your Gmail inbox. | no | no | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` [key page](https://myaccount.google.com/apppasswords) | yes |
+| `youtube` | YouTube: Public YouTube data: videos, channels, search. | no | no | `YOUTUBE_API_KEY` [key page](https://console.cloud.google.com/apis/credentials) | yes |
+| `hubspot` | HubSpot: CRM: contacts, companies and deals. | no | no | `HUBSPOT_ACCESS_TOKEN`  | yes |
+| `pipedrive` | Pipedrive: Sales CRM: deals, people and activities. | yes | no | `PIPEDRIVE_API_TOKEN` [key page](https://app.pipedrive.com/settings/api) | no |
+| `notion` | Notion: Notes, docs and databases. | yes | no | `NOTION_TOKEN` [key page](https://app.notion.com/developers/connections) | yes |
+| `linear` | Linear: Issues and projects for software teams. | yes | no | `LINEAR_API_KEY` [key page](https://linear.app/settings/account/security) | yes |
+| `pexels` | Pexels: Free stock photos and videos. | no | no | `PEXELS_API_KEY` [key page](https://www.pexels.com/api/) | yes |
+| `pixabay` | Pixabay: Free stock images and videos. | no | no | `PIXABAY_API_KEY` [key page](https://pixabay.com/api/docs/) | yes |
+| `tinyfish` | TinyFish: Web search, page reading and browser automation for agents. | yes | no | `TINYFISH_API_KEY` [key page](https://agent.tinyfish.ai/api-keys) | yes |
+| `smtp` | Mail server: Sends email through any mail server. | no | no | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`  | yes |
+| `colab` | Google Colab: Notebooks with free GPUs, run in the cloud. | no | `colab` | none  | yes |
+| `google-cloud` | Google Cloud: Projects, storage and compute on Google Cloud. | no | `gcloud` | none  | yes |
+| `github` | GitHub: Code, issues and pull requests. | no | `gh` | none  | yes |
+| `vercel` | Vercel: Deploys and hosting for web apps. | no | `vercel` | none  | yes |
+| `supabase` | Supabase: Postgres database, auth and storage. | no | `supabase` | none  | yes |
 
 A service missing here? Declare it as your own service (`title`, `link`, `steps`), and ask for it to be added to the catalog.

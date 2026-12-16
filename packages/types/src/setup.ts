@@ -49,6 +49,8 @@ export const DeclaredService = z.object({
   title: z.string().nullable(),
   /** True when the suite takes the catalog's official MCP server with OAuth sign-in (`mcp: official`), offered first. */
   mcp: z.boolean(),
+  /** True when the agents run the catalog's official command-line tool for it (`cli: official`): installed and signed in. */
+  cli: z.boolean(),
   /** The key fallback: the environment variables scripts read. Empty: MCP sign-in only. */
   keys: z.array(z.string()),
   /** The suite's own key page (a template may hold `{{NAME}}` of a non-secret key), or null for the catalog's. */
@@ -133,6 +135,8 @@ export const ServiceConnection = z.discriminatedUnion('via', [
   z.object({ service: ServiceId, via: z.literal('mcp') }),
   /** The key's values, by environment variable name. */
   z.object({ service: ServiceId, via: z.literal('key'), keys: z.record(z.string(), z.string()) }),
+  /** Connected through its command-line tool, installed and signed in: run that command (such as `gh`) yourself. */
+  z.object({ service: ServiceId, via: z.literal('cli'), command: z.string() }),
 ]);
 export type ServiceConnection = z.infer<typeof ServiceConnection>;
 

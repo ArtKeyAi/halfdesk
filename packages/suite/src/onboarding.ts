@@ -113,6 +113,7 @@ export function onboardingOf(manifest: Manifest): SuiteOnboarding | null {
       id,
       title: service.title ?? null,
       mcp: service.mcp === 'official',
+      cli: service.cli === 'official',
       keys: serviceKeyNames(service.key),
       link: service.link ?? null,
       steps: service.steps ?? [],

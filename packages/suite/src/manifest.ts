@@ -541,6 +541,13 @@ const ManifestService = z
         description:
           "`official`: offer the catalog's official MCP server first, with a sign-in in the browser. Agents reach it as `mcp__<id>__<tool>`; give per-tool gates under `mcp:` with the same id.",
       }),
+    cli: z
+      .literal('official')
+      .optional()
+      .meta({
+        description:
+          "`official`: the agents run the catalog's official command-line tool for it (such as `gh` or `gcloud`). Setup installs it with its official installer and starts its own sign-in in the browser; it's connected once the tool says it's signed in.",
+      }),
     key: z
       .union([EnvName, z.array(EnvName).min(1).max(10)])
       .optional()
@@ -561,21 +568,22 @@ const ManifestService = z
       .meta({ description: 'Short steps from the page to the key, one line each. Required for a service outside the catalog.' }),
   })
   .superRefine((service, context) => {
-    if (!service.mcp && !service.key) context.addIssue({ code: 'custom', path: [], message: 'A service connects with mcp: official, a key, or both.' });
+    if (!service.mcp && !service.key && !service.cli) context.addIssue({ code: 'custom', path: [], message: 'A service connects with mcp: official, cli: official, a key, or more than one.' });
   })
   .meta({
     title: 'Service',
     description:
       'A service the suite connects to, by id. With the id of a catalog service (`elevenlabs`, `wordpress`, `stripe`…), it inherits the catalog\'s name, MCP sign-in, key page, steps and key check: `elevenlabs: { mcp: official, key: ELEVENLABS_API_KEY }` is enough. Any other id is the suite\'s own service, with its own `title`, `link` and `steps`. People connect it in one click (MCP sign-in) or with "Get your key"; scripts reach it either way through the connection helper (`HALFDESK_SERVICES_URL`).',
     'x-rules': [
-      'A service has `mcp: official`, a `key`, or both.',
+      'A service has `mcp: official`, `cli: official`, a `key`, or more than one.',
       '`mcp: official` needs a catalog service with an official MCP server.',
+      '`cli: official` needs a catalog service with an official command-line tool (`halfdesk docs services` lists them).',
       'A service outside the catalog has a `title`, and with a `key` it has a `link` and `steps` (`halfdesk validate`).',
       "A key name outside the service's catalog entry is declared under `keys:`.",
       'A feature needs the service: `halfdesk validate` reports a service no feature uses.',
       "A key-only service whose catalog entry has an official MCP server gets a warning: offer `mcp: official` first.",
     ],
-    examples: [{ mcp: 'official', key: 'ELEVENLABS_API_KEY' }, { key: ['WORDPRESS_URL', 'WORDPRESS_USER', 'WORDPRESS_APP_PASSWORD'] }],
+    examples: [{ mcp: 'official', key: 'ELEVENLABS_API_KEY' }, { key: ['WORDPRESS_URL', 'WORDPRESS_USER', 'WORDPRESS_APP_PASSWORD'] }, { cli: 'official' }],
   });
 
 /** A name in a feature's `needs`: a service, an MCP server (whose names may hold _) or `browser`. */

@@ -57,7 +57,8 @@ import { createServices } from './services';
 import { createServicesHelper } from './services/helper';
 import { createSetup } from './services/setup';
 import { createSiteReader } from './services/site-read';
-import { serviceStates } from './services/state';
+import { cliSignedIn, serviceStates } from './services/state';
+import { createClis } from './clis';
 import { requirementsFor } from './suites/requirements';
 import { createUpdatesHandlers } from './updates/handlers';
 import { createAppSettingsHandlers } from './app-settings';
@@ -214,6 +215,9 @@ export function createService({
   // M11: the service catalog (bundled, refreshed from the Marketplace's server) and the connect card's services.
   const catalog = openCatalog({ dataDir, serverUrl: serverUrlOf(marketOptions?.env ?? process.env), firstRefreshMs: marketOptions?.firstCheckMs === null ? null : 15_000 });
   context.catalog = catalog.current;
+  // The services' command-line tools (`cli: official`): installed and signed in inside Halfdesk.
+  const { ensure: ensureClis, signedIn: cliIsSignedIn, status: cliStatus, closeAll: closeClis, ...cliHandlers } = createClis({ emit: send, catalog: catalog.current, launchTerminal });
+  context.clis = { ensure: ensureClis, signedIn: cliIsSignedIn, status: cliStatus };
   // M10: the person's own browser for suites with `browser:` (the proxy starts its server; its setup is Settings → Browser).
   // M12: its extension pairs through a native messaging host run by the app's binary; only the installed app registers it.
   // Its store listing waits for the server's switch until Google approves it.
@@ -244,7 +248,8 @@ export function createService({
       const checked = await requirementsFor(context, internals.entry(suiteId), serviceConnect);
       if (!checked) throw new Error("The suite doesn't load, so its setup can't be read.");
       const onboarding = checked.suite.declares.onboarding;
-      return { onboarding, services: serviceStates(onboarding, checked.items, catalog.current()), browser: !!checked.suite.declares.browser };
+      const current = catalog.current();
+      return { onboarding, services: serviceStates(onboarding, checked.items, current, await cliSignedIn(context, onboarding, current)), browser: !!checked.suite.declares.browser };
     },
   });
   // M11: "Drop your website link": the page's head at once, then the person's agent reads more of the site.
@@ -280,6 +285,7 @@ export function createService({
     await closeSchedules();
     closeMarket();
     catalog.close();
+    closeClis();
     providerDefaults.close();
     folders.close();
     await closeAgentAccess();
@@ -337,6 +343,7 @@ export function createService({
     // M8: the marketplace (T4a) and the chat's way to the app's own updates (T3).
     ...marketHandlers,
     ...serviceHandlers,
+    ...cliHandlers,
     ...setupHandlers,
     ...siteHandlers,
     ...createUpdatesHandlers(context),

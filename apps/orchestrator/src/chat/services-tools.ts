@@ -21,6 +21,8 @@ const forChat = (service: SuiteService) => ({
   account: service.account,
   signIn: service.signIn !== null,
   key: service.key ? service.key.fields.map((field) => field.title) : null,
+  /** Its command-line tool (clis_status, clis_install, clis_sign_in). */
+  cli: service.cli ? { command: service.cli.command, title: service.cli.title, installed: service.cli.installed, signedIn: service.cli.signedIn, account: service.cli.account } : null,
   later: service.later,
   usedBy: service.usedBy,
 });
@@ -42,7 +44,7 @@ export function servicesTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'services_list',
       description:
-        "A suite's services (services: in suite.yaml, merged with the catalog) and how each is connected now: by its MCP sign-in, by its key, or not yet (never a key's value). A run that needs one that isn't connected waits for it on its own and asks the person in a popup.",
+        "A suite's services (services: in suite.yaml, merged with the catalog) and how each is connected now: by its MCP sign-in, by its key, by its command-line tool installed and signed in (cli), or not yet (never a key's value). A run that needs one that isn't connected waits for it on its own and asks the person in a popup.",
       inputSchema: inputSchema(SuiteParams),
       async run(args) {
         const { suite } = parse(SuiteParams, 'services_list', args);
@@ -52,7 +54,7 @@ export function servicesTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'services_connect',
       description:
-        "Shows the connect card for one service in the chat: Sign in with <service> first when it has one, else its key page, short steps and the secure field (the key goes straight to the keychain, never through the chat; never ask for it in words). Call it when the person asks to connect a service, or when what they asked needs one that isn't connected. Then wait: don't work around it or use another service.",
+        "Shows the connect card for one service in the chat: its command-line tool's Install and Sign in when the suite uses one, else Sign in with <service> when it has one, else its key page, short steps and the secure field (the key goes straight to the keychain, never through the chat; never ask for it in words). Call it when the person asks to connect a service, or when what they asked needs one that isn't connected. Then wait: don't work around it or use another service.",
       inputSchema: inputSchema(ConnectParams),
       async run(args) {
         const { suite, service } = parse(ConnectParams, 'services_connect', args);

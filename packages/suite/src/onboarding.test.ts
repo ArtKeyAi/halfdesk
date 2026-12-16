@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { BUNDLED_CATALOG } from '@halfdesk/types';
 import { loadSuite } from './load';
+import { serviceStates } from './setup-state';
 
 const temps: string[] = [];
 
@@ -64,9 +66,9 @@ describe('M11 setup in suite.yaml', () => {
         { id: 'voice', title: 'Read posts aloud', unlocks: null, needs: [['elevenlabs']], recommended: false },
       ],
       services: [
-        { id: 'wordpress', title: null, mcp: false, keys: ['WORDPRESS_URL', 'WORDPRESS_USER', 'WORDPRESS_APP_PASSWORD'], link: null, steps: [] },
-        { id: 'ghost', title: null, mcp: false, keys: ['GHOST_URL', 'GHOST_ADMIN_API_KEY'], link: null, steps: [] },
-        { id: 'elevenlabs', title: null, mcp: true, keys: ['ELEVENLABS_API_KEY'], link: null, steps: [] },
+        { id: 'wordpress', title: null, mcp: false, cli: false, keys: ['WORDPRESS_URL', 'WORDPRESS_USER', 'WORDPRESS_APP_PASSWORD'], link: null, steps: [] },
+        { id: 'ghost', title: null, mcp: false, cli: false, keys: ['GHOST_URL', 'GHOST_ADMIN_API_KEY'], link: null, steps: [] },
+        { id: 'elevenlabs', title: null, mcp: true, cli: false, keys: ['ELEVENLABS_API_KEY'], link: null, steps: [] },
       ],
       questions: [
         { ask: 'How often should I post?', choices: [1, 2, 3, 5], default: 2, saves: 'postsPerWeek', into: 'parameter' },
@@ -83,6 +85,15 @@ describe('M11 setup in suite.yaml', () => {
     expect(mcp).toEqual([
       { name: 'elevenlabs', title: null, why: null, required: false, tools: { text_to_speech: { gate: { kind: 'money', label: 'Make a voice-over', cost: null } } } },
     ]);
+  });
+
+  it("takes a service's command-line tool (cli: official), connected once the tool says it's signed in", async () => {
+    const result = await loadSuite(await suiteWith('name: Ship\nfeatures:\n  - { id: prs, title: Open pull requests, needs: [github] }\nservices:\n  github: { cli: official }\n'));
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    const onboarding = result.suite.declares.onboarding;
+    expect(onboarding?.services).toEqual([{ id: 'github', title: null, mcp: false, cli: true, keys: [], link: null, steps: [] }]);
+    expect(serviceStates(onboarding, [], BUNDLED_CATALOG)[0]).toMatchObject({ title: 'GitHub', via: null });
+    expect(serviceStates(onboarding, [], BUNDLED_CATALOG, (command) => command === 'gh')[0]).toMatchObject({ via: 'cli' });
   });
 
   it('still loads the older map of setup fields', async () => {
@@ -136,7 +147,7 @@ setup:
     const result = await loadSuite(await suiteWith('name: Posts\nservices:\n  pexels: { title: Pexels }\nsetup:\n  questions: []\n  firstwin: check\n'));
     expect(result.ok).toBe(false);
     const messages = result.ok ? [] : result.problems.map((problem) => problem.message);
-    expect(messages).toContain('services.pexels: A service connects with mcp: official, a key, or both.');
+    expect(messages).toContain('services.pexels: A service connects with mcp: official, cli: official, a key, or more than one.');
     expect(messages).toContain('Unknown key "firstwin".');
   });
 });

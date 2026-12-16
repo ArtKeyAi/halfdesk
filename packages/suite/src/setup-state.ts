@@ -31,17 +31,27 @@ export interface ServiceState {
   service: DeclaredService;
   entry: CatalogService | null;
   title: string;
-  via: 'mcp' | 'key' | null;
+  via: 'mcp' | 'key' | 'cli' | null;
 }
 
 const met = (items: RequirementItem[], id: string) => items.find((item) => item.id === id)?.state === 'met';
 
-export function serviceStates(onboarding: SuiteOnboarding | undefined, items: RequirementItem[], catalog: ServiceCatalog): ServiceState[] {
+/**
+ * `cliSignedIn`: whether a command-line tool (`gh`) is installed and says it's signed in, as last checked. A service
+ * that takes its catalog CLI (`cli: official`) is connected that way too.
+ */
+export function serviceStates(
+  onboarding: SuiteOnboarding | undefined,
+  items: RequirementItem[],
+  catalog: ServiceCatalog,
+  cliSignedIn: (command: string) => boolean = () => false,
+): ServiceState[] {
   return (onboarding?.services ?? []).map((service) => {
     const entry = catalogService(catalog, service.id);
     const mcp = service.mcp && met(items, `mcp:${service.id}`);
     const key = service.keys.length > 0 && service.keys.every((name) => met(items, `key:${name}`));
-    return { service, entry, title: service.title ?? entry?.title ?? service.id, via: mcp ? 'mcp' : key ? 'key' : null };
+    const cli = service.cli && !!entry?.cli && cliSignedIn(entry.cli.command);
+    return { service, entry, title: service.title ?? entry?.title ?? service.id, via: mcp ? 'mcp' : key ? 'key' : cli ? 'cli' : null };
   });
 }
 

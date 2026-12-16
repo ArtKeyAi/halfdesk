@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-11",
+  "updated": "2026-12-16",
   "services": [
     {
       "id": "elevenlabs",
@@ -312,6 +312,34 @@
           ]
         },
         "docs": "https://docs.stripe.com/keys"
+      },
+      "cli": {
+        "command": "stripe",
+        "title": "Stripe CLI",
+        "install": {
+          "win32": "winget install --id Stripe.StripeCli -e --source winget --silent --accept-package-agreements --accept-source-agreements",
+          "darwin": "brew install stripe",
+          "linux": null
+        },
+        "note": "An account admin first turns on Settings → Team and security → MCP and CLI access.",
+        "version": [
+          "version"
+        ],
+        "signIn": {
+          "args": [
+            "login"
+          ],
+          "terminal": true
+        },
+        "status": {
+          "args": [
+            "whoami",
+            "--format",
+            "json"
+          ],
+          "account": "\"(?:email|display_name)\"\\s*:\\s*\"([^\"]+)\""
+        },
+        "docs": "https://docs.stripe.com/stripe-cli/install"
       }
     },
     {
@@ -667,6 +695,191 @@
         ],
         "check": null,
         "docs": "https://support.google.com/accounts/answer/185833"
+      }
+    },
+    {
+      "id": "colab",
+      "title": "Google Colab",
+      "about": "Notebooks with free GPUs, run in the cloud.",
+      "domain": "colab.research.google.com",
+      "free": true,
+      "mcp": null,
+      "key": null,
+      "cli": {
+        "command": "colab",
+        "title": "Google Colab CLI",
+        "install": {
+          "win32": null,
+          "darwin": "if command -v uv >/dev/null 2>&1; then uv tool install google-colab-cli; else python3 -m pip install --user google-colab-cli; fi",
+          "linux": "if command -v uv >/dev/null 2>&1; then uv tool install google-colab-cli; else python3 -m pip install --user google-colab-cli; fi"
+        },
+        "note": "Runs on macOS and Linux with Python 3.12 or later. Google doesn’t support Windows yet.",
+        "version": [
+          "version"
+        ],
+        "signIn": {
+          "args": [
+            "sessions"
+          ],
+          "terminal": true
+        },
+        "status": {
+          "args": [
+            "sessions"
+          ]
+        },
+        "docs": "https://github.com/googlecolab/google-colab-cli"
+      }
+    },
+    {
+      "id": "google-cloud",
+      "title": "Google Cloud",
+      "about": "Projects, storage and compute on Google Cloud.",
+      "domain": "cloud.google.com",
+      "free": true,
+      "mcp": null,
+      "key": null,
+      "cli": {
+        "command": "gcloud",
+        "title": "Google Cloud CLI",
+        "install": {
+          "win32": "winget install --id Google.CloudSDK -e --source winget --silent --accept-package-agreements --accept-source-agreements",
+          "darwin": "brew install --cask gcloud-cli",
+          "linux": null
+        },
+        "version": [
+          "--version"
+        ],
+        "signIn": {
+          "args": [
+            "auth",
+            "login",
+            "--brief"
+          ]
+        },
+        "status": {
+          "args": [
+            "auth",
+            "list",
+            "--filter=status:ACTIVE",
+            "--format=value(account)"
+          ],
+          "account": "^\\s*(\\S+)"
+        },
+        "docs": "https://cloud.google.com/sdk/docs/install"
+      }
+    },
+    {
+      "id": "github",
+      "title": "GitHub",
+      "about": "Code, issues and pull requests.",
+      "domain": "github.com",
+      "free": true,
+      "mcp": null,
+      "key": null,
+      "cli": {
+        "command": "gh",
+        "title": "GitHub CLI",
+        "install": {
+          "win32": "winget install --id GitHub.cli -e --source winget --silent --accept-package-agreements --accept-source-agreements",
+          "darwin": "brew install gh",
+          "linux": null
+        },
+        "version": [
+          "--version"
+        ],
+        "signIn": {
+          "args": [
+            "auth",
+            "login",
+            "--web",
+            "--git-protocol",
+            "https",
+            "--hostname",
+            "github.com"
+          ]
+        },
+        "status": {
+          "args": [
+            "auth",
+            "status",
+            "--hostname",
+            "github.com"
+          ],
+          "account": "account (\\S+)"
+        },
+        "docs": "https://cli.github.com/manual/gh_auth_login"
+      }
+    },
+    {
+      "id": "vercel",
+      "title": "Vercel",
+      "about": "Deploys and hosting for web apps.",
+      "domain": "vercel.com",
+      "free": true,
+      "mcp": null,
+      "key": null,
+      "cli": {
+        "command": "vercel",
+        "title": "Vercel CLI",
+        "install": {
+          "win32": "npm install --global vercel",
+          "darwin": "npm install --global vercel",
+          "linux": "npm install --global vercel"
+        },
+        "note": "Installs with npm, so it needs Node.js 22 or later.",
+        "version": [
+          "--version"
+        ],
+        "signIn": {
+          "args": [
+            "login"
+          ]
+        },
+        "status": {
+          "args": [
+            "whoami",
+            "--json"
+          ],
+          "account": "\"(?:email|username)\"\\s*:\\s*\"([^\"]+)\""
+        },
+        "docs": "https://vercel.com/docs/cli/login"
+      }
+    },
+    {
+      "id": "supabase",
+      "title": "Supabase",
+      "about": "Postgres database, auth and storage.",
+      "domain": "supabase.com",
+      "free": true,
+      "mcp": null,
+      "key": null,
+      "cli": {
+        "command": "supabase",
+        "title": "Supabase CLI",
+        "install": {
+          "win32": "if (Get-Command scoop -ErrorAction SilentlyContinue) { scoop bucket add supabase https://github.com/supabase/scoop-bucket.git; scoop install supabase } else { throw 'Supabase installs on Windows with Scoop (scoop.sh), which isn''t on this computer.' }",
+          "darwin": "brew install supabase/tap/supabase",
+          "linux": null
+        },
+        "version": [
+          "--version"
+        ],
+        "signIn": {
+          "args": [
+            "login"
+          ],
+          "terminal": true
+        },
+        "status": {
+          "args": [
+            "whoami",
+            "--output-format",
+            "json"
+          ],
+          "account": "\"email\"\\s*:\\s*\"([^\"]+)\""
+        },
+        "docs": "https://supabase.com/docs/guides/local-development/cli/getting-started"
       }
     }
   ]

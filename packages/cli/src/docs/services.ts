@@ -9,7 +9,7 @@ export function servicesDoc(catalog: ServiceCatalog = BUNDLED_CATALOG): string {
   const rows = catalog.services.map((service) => {
     const keys = service.key ? service.key.fields.map((field) => `\`${field.env}\``).join(', ') : 'none';
     const page = service.key?.link ? (service.key.link.startsWith('https://') ? `[key page](${service.key.link})` : `\`${service.key.link}\``) : '';
-    return `| \`${service.id}\` | ${cell(service.title)}: ${cell(service.about)} | ${service.mcp ? 'yes' : 'no'} | ${keys} ${page} | ${service.free ? 'yes' : 'no'} |`;
+    return `| \`${service.id}\` | ${cell(service.title)}: ${cell(service.about)} | ${service.mcp ? 'yes' : 'no'} | ${service.cli ? `\`${service.cli.command}\`` : 'no'} | ${keys} ${page} | ${service.free ? 'yes' : 'no'} |`;
   });
   const lines = [
     '<!-- Generated from packages/types/src/catalog.json and packages/types/src/setup.ts by `pnpm --filter @halfdesk/cli run docs`. Edit those, not this file. -->',
@@ -22,7 +22,7 @@ export function servicesDoc(catalog: ServiceCatalog = BUNDLED_CATALOG): string {
     '',
     '1. **"Drop your website link, or tell me about your business."** The app reads the site and fills in the parts of the shared profile the suite names in `profile:` (business, voice, audience, brand). It keeps them once, in Environment → About you, and every suite reuses them.',
     '2. **"What do you want me to do?"** One chip per entry under `features:`, with the recommended ones already on.',
-    "3. **Connect what they picked.** One connect card per service the picked features need (`services:`). A service with an official MCP server signs in with one click; otherwise **Get your key** opens the exact page, shows short steps, and the key is checked as soon as it's pasted.",
+    "3. **Connect what they picked.** One connect card per service the picked features need (`services:`). A service whose command-line tool the agents run shows **Install**, then **Sign in** (the tool's own sign-in, in the browser); a service with an official MCP server signs in with one click; otherwise **Get your key** opens the exact page, shows short steps, and the key is checked as soon as it's pasted.",
     '4. **A few preferences** from `setup.questions`, as buttons with the recommended answer selected.',
     '5. **A first result**, when the suite offers one in `setup.firstWin`. It is optional.',
     '',
@@ -54,6 +54,7 @@ export function servicesDoc(catalog: ServiceCatalog = BUNDLED_CATALOG): string {
     "- **A catalog service** (an id from the table below) inherits its name, MCP sign-in, key page, steps, free plan and key check. Use the catalog's key names: they are the environment variables your scripts read.",
     "- **Your own service** (any other id) gives `title`, `link` (the exact page where people make the key; it may start with `{{NAME}}` of a site address key) and `steps`, and declares its keys under `keys:` with their titles.",
     '- **`mcp: official`** offers the catalog\'s MCP sign-in first, and the key stays the fallback. Agents call its tools as `mcp__<id>__<tool>`; give a tool a gate under `mcp:` with the same id.',
+    "- **`cli: official`** (`github: { cli: official }`) means your agents run the catalog's command-line tool (the CLI column below, such as `gh`). Setup installs it with its official installer, with no window, and starts the tool's own sign-in; it's connected once the tool's own status says it's signed in. The app never sees the token. An import adds it when the instructions run the tool (`gh pr create` in a code block).",
     "- **A question's `saves`** names a parameter (the answer sets it, and people change it later from the dashboard) or a name of your own (the answer joins the setup answers every agent sees under \"Setup\").",
     "- **An action's `needs`** may name a service: the action waits until it's connected, either way.",
     '',
@@ -66,7 +67,7 @@ export function servicesDoc(catalog: ServiceCatalog = BUNDLED_CATALOG): string {
     "- A secret key that belongs to no service: it has no page to get it, and no feature uses it. (A key with `secret: false`, such as a folder or an address, is a setting, not a key.)",
     "- A service no feature needs.",
     '- A service outside the catalog without its own `title`, or with a key but no `link` and `steps`.',
-    "- `mcp: official` on a service the catalog has no official MCP server for, and a key name that isn't the catalog's and isn't declared under `keys:`.",
+    "- `mcp: official` on a service the catalog has no official MCP server for, `cli: official` on one without a command-line tool, and a key name that isn't the catalog's and isn't declared under `keys:`.",
     '',
     'Warnings:',
     '',
@@ -93,8 +94,8 @@ export function servicesDoc(catalog: ServiceCatalog = BUNDLED_CATALOG): string {
     '',
     `The app ships this catalog and refreshes it from \`${CATALOG_URL}\`, so a changed key page is fixed without an app update. Catalog of ${catalog.updated}:`,
     '',
-    '| id | Service | MCP sign-in | Key names | Free plan |',
-    '|---|---|---|---|---|',
+    '| id | Service | MCP sign-in | CLI | Key names | Free plan |',
+    '|---|---|---|---|---|---|',
     ...rows,
     '',
     'A service missing here? Declare it as your own service (`title`, `link`, `steps`), and ask for it to be added to the catalog.',
