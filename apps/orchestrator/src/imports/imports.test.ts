@@ -193,7 +193,7 @@ describe('imports', () => {
     expect(ready.kind).toBe('claudePlugin');
     expect(ready.agentId).toBe('claude');
     expect(ready.usage?.costUsd).toBe(0.02);
-    expect(ready.progress).toEqual(expect.arrayContaining(['Listed the source files.', 'Denied: Use Bash.', 'The draft was accepted, and the suite is built.']));
+    expect(ready.progress).toEqual(expect.arrayContaining(['Listed the source files.', 'Skipped “Use Bash”: the import only reads the safe copy.', 'The draft was accepted, and the suite is built.']));
     expect(ready.progress.some((line) => /^The draft had \d+ problems? to fix\.$/.test(line))).toBe(true);
     expect(script.answers).toEqual([
       { toolName: 'Bash', answer: expect.objectContaining({ type: 'permission', decision: 'deny' }) },
@@ -395,6 +395,20 @@ describe('imports', () => {
     expect(suite.declares.skills.map((skill) => skill.name)).toEqual(['daily-note']);
     // An update reuses the recorded plugin: no second choice.
     expect((await settled((await call<ImportInfo>('imports.update', { suiteId: suite.id })).id)).status).toBe('upToDate');
+    await service.closeAll();
+  });
+
+  it('takes the only plugin of a one-plugin marketplace without asking', async () => {
+    // last30days-skill's marketplace lists one plugin: "Choose a plugin" had one row.
+    const source = join(base, 'sources', 'one-plugin-market');
+    cpSync(join(FIXTURES, 'claude-marketplace', 'notes-market'), source, { recursive: true });
+    const file = join(source, '.claude-plugin', 'marketplace.json');
+    const market = JSON.parse(readFileSync(file, 'utf8')) as { plugins: Array<{ name: string }> };
+    writeFileSync(file, JSON.stringify({ ...market, plugins: market.plugins.filter((plugin) => plugin.name === 'daily-notes') }));
+    const { call, settled, service } = open(newScript());
+    const ready = await settled((await call<ImportInfo>('imports.start', { source: { type: 'folder', path: source } })).id);
+    expect(ready).toMatchObject({ status: 'ready', kind: 'claudeMarketplace', choices: [] });
+    expect(ready.label.endsWith(' · daily-notes')).toBe(true);
     await service.closeAll();
   });
 

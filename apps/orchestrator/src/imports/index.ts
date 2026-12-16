@@ -306,6 +306,9 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       if (!known) throw new Error(`The source no longer lists ${job.data.plugin}.`);
       return Promise.resolve(known.name);
     }
+    // One plugin it can import (last30days-skill's marketplace): nothing to choose.
+    const only = choices.length === 1 && choices[0]!.supported ? choices[0]! : null;
+    if (only) return Promise.resolve(only.name);
     set(job, { status: 'choosing', choices });
     return new Promise<string>((resolve, reject) => {
       job.choose = resolve;

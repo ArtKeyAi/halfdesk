@@ -201,7 +201,11 @@ export async function runImportSession(options: ImportSessionOptions): Promise<A
     live.onEvent((event) => {
       const answer = policy(agentId, event, tools);
       if (answer) {
-        if (event.type === 'permission' && answer.type === 'permission' && answer.decision === 'deny') say(`Denied: ${event.title}.`);
+        // The agent probing a path or a tool it doesn't have: said as the rule it met, not as an error.
+        if (event.type === 'permission' && answer.type === 'permission' && answer.decision === 'deny') {
+          const what = event.title.replace(/\s+/g, ' ');
+          say(`Skipped “${what.length > 120 ? `${what.slice(0, 119)}…` : what}”: the import only reads the safe copy.`);
+        }
         live.answer((event as { requestId: string }).requestId, answer).catch(() => {});
       }
       if (event.type === 'usage') {

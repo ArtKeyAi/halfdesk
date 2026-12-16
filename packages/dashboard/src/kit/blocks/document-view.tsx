@@ -1,11 +1,11 @@
 import type { DocumentInfo } from '@halfdesk/types';
-import { Button, Notice, Skeleton } from '@halfdesk/ui';
+import { Button, EmptyState, Notice, Skeleton } from '@halfdesk/ui';
 import { useState } from 'react';
 import { fileUrl } from '../../client/frame';
 import { revealFile } from '../../react/actions';
 import { useDocument } from '../../react/files';
 import { fileKind, formatNumber } from '../format';
-import { FolderIcon } from '../icons';
+import { DocumentIcon, FolderIcon } from '../icons';
 import { Markdown } from '../markdown';
 import { errorMessage, revealLabel } from './util';
 
@@ -156,6 +156,14 @@ export function DocumentBody({ doc }: { doc: DocumentInfo }) {
  */
 export function DocumentView({ path }: { path: string }) {
   const doc = useDocument(path);
+  // A file a run hasn't written yet (the suite's reader says `There is no file "…"`) is an empty page, not an error.
+  if (doc.error && !doc.data && doc.error.startsWith('There is no file "')) {
+    return (
+      <EmptyState icon={DocumentIcon} title="Nothing to read yet" className="py-10">
+        {`${path} shows here once a run writes it.`}
+      </EmptyState>
+    );
+  }
   if (doc.error && !doc.data) return <CantShow path={path} reason={`Couldn’t read ${path}: ${doc.error}`} />;
   if (!doc.data) return <DocumentSkeleton />;
   return (
