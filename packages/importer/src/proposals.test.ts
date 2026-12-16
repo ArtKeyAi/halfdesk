@@ -11,8 +11,8 @@ import { cleanTemps, importCase, tempDir } from './test-helpers';
 
 /**
  * M6d: the importer on agent projects shaped like the old blog and the sales kit, with no import agent (the baseline
- * is the draft): bundles and outputs from the folders the texts write, helper scripts as actions, MCP needs named only
- * in prose, outside wording rewritten, and a SKILL.md with an unquoted colon. A single skill's paths point into its folder.
+ * is the draft): bundles and outputs from the folders the texts write, helper scripts as actions, no MCP need from
+ * prose, outside wording rewritten, and a SKILL.md with an unquoted colon. A single skill's paths point into its folder.
  */
 
 afterAll(cleanTemps);
@@ -97,17 +97,11 @@ describe('the importer on a blog-shaped project', async () => {
     expect(blog.result.review.actions.map((action) => action.name).sort()).toEqual(['ai-fanout', 'blog-check', 'blog-publish-push', 'blog-publish-verify']);
   });
 
-  it('makes MCP servers named only in prose into needs, optional until the draft says otherwise', () => {
-    // Code's guess for the import agent: TinyFish is relied on, Exa is a fallback.
-    expect(blog.summary.mcpUses.map(({ name, required, prose }) => ({ name, required, prose }))).toEqual([
-      { name: 'exa', required: false, prose: true },
-      { name: 'tinyfish', required: true, prose: true },
-    ]);
-    // Without the agent, both are needs that never hold a run.
-    expect(blog.manifest.mcp).toEqual({ exa: { required: false }, tinyfish: { required: false } });
-    const needs = blog.result.review.mcpNeeds ?? [];
-    expect(needs.find((need) => need.name === 'tinyfish')).toMatchObject({ tools: ['search', 'fetch_content'], metBy: 'none' });
-    expect(needs.find((need) => need.name === 'exa')).toMatchObject({ tools: ['web_search_exa', 'web_fetch_exa'] });
+  it('never makes an MCP need from prose: a service named in words is the import agent\'s call', () => {
+    // "TinyFish (`search`, `fetch_content`)" names a service; only `mcp__<server>__<tool>` names are code's to count.
+    expect(blog.summary.mcpUses).toEqual([]);
+    expect(blog.manifest.mcp).toBeUndefined();
+    expect(blog.result.review.mcpNeeds ?? []).toEqual([]);
   });
 
   it("fits code's bundles to a draft that renamed an agent, and leaves a kept post's words alone", () => {
@@ -243,10 +237,10 @@ describe('the importer on a sales-shaped project (skills only)', async () => {
     expect(sales.result.review.notes.join('\n')).toContain('skills/account-research/SKILL.md: its frontmatter had an unquoted colon');
   });
 
-  it('proposes reports/*.md as outputs, and prose MCP needs, never a bare name in a sentence', () => {
+  it('proposes reports/*.md as outputs, and no MCP need from prose', () => {
     expect(sales.manifest.outputs).toEqual(['reports/*.md']);
     expect(sales.manifest.bundles).toBeUndefined();
-    expect(Object.keys(sales.manifest.mcp ?? {}).sort()).toEqual(['gmail', 'hubspot']);
+    expect(sales.manifest.mcp).toBeUndefined();
     expect(sales.manifest.actions).toBeUndefined();
   });
 });

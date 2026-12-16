@@ -140,11 +140,15 @@ export function risksOf(review: ImportReview, choices: { included?: Set<string>;
     risks.push({ section: 'mcp-needs', text: `${plural(unmet.length, 'MCP server', 'MCP servers')} to connect before the first run` });
   }
   if (review.keys.length > 0) {
-    const missing = review.keys.filter((k) => !k.stored).length;
-    risks.push({
-      section: 'keys',
-      text: `${plural(review.keys.length, 'key', 'keys')} this suite uses${missing > 0 ? `, ${missing} not in your keychain yet` : ''}`,
-    });
+    // Optional keys are for the services you choose (a skill pack's 70 integrations, say): no run waits on them.
+    const needed = review.keys.filter((k) => k.required);
+    const missing = needed.filter((k) => !k.stored).length;
+    const optional = review.keys.length - needed.length;
+    const parts = [
+      ...(needed.length > 0 ? [`${plural(needed.length, 'key', 'keys')} this suite needs${missing > 0 ? `, ${missing} not in your keychain yet` : ''}`] : []),
+      ...(optional > 0 ? [`${plural(optional, 'optional key', 'optional keys')}, for the services you choose`] : []),
+    ];
+    risks.push({ section: 'keys', text: parts.join('; ') });
   }
   if (undeclared > 0) {
     risks.push({

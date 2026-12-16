@@ -6,15 +6,19 @@ import { addKey, addScript, runsFor, type Bag } from './collect';
 import { keptTarget } from './keep';
 import { newUses } from './mcp-needs';
 import { CODE_EXT } from './scan';
-import { scriptKeyNames } from './script-keys';
+import { isSuiteOwn, scriptKeyNames } from './script-keys';
 
 /**
  * What the kept files and the outside files use, once the keep plan is known: every code file is listed as a script,
- * scripts' environment reads become optional keys, and `mcp__<server>__…` names become MCP uses.
+ * the suite's own scripts' reads of a key become optional keys, and `mcp__<server>__…` names in the instructions
+ * become MCP uses. Docs, changelogs, tests, data and code never make an MCP use.
  */
 
 const TEXT_EXT = /\.(md|markdown|mdx|txt|ya?ml|toml|jsonc?)$/i;
 const PROSE_EXT = /\.(md|markdown|mdx|txt)$/i;
+/** Markdown that documents the source or keeps its data, not what its agents follow. */
+const NOT_INSTRUCTIONS =
+  /(?:^|\/)(?:README|CHANGELOG|CHANGES|HISTORY|CONTRIBUTING|CONTRIBUTORS|CODE_OF_CONDUCT|SECURITY|LICENSE|NOTICE|AUTHORS|CITATION)[^/]*$|(?:^|\/)(?:changelog\.d|data|outputs?|reports?|logs?|runs|results)\//i;
 const SCAN_LIMIT = 1024 * 1024;
 
 /** Every file under the outside copy that belongs to a candidate, as suite paths. */
@@ -30,9 +34,9 @@ export async function scanUses(
   texts: Array<{ text: string; foundIn: string }>,
 ): Promise<McpUse[]> {
   const uses = newUses();
-  for (const { text, foundIn } of texts) uses.add(text, foundIn, true);
+  for (const { text, foundIn } of texts) uses.add(text, foundIn);
   for (const agent of bag.agents) {
-    uses.add([agent.body, ...(agent.tools ?? [])].join('\n'), agent.file, true);
+    uses.add([agent.body, ...(agent.tools ?? [])].join('\n'), agent.file);
   }
   const listed = new Set(bag.scripts.map((script) => script.path));
   const files = [
@@ -46,12 +50,14 @@ export async function scanUses(
       addScript(bag, { path: file.path, kind: 'script', runs: runsFor(file.path), when: null, detail: file.outside ? 'outside script' : 'script' });
       listed.add(file.path);
     }
+    const instructions = PROSE_EXT.test(file.path) && isSuiteOwn(file.path) && !NOT_INSTRUCTIONS.test(file.path);
+    if (!instructions && !(code && isSuiteOwn(file.path))) continue;
     if ((await stat(file.full)).size > SCAN_LIMIT) continue;
     const data = await readFile(file.full);
     if (!looksLikeText(data)) continue;
     const text = data.toString('utf8');
-    uses.add(text, file.path, PROSE_EXT.test(file.path));
-    if (code) for (const name of scriptKeyNames(text)) addKey(bag, name, file.path, { required: false });
+    if (instructions) uses.add(text, file.path);
+    else for (const name of scriptKeyNames(text)) addKey(bag, name, file.path, { required: false });
   }
   return uses.list();
 }

@@ -21,6 +21,7 @@ import { readHalfdesk } from './suite';
 import { readPlugin, type PluginMeta } from './plugin';
 import { readProject } from './project';
 import { scanCode } from './scan';
+import { isKeyName } from './script-keys';
 
 export interface ReadOptions {
   /** The source's name in words (a folder or repo name), for sources whose files don't name themselves. */
@@ -97,7 +98,7 @@ export async function readSource(root: string, detection: Detection, options: Re
   await scanCode(bag);
   // A removed secret becomes a key only where a reference is passed at run time (MCP env and headers, which the MCP
   // reader declares). Elsewhere (tests, docs, scripts) it's listed on the review as removed, never as a required key.
-  for (const name of await exampleKeyNames(bag)) addKey(bag, name.name, name.file, { required: false });
+  for (const name of await exampleKeyNames(bag)) if (isKeyName(name.name)) addKey(bag, name.name, name.file, { required: false });
   for (const text of detection.notes) note(bag, text);
 
   // Single-file sources and Halfdesk suites keep what they kept before.
@@ -195,7 +196,7 @@ function finish(
   };
 }
 
-/** Names in `.env.example` (copied with blank values). */
+/** Names in `.env.example` (copied with blank values); the caller keeps the ones that are keys, not settings. */
 async function exampleKeyNames(bag: Bag): Promise<Array<{ name: string; file: string }>> {
   const names: Array<{ name: string; file: string }> = [];
   for (const file of ['.env.example', '.env.sample', '.env.template']) {

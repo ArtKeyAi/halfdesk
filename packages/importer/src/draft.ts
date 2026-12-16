@@ -311,8 +311,7 @@ function addMcpUses(draft: Draft, summary: SourceSummary, problems: string[]): s
       ...draft.requirements,
       mcp: [
         ...needs,
-        // A need only prose names is code's guess: optional, so a wrong one never holds a run.
-        ...missing.map((use) => ({ name: use.name, ...(use.tools.length > 0 ? { tools: use.tools.slice(0, 100) } : {}), ...(use.required && !use.prose ? {} : { required: false }) })),
+        ...missing.map((use) => ({ name: use.name, ...(use.tools.length > 0 ? { tools: use.tools.slice(0, 100) } : {}), ...(use.required ? {} : { required: false }) })),
       ],
     };
   }

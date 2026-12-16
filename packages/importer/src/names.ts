@@ -18,8 +18,10 @@ export function slug(text: string, fallback = 'agent'): string {
   return base || fallback;
 }
 
-/** An environment variable name for a key: `tracker_token` → `TRACKER_TOKEN`. */
+/** An environment variable name for a key: `tracker_token` → `TRACKER_TOKEN`. A name already in that form stays as it is. */
 export function keyName(text: string): string {
+  // `LAST30DAYS_ENGINE` is what the script reads: splitting it at a digit would make a key it never sees.
+  if (/^[A-Z][A-Z0-9_]*$/.test(text)) return text.slice(0, 64).replace(/_+$/, '') || 'KEY';
   const name = text
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/[^A-Za-z0-9]+/g, '_')

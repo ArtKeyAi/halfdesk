@@ -33,7 +33,8 @@ interface Workspace {
   needs: Array<{ name: string; metBy: string; declared: boolean; tools: string[]; slots?: string[]; addByHand?: string }>;
   sharedServers: Array<{ id: string; name: string }>;
   rewritten: Record<string, { has: string; not: string }>;
-  keys: Array<{ name: string; declared: boolean; foundIn?: string }>;
+  /** `absent`: a setting a script reads (`DRAFT_MAX_WORDS`), never a key. */
+  keys: Array<{ name: string; declared?: boolean; foundIn?: string; absent?: boolean }>;
   draft: Draft;
 }
 
@@ -153,6 +154,10 @@ describe('the workspace-repo fixture', () => {
     const { result } = await finish('stage-keys');
     for (const key of ws.keys) {
       const found = result.review.keys.find((item) => item.name === key.name);
+      if (key.absent) {
+        expect(found, key.name).toBeUndefined();
+        continue;
+      }
       expect(found?.declared, key.name).toBe(key.declared);
       if (key.foundIn) expect(found?.foundIn).toContain(key.foundIn);
     }

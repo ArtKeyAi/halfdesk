@@ -2,9 +2,11 @@ import { EnvName } from '@halfdesk/suite';
 import { PLUGIN_VARS, RESERVED_ENV } from '../names';
 
 /**
- * Environment variables a script reads by a literal name: `process.env.X`, `process.env['X']`, `os.environ['X']`,
- * `os.environ.get('X')`, `os.getenv('X')` and `$env:X`. A name built at run time can't be seen; the import agent
- * declares those.
+ * Keys a script reads by a literal name: `process.env.X`, `process.env['X']`, `os.environ['X']`,
+ * `os.environ.get('X')`, `os.getenv('X')` and `$env:X`. Only the suite's own code counts (never tests, CI, docs or
+ * examples), a commented-out read isn't a read, and only a name a secret or sign-in goes by is a key: settings
+ * (`*_DEBUG`, `*_TIMEOUT`, `*_DIR`) and what the system or a CI sets aren't. A name built at run time can't be seen;
+ * the import agent declares those.
  */
 
 const READS = [
@@ -16,24 +18,45 @@ const READS = [
   /\$env:([A-Za-z_][A-Za-z0-9_]*)/gi,
 ];
 
-/** Runtime switches every platform or tool sets: never a suite key. */
-const RUNTIME = new Set([
-  'NODE_ENV', 'CI', 'DEBUG', 'FORCE_COLOR', 'NO_COLOR', 'TERM', 'TZ', 'HOSTNAME', 'COMPUTERNAME', 'OS', 'PROGRAMFILES',
-  'SYSTEMDRIVE', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PWSH', 'EDITOR', 'VISUAL', 'XDG_CONFIG_HOME',
-  'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'PYTHONPATH', 'VIRTUAL_ENV',
-]);
+/** Files that aren't the suite's own: tests, CI, docs, examples and benchmarks. */
+const NOT_OWN =
+  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|evals?|examples?|benchmarks?|docs|\.github|\.gitlab|\.circleci)\/|(?:^|\/)(?:test_[^/]*|conftest\.py|[^/]*[._-](?:tests?|spec)\.[^/]+)$/i;
 
-/** Key names a script's text reads: capitals only (a key's form), minus system, agent and runtime names. */
+export function isSuiteOwn(path: string): boolean {
+  return !NOT_OWN.test(path);
+}
+
+/** What a secret or a sign-in is called: `*_API_KEY`, `*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_LOGIN`, an account `*_ID`. */
+const CREDENTIAL = /(?:^|_)(?:KEYS?|TOKENS?|SECRETS?|PASSWORD|PASSWD|PAT|CREDENTIALS?|COOKIES?|LOGIN|USERNAME|ID|DSN)$/;
+/** What a CI sets (GitHub's own token aside). */
+const CI = /^(?:GITHUB|RUNNER|ACTIONS|GITLAB|CI|CIRCLE|BUILDKITE)_/;
+/** System names a credential's pattern would let through. */
+const SYSTEM = new Set(['PROCESSOR_IDENTIFIER', 'SESSION_ID', 'TERM_SESSION_ID', 'WT_SESSION_ID', 'INVOCATION_ID', 'SSH_AUTH_SOCK']);
+
+/** Whether an environment variable name is a key the suite needs, as opposed to a setting or the system's. */
+export function isKeyName(name: string): boolean {
+  if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name) || !EnvName.safeParse(name).success) return false;
+  if (RESERVED_ENV.has(name) || PLUGIN_VARS.has(name) || SYSTEM.has(name) || name.startsWith('CLAUDE') || name.startsWith('HALFDESK_')) return false;
+  if (CI.test(name) && !/^GITHUB_(?:TOKEN|PAT)$/.test(name)) return false;
+  // `MAX_TOKENS` counts a model's tokens.
+  return CREDENTIAL.test(name) && !/(?:^|_)(?:MAX|MIN|NUM|TOTAL)_TOKENS$/.test(name);
+}
+
+/** Whole-line comments (`#`, `//`, `/*`, ` * `, `--`, `REM`) and Python docstrings that start a line. */
+function withoutComments(text: string): string {
+  return text
+    .replace(/^[ \t]*[rRbBuU]?("""|''')[\s\S]*?\1/gm, '')
+    .split('\n')
+    .filter((line) => !/^\s*(?:#|\/\/|\/\*|\*|--|rem\s)/i.test(line))
+    .join('\n');
+}
+
+/** Key names a script's text reads. */
 export function scriptKeyNames(text: string): string[] {
+  const code = withoutComments(text);
   const names = new Set<string>();
   for (const pattern of READS) {
-    for (const match of text.matchAll(pattern)) {
-      const name = match[1]!;
-      if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(name)) continue;
-      if (RESERVED_ENV.has(name) || PLUGIN_VARS.has(name) || RUNTIME.has(name) || name.startsWith('CLAUDE_') || name.startsWith('HALFDESK_')) continue;
-      if (!EnvName.safeParse(name).success) continue;
-      names.add(name);
-    }
+    for (const match of code.matchAll(pattern)) if (isKeyName(match[1]!)) names.add(match[1]!);
   }
   return [...names].sort();
 }

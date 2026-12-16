@@ -733,7 +733,7 @@ describe('the v2 draft through import_submit', () => {
     const source = join(base, 'sources', 'blog');
     const files: Record<string, string> = {
       'AGENTS.md': '# Blog\n\nEach post lives in `posts/<slug>/`: `<post>/01-serp.json`, `<post>/03-draft.md`, then `<post>/post.md`.\nRun `node helpers/blog-check.mjs <slug>` after write.\n',
-      '.claude/agents/research.md': '---\nname: research\ndescription: Research.\n---\nWrite `<post>/01-serp.json`. Check URLs with TinyFish (`search`, `fetch_content`).\n',
+      '.claude/agents/research.md': '---\nname: research\ndescription: Research.\n---\nWrite `<post>/01-serp.json`. Check URLs with `mcp__tinyfish__search` and `mcp__tinyfish__fetch_content`.\n',
       '.claude/agents/write.md': '---\nname: write\ndescription: Write.\n---\nWrite `<post>/03-draft.md`, then `<post>/post.md`.\n',
       'helpers/blog-check.mjs': 'console.log("ok");\n',
     };
@@ -757,7 +757,7 @@ describe('the v2 draft through import_submit', () => {
     expect(script.replies[2]).toMatch(/^Accepted/);
     expect(ready.review?.actions.map((action) => [action.name, action.quick])).toEqual([['blog-check', true]]);
     expect(ready.review?.mcpNeeds?.map((need) => need.name)).toEqual(['tinyfish']);
-    expect(script.prompts[0]).toContain('tinyfish: search, fetch_content (named only in prose, a guess; in');
+    expect(script.prompts[0]).toContain('tinyfish: search, fetch_content (in .claude/agents/research.md');
     const manifest = (await call<{ text: string }>('imports.file', { importId: ready.id, path: 'suite.yaml' })).text;
     expect(manifest).toContain('path: posts/{slug}');
     expect(manifest).toContain('by: research');

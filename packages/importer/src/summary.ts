@@ -118,15 +118,12 @@ export interface OutsideFiles {
   files: OutsideCandidate[];
 }
 
-/** An MCP server code saw the texts use: `mcp__<name>__<tool>` names and frontmatter tool lists. */
+/** An MCP server the instructions use: `mcp__<name>__<tool>` names and frontmatter tool lists. */
 export interface McpUse {
   name: string;
   tools: string[];
   foundIn: string[];
-  /** False when only data, code or logs name it (an old output, say): then it's optional. */
   required: boolean;
-  /** M6d: only prose names it ("TinyFish (`search`)"): a guess, optional unless the draft declares it. */
-  prose?: boolean;
 }
 
 export interface SourceSummary {

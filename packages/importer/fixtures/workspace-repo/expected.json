@@ -54,7 +54,7 @@
         "rewritten": { "prompts/02-draft.md": { "has": "skills/chart-maker/SKILL.md", "not": ".agents/skills/chart-maker" } },
         "keys": [
           { "name": "NOTES_LOGIN", "declared": true },
-          { "name": "DRAFT_MAX_WORDS", "declared": false, "foundIn": "helpers/draft-check.mjs" }
+          { "name": "DRAFT_MAX_WORDS", "absent": true }
         ],
         "draft": {
           "name": "Newsletter",
