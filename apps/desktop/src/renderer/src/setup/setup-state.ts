@@ -35,6 +35,8 @@ export function useSetupState(suiteId: string | null) {
     return listen((event) => {
       if (event.name === 'services.changed' && event.payload.suiteId === suiteId) void refresh();
       else if (event.name === 'keys.changed' || event.name === 'mcp.changed' || event.name === 'browser.changed') void refresh();
+      // A service's command-line tool was checked, installed or signed in (not each line it prints).
+      else if (event.name === 'clis.changed' && event.payload.run?.state !== 'running') void refresh();
     });
   }, [suiteId, refresh]);
   useOnWindowFocus(() => void refresh(), suiteId !== null);

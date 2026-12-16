@@ -143,15 +143,19 @@ export function CliConnect({ status: given, primary, autoFocus }: { status: CliS
       )}
 
       {failed && (
-        <Notice tone="failed" action={detailsToggle}>
+        <Notice tone="failed">
           {failed.kind === 'install' ? `Couldn’t install ${status.title}.` : `Couldn’t sign in to ${status.title}.`} {failed.error}
-          {!details && lastLines(failed.output, 3) && <span className="mt-1 block font-mono text-fg-tertiary">{lastLines(failed.output, 3)}</span>}
+          {!details && lastLines(failed.output, 3) && <span className="mt-1 block font-mono [overflow-wrap:anywhere] text-fg-tertiary">{lastLines(failed.output, 3)}</span>}
         </Notice>
       )}
       {failed && (
-        <LoadingButton variant="secondary" size="sm" className="self-start" loading={busy} onClick={() => void act(failed.kind === 'install' ? 'clis.install' : 'clis.signIn', true)}>
-          Run it in Terminal
-        </LoadingButton>
+        // Under the notice, not in it: the card is often in a narrow panel.
+        <div className="flex flex-wrap items-center gap-1">
+          <LoadingButton variant="secondary" size="sm" loading={busy} onClick={() => void act(failed.kind === 'install' ? 'clis.install' : 'clis.signIn', true)}>
+            Run it in Terminal
+          </LoadingButton>
+          {detailsToggle}
+        </div>
       )}
       {run?.state === 'failed' && run.reason === 'stopped' && step !== 'signedIn' && (
         <p className="text-caption text-fg-tertiary">{run.kind === 'install' ? 'You stopped the install.' : 'You stopped the sign-in.'}</p>
