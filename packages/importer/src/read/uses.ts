@@ -4,14 +4,15 @@ import { listFiles, looksLikeText } from '../files';
 import type { McpUse, OutsideFiles } from '../summary';
 import { addKey, addScript, runsFor, type Bag } from './collect';
 import { keptTarget } from './keep';
+import { cliCommandsIn } from './cli-uses';
 import { newUses } from './mcp-needs';
 import { CODE_EXT } from './scan';
 import { isSuiteOwn, scriptKeyNames } from './script-keys';
 
 /**
  * What the kept files and the outside files use, once the keep plan is known: every code file is listed as a script,
- * the suite's own scripts' reads of a key become optional keys, and `mcp__<server>__…` names in the instructions
- * become MCP uses. Docs, changelogs, tests, data and code never make an MCP use.
+ * the suite's own scripts' reads of a key become optional keys, `mcp__<server>__…` names in the instructions
+ * become MCP uses, and the catalog's command-line tools they run (`gh pr create`) become CLI uses. Docs, changelogs, tests, data and code never make an MCP use.
  */
 
 const TEXT_EXT = /\.(md|markdown|mdx|txt|ya?ml|toml|jsonc?)$/i;
@@ -32,11 +33,16 @@ export async function scanUses(
   bag: Bag,
   outside: { dir: string; copied: string[] } | null,
   texts: Array<{ text: string; foundIn: string }>,
-): Promise<McpUse[]> {
+): Promise<{ mcp: McpUse[]; clis: string[] }> {
   const uses = newUses();
-  for (const { text, foundIn } of texts) uses.add(text, foundIn);
+  const clis = new Set<string>();
+  const add = (text: string, foundIn: string) => {
+    uses.add(text, foundIn);
+    for (const command of cliCommandsIn(text)) clis.add(command);
+  };
+  for (const { text, foundIn } of texts) add(text, foundIn);
   for (const agent of bag.agents) {
-    uses.add([agent.body, ...(agent.tools ?? [])].join('\n'), agent.file);
+    add([agent.body, ...(agent.tools ?? [])].join('\n'), agent.file);
   }
   const listed = new Set(bag.scripts.map((script) => script.path));
   const files = [
@@ -56,8 +62,8 @@ export async function scanUses(
     const data = await readFile(file.full);
     if (!looksLikeText(data)) continue;
     const text = data.toString('utf8');
-    if (instructions) uses.add(text, file.path);
+    if (instructions) add(text, file.path);
     else for (const name of scriptKeyNames(text)) addKey(bag, name, file.path, { required: false });
   }
-  return uses.list();
+  return { mcp: uses.list(), clis: [...clis] };
 }

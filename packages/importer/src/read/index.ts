@@ -111,7 +111,7 @@ export async function readSource(root: string, detection: Detection, options: Re
     ...(rules ? [{ text: rules.text, foundIn: rules.file }] : []),
     ...(draft.agents ?? []).flatMap((agent) => (agent.instructions ? [{ text: agent.instructions, foundIn: `agents/${agent.name}.md` }] : [])),
   ];
-  const mcpUses = detection.kind === 'suite' ? [] : await scanUses(bag, outside, texts);
+  const { mcp: mcpUses, clis } = detection.kind === 'suite' ? { mcp: [], clis: [] } : await scanUses(bag, outside, texts);
 
   let baseline = fullDraft ?? baselineDraft(bag, meta, rules?.text ?? null, draft);
   const kind = options.market?.kind ?? detection.kind;
@@ -128,7 +128,7 @@ export async function readSource(root: string, detection: Detection, options: Re
       ...(proposed.outputs.length > 0 ? { outputs: proposed.outputs } : {}),
     };
   }
-  return { ...finish(bag, detection, options, meta, rules, baseline, { leftOut, outside, mcpUses }), ...(proposed ? { proposed } : {}), sourceFolder };
+  return { ...finish(bag, detection, options, meta, rules, baseline, { leftOut, outside, mcpUses }), clis, ...(proposed ? { proposed } : {}), sourceFolder };
 }
 
 /** package.json scripts by folder, so `npm run <name>` in the texts finds the script it runs. */

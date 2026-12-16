@@ -5,6 +5,7 @@ import { isRecord, toPosix } from './files';
 import { oldPaths, outsideWording, pathMap, rewriteOutside } from './paths';
 import { keptTarget } from './read/keep';
 import type { SourceSummary } from './summary';
+import { cliServiceOf } from './read/cli-uses';
 
 /**
  * The draft: what the import agent submits through `import_submit` (and what the code derives on its own as the
@@ -319,7 +320,9 @@ function addMcpUses(draft: Draft, summary: SourceSummary, problems: string[]): s
 }
 
 /** The draft as `suite.yaml`'s value. Fields the draft leaves unset stay out of the file. */
-export function toManifest(draft: Draft, summary: Pick<SourceSummary, 'version' | 'author' | 'license'>): Record<string, unknown> {
+export function toManifest(draft: Draft, summary: Pick<SourceSummary, 'version' | 'author' | 'license'> & Partial<Pick<SourceSummary, 'clis'>>): Record<string, unknown> {
+  // A catalog tool the instructions run (code saw it, or the draft lists it) is set up as its service's CLI.
+  const clis = [...new Set([...(summary.clis ?? []), ...(draft.requirements?.tools ?? [])])].filter((command) => cliServiceOf(command) !== null);
   const fields = (list: Draft['inputs']) =>
     list && list.length > 0 ? Object.fromEntries(list.map(({ id, ...field }) => [id, field])) : undefined;
   const manifest: Record<string, unknown> = {
@@ -333,7 +336,7 @@ export function toManifest(draft: Draft, summary: Pick<SourceSummary, 'version' 
     keys:
       draft.keys && draft.keys.length > 0 ? Object.fromEntries(draft.keys.map(({ name, ...key }) => [name, key])) : undefined,
     domains: draft.domains && draft.domains.length > 0 ? draft.domains.map((domain) => (domain.why ? domain : domain.host)) : undefined,
-    requirements: requirementsOf(draft.requirements),
+    requirements: requirementsOf(draft.requirements, clis),
     setup: fields(draft.setup),
     agents: agentPolicies(draft.agents),
     mcp: mcpOf(draft.requirements?.mcp),
@@ -341,15 +344,17 @@ export function toManifest(draft: Draft, summary: Pick<SourceSummary, 'version' 
     bundles: draft.bundles,
     outputs: draft.outputs,
     browser: draft.browser || undefined,
+    services: clis.length > 0 ? Object.fromEntries(clis.map((command) => [cliServiceOf(command)!, { cli: 'official' }])) : undefined,
   };
   return JSON.parse(JSON.stringify(manifest)) as Record<string, unknown>;
 }
 
-/** `requirements` without its MCP needs: those are `mcp:` in `suite.yaml` (M6d). */
-function requirementsOf(requirements: Draft['requirements']): Record<string, unknown> | undefined {
+/** `requirements` without its MCP needs (`mcp:` in `suite.yaml`, M6d) and the catalog tools set up as services' CLIs. */
+function requirementsOf(requirements: Draft['requirements'], clis: string[]): Record<string, unknown> | undefined {
   if (!requirements) return undefined;
-  const { mcp: _mcp, files, ...rest } = requirements;
-  return { ...rest, ...(files && files.length > 0 ? { files: files.map(toPosix) } : {}) };
+  const { mcp: _mcp, files, tools, ...rest } = requirements;
+  const left = tools?.filter((tool) => !clis.includes(tool));
+  return { ...rest, ...(left ? { tools: left } : {}), ...(files && files.length > 0 ? { files: files.map(toPosix) } : {}) };
 }
 
 /** M6d: `mcp:`, a record keyed by need name. The tools the agents call aren't overrides, so they stay in the draft. */

@@ -157,6 +157,8 @@ export interface SourceSummary {
   outside: (OutsideFiles & { copied: string[] }) | null;
   /** MCP servers the kept texts, outside texts and agent tool lists use. */
   mcpUses: McpUse[];
+  /** The catalog's command-line tools the instructions run (`gh`, `gcloud`): each becomes a service with `cli: official`. */
+  clis?: string[];
   /** Paths outside the folder that hooks, MCP servers and inline commands run (`findOutside` looks for them). */
   outsideRefs: Array<{ token: string; foundIn: string }>;
   /** A draft the code can derive on its own; the import agent improves it. */
