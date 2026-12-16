@@ -14,8 +14,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 let keptDraft: Draft | null = null;
 
 /**
- * The suite's parameters as a form. Save (Ctrl+Enter) stores the values and starts an agent that updates whatever
- * instructions need it; its progress shows here, then the change it made, with Undo.
+ * The suite's parameters as a form. Save (Ctrl+Enter) stores the values, as one change with Undo. Only when a file of
+ * the suite still states an old value does an agent reword those lines; its progress shows here.
  */
 export function Parameters() {
   const parameters = useParameters();
@@ -113,7 +113,7 @@ export function Parameters() {
         <p className="mr-auto text-caption text-fg-tertiary">
           {working && !ours
             ? 'Another change to this suite is being made. Save once it’s done.'
-            : 'Saving updates the suite’s instructions to match. You can undo it.'}
+            : 'Every run follows the saved values. You can undo a save.'}
         </p>
         {dirty && !working && (
           <Button variant="ghost" onClick={() => setDraft(null)}>
@@ -132,7 +132,7 @@ export function Parameters() {
   );
 }
 
-/** A parameter save's agent at work, then the change it made (with Undo), or why it failed. */
+/** A parameter save at work (an agent, when lines of the suite still state an old value), then its change (with Undo), or why it failed. */
 function JobStatus({ job }: { job: EditJob }) {
   const changes = useChanges();
   const change: SuiteChange | undefined = job.changeId ? changes.data?.find((item) => item.id === job.changeId) : undefined;
@@ -143,9 +143,9 @@ function JobStatus({ job }: { job: EditJob }) {
       <section aria-live="polite" className="appear flex flex-col gap-2 border-t border-border pt-4">
         <p className="flex items-center gap-2 text-body text-fg">
           <Spinner className="text-fg-tertiary" />
-          Updating the suite’s instructions
+          {job.updating ?? 'Saving'}
         </p>
-        <Meter value={null} label="Updating the suite’s instructions" />
+        <Meter value={null} label={job.updating ?? 'Saving'} />
         {line && <p className="line-clamp-2 text-caption text-fg-tertiary [overflow-wrap:anywhere]">{line}</p>}
       </section>
     );
@@ -153,7 +153,7 @@ function JobStatus({ job }: { job: EditJob }) {
   if (job.status === 'failed' || job.status === 'stopped') {
     return (
       <Notice tone={job.status === 'failed' ? 'failed' : 'neutral'}>
-        {job.status === 'failed' ? `The new values were saved, but updating the instructions failed: ${job.error ?? 'no reason given'}` : 'Updating the instructions was stopped.'}
+        {job.status === 'failed' ? `Couldn't save the new values: ${job.error ?? 'no reason given'}` : 'The save was stopped. Nothing changed.'}
       </Notice>
     );
   }
@@ -162,7 +162,7 @@ function JobStatus({ job }: { job: EditJob }) {
       <CheckIcon className="mt-0.5 size-4 shrink-0 text-status-running" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="text-body text-fg">Saved</p>
-        <p className="text-body text-fg-secondary [overflow-wrap:anywhere]">{change?.summary ?? 'The instructions now follow the new values.'}</p>
+        <p className="text-body text-fg-secondary [overflow-wrap:anywhere]">{change?.summary ?? 'Every run now follows the new values.'}</p>
         {change && change.files.length > 0 && (
           <p className="mt-0.5 text-caption text-fg-tertiary [overflow-wrap:anywhere]">
             {plural(change.files.length, 'file', 'files')} changed: {change.files.map((file) => file.path).join(', ')}

@@ -33,7 +33,8 @@ import type { Work } from '../../routing';
 import type { DashboardInternals } from '../index';
 import { authoring, templateFiles } from '@halfdesk/dashboard/assets';
 import { editPrompt, type EditFacts } from './prompt';
-import { EditStopped, runEditSession, type EditSessionOptions, type Submission } from './session';
+import { EditStopped, runEditSession, type EditSessionOptions, type SessionOutcome, type Submission } from './session';
+import { staleLines, type StaleLine } from './stale';
 import { applyChanges, changedSince, fileBytes, stagedChanges, stageSuite, type Snapshot } from './staging';
 import { isTailored, skillsNamed, tailoringNudge } from './tailoring';
 import { dashboardMetafile, dashboardSources, unusedFiles } from './unused';
@@ -145,6 +146,13 @@ function removeEmptyDirs(dir: string): boolean {
   return empty;
 }
 const problemLine = (problem: BuildProblem) => `${problem.file}${problem.line ? `:${problem.line}` : ''}: ${problem.message}`;
+
+/** What the setup chat says while a parameters save's agent rewords the lines that still state an old value. */
+export function updatingLine(stale: StaleLine[]): string {
+  const lines = stale.length === 1 ? '1 line' : `${stale.length} lines`;
+  const old = new Set(stale.map((line) => line.parameter)).size === 1 ? 'the old value' : 'old values';
+  return `Updating ${lines} in the suite that still ${stale.length === 1 ? 'says' : 'say'} ${old}.`;
+}
 
 export function createEdits({ context, internals, compiler, classes, timeoutMs = EDIT_TIMEOUT_MS, now = Date.now, typeChecker }: EditsDeps) {
   const { dataDir, registry } = context;
@@ -282,6 +290,18 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     return titles.length > 0 ? titles.join(', ') : 'your values';
   }
 
+  /** A code-only save in History: "Posts a week: 3; Tone: plain-spoken". */
+  function savedValues(fields: SuiteDetail['declares']['parameters'], saved: InputValues, values: InputValues): string {
+    const shown = (value: InputValues[string] | undefined) => {
+      const text = typeof value === 'boolean' ? (value ? 'on' : 'off') : value === undefined || value === '' ? 'not set' : String(value).replace(/\s+/g, ' ');
+      return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+    };
+    return fields
+      .filter((field) => values[field.id] !== saved[field.id])
+      .map((field) => `${field.title}: ${shown(values[field.id])}`)
+      .join('; ');
+  }
+
   /** Checks parameter values like a run's inputs; unknown ones are refused. Returns the merged values. */
   function checkValues(detail: SuiteDetail, saved: InputValues, given: InputValues): InputValues {
     const fields = detail.declares.parameters;
@@ -312,12 +332,16 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     let request = params.request?.trim() || null;
     const saved = readParameters(detail.folder, detail.declares.parameters).values;
     let values = saved;
+    // A parameters save is code's alone unless some file still states an old value: only then does an agent reword it.
+    let stale: StaleLine[] = [];
     if (kind === 'parameters') {
       values = checkValues(detail, saved, params.values ?? {});
       const changed = detail.declares.parameters.filter((field) => values[field.id] !== saved[field.id]);
       if (changed.length === 0) throw new Error('Those are the saved values already.');
       request = changed.map((field) => `${field.title}: ${String(saved[field.id] ?? 'not set')} → ${String(values[field.id])}`).join('; ');
+      stale = staleLines(detail.folder, changed, saved, values);
     }
+    const agentPart = kind !== 'parameters' || stale.length > 0;
     const tier = params.tier ?? DEFAULT_TIERS[kind];
     const routed: Work = {
       kind,
@@ -328,7 +352,15 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       model: params.model ?? null,
       effort: params.effort ?? null,
     };
-    const route = await context.routing.pick(routed);
+    // A parameters save whose agent can't start (none ready) still saves the values (below).
+    let noAgent: string | null = null;
+    const route = agentPart
+      ? await context.routing.pick(routed).catch((error: unknown) => {
+          if (kind !== 'parameters') throw error;
+          noAgent = (error as Error).message;
+          return null;
+        })
+      : null;
     // Checked again after the awaits, so two starts can't both pass.
     if (internals.editing.has(suiteId)) throw new Error('An edit is already being made to this suite. Wait for it to finish, or stop it.');
 
@@ -338,9 +370,11 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       kind,
       status: 'working',
       request,
-      agentId: route.agentId,
+      // A save code makes alone names the agent an edit would use; its record names none.
+      agentId: route?.agentId ?? params.agentId ?? detail.settings.agentId ?? registry.defaultAgent() ?? 'claude',
       tier,
       route,
+      ...(kind === 'parameters' ? { updating: stale.length > 0 ? updatingLine(stale) : null } : {}),
       progress: [],
       startedAt: now(),
       endedAt: null,
@@ -353,12 +387,14 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     internals.jobs.set(suiteId, job);
     internals.jobChanged(suiteId);
     saveJob(job);
+    // The setup chat says when an agent updates the suite (`updating`).
+    if (job.updating) context.emit({ name: 'services.changed', payload: { suiteId } });
     const abort = new AbortController();
     const dir = join(dataDir, 'edits', job.id);
     // Never rejects: the job's end is always recorded and sent, and a staging folder Windows still holds only logs.
     const finish = async () => {
       try {
-        await work(job, detail, { saved, values, by: params.by, routed, route }, dir, abort.signal);
+        await work(job, detail, { saved, values, by: params.by, routed, route, stale, noAgent }, dir, abort.signal);
         job.status = 'done';
       } catch (error) {
         const stopped = error instanceof EditStopped || abort.signal.aborted;
@@ -426,7 +462,15 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
   async function work(
     job: EditJob,
     detail: SuiteDetail,
-    { saved, values, by, routed, route }: { saved: InputValues; values: InputValues; by: ChangeAuthor; routed: Work; route: RouteInfo },
+    {
+      saved,
+      values,
+      by,
+      routed,
+      route,
+      stale,
+      noAgent,
+    }: { saved: InputValues; values: InputValues; by: ChangeAuthor; routed: Work; route: RouteInfo | null; stale: StaleLine[]; noAgent: string | null },
     dir: string,
     signal: AbortSignal,
   ) {
@@ -436,13 +480,17 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     };
     const stage = join(dir, 'suite');
     await cleared;
-    say('Copying the suite for the agent.');
+    // A parameters save is code's alone unless a file still states an old value: then no agent, no tokens.
+    const agentPart = job.kind !== 'parameters' || stale.length > 0;
+    if (job.updating) say(job.updating);
+    say(agentPart ? 'Copying the suite for the agent.' : 'Saving the values.');
     let snapshot: Snapshot = stageSuite(detail.folder, stage);
     // Compared with the copy at the end: a change to gates, reservations, gated scripts or domains is listed in the
     // change record. It waits for the user's click in the app, because the job never re-pins the settings (D10).
-    const safetyBefore = await stageSafety(stage);
-    const loadedBefore = await loadSuite(stage);
-    writeFileSync(join(dir, 'AUTHORING.md'), authoring);
+    const safetyBefore = agentPart ? await stageSafety(stage) : null;
+    // Create and a dashboard change work from the dashboard guide and the suite's facts; a parameters agent only rewords lines.
+    const loadedBefore = job.kind === 'parameters' ? null : await loadSuite(stage);
+    if (job.kind !== 'parameters') writeFileSync(join(dir, 'AUTHORING.md'), authoring);
     if (job.kind === 'create') {
       writeTemplate(stage);
       if (!existsSync(join(stage, PREFERENCES_FILE))) writeFileSync(join(stage, PREFERENCES_FILE), withParameterValues(PREFERENCES_TEXT, {}));
@@ -455,92 +503,107 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
     const needsBuild = () => job.kind === 'create' || stagedChanges(stage, snapshot).some((change) => change.path.startsWith('dashboard/'));
     const checker = typeChecker === undefined ? findTypeChecker() : typeChecker;
     const types: Types = { checker, configDir: join(dir, 'check'), before: new Set() };
-    if (existsSync(join(stage, 'dashboard'))) {
+    if (job.kind !== 'parameters' && existsSync(join(stage, 'dashboard'))) {
       const before = await typeCheckDashboard(stage, types.configDir, { checker });
       for (const problem of before.problems) types.before.add(problemKey(problem));
       // Said where the user (and the done-check) can see it, not only to the agent.
       if (before.unavailable) say(`The type check is unavailable (${before.unavailable}); the build alone checks the dashboard.`);
     }
 
-    // Checked before the session: a missing agent fails the job, Create's too, instead of leaving the template. A
-    // parameters job still saves the values themselves (below), which need no agent.
-    const noAgent = await detectionOf(registry, route.agentId).then(
-      () => null,
-      (error: unknown) => {
-        if (job.kind !== 'parameters') throw error;
-        return (error as Error).message;
-      },
-    );
-    const options: Omit<EditSessionOptions, 'agentId' | 'detection' | 'model'> = {
-      context,
-      kind: job.kind,
-      label: `${detail.name} · ${job.kind === 'create' ? 'Create' : job.kind === 'dashboard' ? 'change' : 'parameters'}`,
-      suiteId: job.suiteId,
-      cwd: dir,
-      prompt: editPrompt({
-        kind: job.kind,
-        request: job.request,
-        facts: facts(detail, detail.folder, values, loadedBefore.ok ? loadedBefore.suite : null),
-        oldValues: saved,
-        // M6c: the user's app-wide and suite context, from the suite's own folder (the agent works on a copy).
-        context: contextSections(readPromptContext({ appDir: join(dataDir, APP_CONTEXT_DIR), folder: detail.folder }), null),
-      }),
-      check: () => checkJob(stage, true, types),
-      async submit(submission: Submission) {
-        const refused = job.kind === 'create' ? writeParameters(stage, submission.parameters ?? {}) : [];
-        if (refused.length > 0) return refused;
-        return (await checkJob(stage, needsBuild(), types)).problems.map(problemLine);
-      },
-      ...(job.kind === 'create'
-        ? {
-            async nudge(submission: Submission) {
-              const loaded = await loadSuite(stage);
-              const safetyNow = safetyBefore && loaded.ok ? await currentSafety(loaded.suite) : null;
-              return tailoringNudge(stage, {
-                parameters: submission.parameters,
-                canHaveParameters: detail.hasManifest,
-                suite: loaded.ok ? loaded.suite : null,
-                safety: safetyBefore && safetyNow ? safetyChanges(safetyBefore, safetyNow) : [],
-              });
+    let outcome: SessionOutcome = { accepted: null, problems: [] };
+    if (agentPart) {
+      // Checked before the session: a missing agent fails the job, Create's too, instead of leaving the template. A
+      // parameters job still saves the values themselves (below), which need no agent.
+      const missing = route
+        ? await detectionOf(registry, route.agentId).then(
+            () => null,
+            (error: unknown) => {
+              if (job.kind !== 'parameters') throw error;
+              return (error as Error).message;
             },
-          }
-        : {}),
-      signal,
-      timeoutMs,
-      say,
-      onUsage: (usage: Usage) => {
-        job.usage = usage;
-      },
-    };
-    // runEditSession throws on the agent's error, which routing.session reads: a usage limit moves the job once.
-    const session = noAgent !== null ? Promise.reject<never>(new Error(noAgent)) : context.routing.session(routed, route, async (used) => {
-      // The route that really runs (a retry may move it), for the job and its change record.
-      Object.assign(job, { agentId: used.agentId, route: used });
-      internals.jobChanged(job.suiteId);
-      return runEditSession({
-        ...options,
-        agentId: used.agentId,
-        detection: await detectionOf(registry, used.agentId),
-        model: used.model,
-        effort: used.effort ?? null,
-        modelLabel: used.modelLabel,
-      });
-    }, () => null);
-    // Create always ends with a dashboard: an agent that fails or times out leaves the template (decision 2).
-    const outcome =
-      job.kind === 'create' || job.kind === 'parameters'
-        ? await session.catch((error: unknown) => {
-            if (error instanceof EditStopped || signal.aborted) throw error;
-            say(`The agent stopped: ${(error as Error).message}`);
-            return { accepted: null, problems: [(error as Error).message] };
-          })
-        : await session;
+          )
+        : (noAgent ?? 'No agent is ready.');
+      const options: Omit<EditSessionOptions, 'agentId' | 'detection' | 'model'> = {
+        context,
+        kind: job.kind,
+        label: `${detail.name} · ${job.kind === 'create' ? 'Create' : job.kind === 'dashboard' ? 'change' : 'parameters'}`,
+        suiteId: job.suiteId,
+        cwd: dir,
+        prompt: editPrompt({
+          kind: job.kind,
+          request: job.request,
+          facts: facts(detail, detail.folder, values, loadedBefore?.ok ? loadedBefore.suite : null),
+          oldValues: saved,
+          stale,
+          // M6c: the user's app-wide and suite context, from the suite's own folder (the agent works on a copy). A
+          // parameters agent only rewords lines, without it.
+          context: job.kind === 'parameters' ? [] : contextSections(readPromptContext({ appDir: join(dataDir, APP_CONTEXT_DIR), folder: detail.folder }), null),
+        }),
+        check: () => checkJob(stage, true, types),
+        async submit(submission: Submission) {
+          const refused = job.kind === 'create' ? writeParameters(stage, submission.parameters ?? {}) : [];
+          if (refused.length > 0) return refused;
+          return (await checkJob(stage, needsBuild(), types)).problems.map(problemLine);
+        },
+        ...(job.kind === 'create'
+          ? {
+              async nudge(submission: Submission) {
+                const loaded = await loadSuite(stage);
+                const safetyNow = safetyBefore && loaded.ok ? await currentSafety(loaded.suite) : null;
+                return tailoringNudge(stage, {
+                  parameters: submission.parameters,
+                  canHaveParameters: detail.hasManifest,
+                  suite: loaded.ok ? loaded.suite : null,
+                  safety: safetyBefore && safetyNow ? safetyChanges(safetyBefore, safetyNow) : [],
+                });
+              },
+            }
+          : {}),
+        signal,
+        timeoutMs,
+        say,
+        onUsage: (usage: Usage) => {
+          job.usage = usage;
+        },
+      };
+      // runEditSession throws on the agent's error, which routing.session reads: a usage limit moves the job once.
+      const session =
+        missing !== null || !route
+          ? Promise.reject<never>(new Error(missing ?? 'No agent is ready.'))
+          : context.routing.session(
+              routed,
+              route,
+              async (used) => {
+                // The route that really runs (a retry may move it), for the job and its change record.
+                Object.assign(job, { agentId: used.agentId, route: used });
+                internals.jobChanged(job.suiteId);
+                return runEditSession({
+                  ...options,
+                  agentId: used.agentId,
+                  detection: await detectionOf(registry, used.agentId),
+                  model: used.model,
+                  effort: used.effort ?? null,
+                  modelLabel: used.modelLabel,
+                });
+              },
+              () => null,
+            );
+      // Create always ends with a dashboard: an agent that fails or times out leaves the template (decision 2).
+      outcome =
+        job.kind === 'create' || job.kind === 'parameters'
+          ? await session.catch((error: unknown) => {
+              if (error instanceof EditStopped || signal.aborted) throw error;
+              say(`The agent stopped: ${(error as Error).message}`);
+              return { accepted: null, problems: [(error as Error).message] };
+            })
+          : await session;
+    }
 
     // A parameters job saves its values even when the agent's part fails or there's no agent (the Linux re-test: a
     // failed edit left "Add your site" for good): the agent's half-made edit goes, the folder's copy comes back, and
     // only the values are written. The rest of the suite keeps its old words until a later edit.
     const valuesOnly = job.kind === 'parameters' && !outcome.accepted;
-    if (valuesOnly) {
+    if (valuesOnly && agentPart) {
       say(`Saved the values only. The agent couldn't update the rest of the suite: ${outcome.problems.join(' ')}`);
       snapshot = stageSuite(detail.folder, stage);
     }
@@ -549,7 +612,11 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       const file = join(stage, PREFERENCES_FILE);
       writeFileSync(file, withParameterValues(existsSync(file) ? readFileSync(file, 'utf8') : PREFERENCES_TEXT, values));
     }
-    let summary = valuesOnly ? `Saved ${savedTitles(detail.declares.parameters, saved, values)}. The rest of the suite wasn't updated to match.` : (outcome.accepted?.summary ?? null);
+    let summary = !agentPart
+      ? `Saved ${savedValues(detail.declares.parameters, saved, values)}.`
+      : valuesOnly
+        ? `Saved ${savedTitles(detail.declares.parameters, saved, values)}. The rest of the suite wasn't updated to match.`
+        : (outcome.accepted?.summary ?? null);
     // The agent may have kept editing after its submit: the final state is checked again.
     let problems = outcome.accepted ? (await checkJob(stage, needsBuild(), types)).problems : valuesOnly && !(await loadSuite(stage)).ok ? [{ file: PREFERENCES_FILE, line: null, message: "The suite doesn't load with these values." }] : [];
     if (job.kind === 'create') {
@@ -637,7 +704,8 @@ export function createEdits({ context, internals, compiler, classes, timeoutMs =
       summary: `${summary ?? message}${safetyNote}`,
       request: job.request,
       commit,
-      agentId: job.agentId,
+      // A save code made alone names no agent, model or tokens.
+      agentId: agentPart ? job.agentId : null,
       tier: job.tier,
       modelLabel: job.route?.modelLabel ?? null,
       model: job.route?.model ?? null,

@@ -360,7 +360,7 @@ with `Notice tone="failed"`). Runs they start appear in `useRuns` and the `RunPa
 | `importFiles({ accept?, multiple?, title? })`, `importDropped(files, { accept? })` | Files from the user's computer, through the app's Open dialog or a drop, copied into `inbox/` (Files from outside the suite, below) |
 | `exportFile({ name, data } \| { name, from })`, `openExported({ path })`, `revealExported({ path })` | Saves a file where the user picks in the app's Save dialog; opens or shows what it saved |
 | `netFetch({ url, method?, headers?, body?, keyHeaders?, timeoutMs? })` | An HTTP request made by the app (Network, below) |
-| `saveParameters({ values })`, `undoChange({ changeId? })` | Saves parameters (an agent then updates the instructions); undoes a change |
+| `saveParameters({ values })`, `undoChange({ changeId? })` | Saves parameters (an agent rewords a line only when one still states an old value); undoes a change |
 
 `fileUrl(path)` gives a URL for `<img>`, `<video>` and `<audio>` previews of a file in the folder.
 

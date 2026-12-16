@@ -151,6 +151,12 @@ describe('a question asking for the website', () => {
       // As the edit jobs write it now: the plain words, with the system's text beside them.
       writeFileSync(join(dataDir, 'suites', 'abcdefgh', 'job.json'), JSON.stringify({ kind: 'parameters', status: 'failed', error: plain.applyError, errorDetail: raw }));
       expect(await handlers['setup.get']({ suiteId: 'abcdefgh' })).toMatchObject(plain);
+      // A save at work says so only when an agent rewords the suite: code saving the values alone says nothing.
+      const updating = 'Updating 2 lines in the suite that still say the old value.';
+      writeFileSync(join(dataDir, 'suites', 'abcdefgh', 'job.json'), JSON.stringify({ kind: 'parameters', status: 'working', updating }));
+      expect(await handlers['setup.get']({ suiteId: 'abcdefgh' })).toMatchObject({ updating, applyError: null });
+      writeFileSync(join(dataDir, 'suites', 'abcdefgh', 'job.json'), JSON.stringify({ kind: 'parameters', status: 'working', updating: null }));
+      expect((await handlers['setup.get']({ suiteId: 'abcdefgh' })).updating).toBeNull();
       await handlers['setup.applyAgain']({ suiteId: 'abcdefgh' });
       expect(saved()).toHaveLength(3);
       expect(saved().at(-1)).toEqual({ site: 'https://acme.example', postsPerWeek: 3 });

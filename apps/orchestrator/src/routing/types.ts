@@ -53,7 +53,8 @@ export const DEFAULT_ROLE: Record<WorkKind, Role> = {
   task: 'general',
   create: 'code',
   dashboard: 'code',
-  parameters: 'writing',
+  // Rewording the few lines that still state an old value: the fast tier it asks for (the trace ran it on Opus).
+  parameters: 'extraction',
   suggestion: 'code',
   rule: 'extraction',
   consolidate: 'writing',

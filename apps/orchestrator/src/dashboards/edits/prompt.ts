@@ -1,4 +1,5 @@
 import type { DeclaredCollection, EditKind, InputField, InputValue, InputValues } from '@halfdesk/types';
+import type { StaleLine } from './stale';
 
 /** What an edit job's agent is told (M5 "Edit jobs"; M6d: AI Suites, skills coverage, no agent-file wiring). Pure. */
 
@@ -132,27 +133,59 @@ function createJob(facts: EditFacts): string {
 }
 
 /**
+ * A parameters save's agent: it only rewords the lines code found still stating an old value. No dashboard guide, no
+ * facts list and no context: the values themselves are saved already, and every run is told them.
+ */
+function parametersPrompt(facts: EditFacts, oldValues: InputValues, stale: readonly StaleLine[]): string {
+  const changed = facts.parameters.filter((item) => oldValues[item.id] !== facts.values[item.id]);
+  const line = (item: StaleLine) => `- suite/${item.file}:${item.line}: ${item.text.length > 300 ? `${item.text.slice(0, 299)}…` : item.text}`;
+  return [
+    `You are updating the Halfdesk AI Suite "${facts.name}", which is in ./suite, to new parameter values.`,
+    '## Your job: make these lines fit the new values',
+    ['The user changed these parameters:', ...changed.map((item) => `- ${item.title}: ${show(oldValues[item.id])} → ${show(facts.values[item.id])}`)].join('\n'),
+    [
+      'The new values are already saved in the front matter of suite/preferences.md, and every run is told them. These lines still state an old value:',
+      ...stale.map(line),
+    ].join('\n'),
+    'Change only these lines, and in each only the words that state the old value, so it states the new one ("two posts a week" becomes "three posts a week"). Where a line\'s number or word isn\'t this setting (a step number, an example, another count), leave that line as it is. Read only the files these lines are in. Leave the front matter of preferences.md, and the parameters and their defaults in suite.yaml, as they are: a default is what a new user starts with.',
+    [
+      '## Rules',
+      '',
+      '- Work only inside this folder. Read a file with your own file-reading tool, or with `read_file` if you have none; edit it with your own file-editing tool. Commands are refused, so run none.',
+      '- Do the whole job in one go, without stopping to ask or to share a plan: nobody reads your messages until you hand in with `edit_submit`.',
+      '- Leave the section of AGENTS.md between `<!-- halfdesk:generated -->` and `<!-- /halfdesk:generated -->` alone: the app rewrites it from suite.yaml.',
+      '- If you changed anything in suite/dashboard/, call the `dashboard_check` tool and fix what it reports. Otherwise there is nothing to check.',
+      '- Then call `edit_submit` with a one-sentence summary of what you changed. When it answers that the edit is accepted, reply DONE.',
+    ].join('\n'),
+  ].join('\n\n');
+}
+
+/**
  * What an edit job's agent is told. `context` is the user's app-wide and suite context (`contextSections`, M6c),
- * read from the suite's own folder: the agent works on a copy.
+ * read from the suite's own folder: the agent works on a copy. A parameters job gets `parametersPrompt`.
  */
 export function editPrompt({
   kind,
   request,
   facts,
-  oldValues,
+  oldValues = {},
+  stale = [],
   context = [],
 }: {
   kind: EditKind;
   request: string | null;
   facts: EditFacts;
   oldValues?: InputValues;
+  /** A parameters job: the lines that still state an old value. */
+  stale?: readonly StaleLine[];
   context?: readonly string[];
 }): string {
+  if (kind === 'parameters') return parametersPrompt(facts, oldValues, stale);
   const intro = `You are editing the Halfdesk AI Suite "${facts.name}", which is in ./suite. First read AUTHORING.md in this folder with \`read_file\`, to its end (a long file comes in parts): it explains how dashboards are written, the SDK and the kit.`;
   let job: string;
   if (kind === 'create') {
     job = createJob(facts);
-  } else if (kind === 'dashboard') {
+  } else {
     job = [
       '## Your job: the change the user asked for',
       '',
@@ -167,16 +200,6 @@ export function editPrompt({
     ]
       .filter((line): line is string => line !== null)
       .join('\n');
-  } else {
-    const changed = Object.keys({ ...oldValues, ...facts.values }).filter((id) => oldValues?.[id] !== facts.values[id]);
-    job = [
-      '## Your job: apply the new parameter values',
-      '',
-      'The user changed these parameters:',
-      ...changed.map((id) => `- ${facts.parameters.find((item) => item.id === id)?.title ?? id}: ${show(oldValues?.[id])} → ${show(facts.values[id])}`),
-      '',
-      'The new values are already in the front matter of suite/preferences.md; leave the front matter as it is. Update every file that needs it so the next run follows the new values: the body of preferences.md, and AGENTS.md, agents/*.md, skills, workflows in suite.yaml or action files if they depend on these values. The parameters and their defaults in suite.yaml stay as they are: a default is what a new user starts with, not the saved value. Change nothing else.',
-    ].join('\n');
   }
   return [intro, job, factsSection(facts), ...context, RULES].join('\n\n');
 }

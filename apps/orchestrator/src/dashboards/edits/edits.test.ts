@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -604,37 +605,69 @@ describe('changes and parameter saves', () => {
     await service.closeAll();
   }, 60_000);
 
-  it('saves parameters from the dashboard: code writes the values, the agent the rest, as one change on the fast tier', async () => {
-    const { service, call, settled, seen } = open(async ({ cwd, text, tool }) => {
-      expect(text).toContain('Tone: "Calm" → "Bold"');
-      write(cwd, 'suite/AGENTS.md', `${readFileSync(join(cwd, 'suite/AGENTS.md'), 'utf8')}\nWrite boldly.\n`);
-      // The agent's front matter is overwritten by code.
-      write(cwd, 'suite/preferences.md', '---\ntone: Calm\n---\nBe bold.\n');
-      expect(await tool('edit_submit', { summary: 'Made the notes bold' })).toContain('Accepted');
+  it('saves parameters with code alone when no file states the old value: no agent, one commit, a change without a model', async () => {
+    const { service, call, settled, seen } = open(async () => {
+      throw new Error('No agent should start.');
     });
     const yaml = `${readFileSync(join(SAMPLE, 'suite.yaml'), 'utf8')}parameters:\n  tone: { type: choice, title: Tone, options: [Calm, Bold], default: Calm }\n`;
-    const suite = await addSuite(call, { 'suite.yaml': yaml, 'preferences.md': '---\ntone: Calm\n---\nBe calm.\n' });
+    const suite = await addSuite(call, { 'suite.yaml': yaml, 'preferences.md': '---\ntone: Calm\n---\nBe kind.\n' });
     await expect(call('suites.setParameters', { suiteId: suite.id, values: { tone: 'Loud' } })).rejects.toThrow('Tone must be one of');
     await expect(call('suites.setParameters', { suiteId: suite.id, values: { tone: 'Calm' } })).rejects.toThrow('saved values already');
+    const commits = () => Number(execFileSync('git', ['--git-dir', join(base, 'data', 'git', suite.id), 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }));
+    const before = commits();
+
+    const job = await call<EditJob>('dashboards.call', { suiteId: suite.id, method: 'parameters.save', params: { values: { tone: 'Bold' } } });
+    expect(job).toMatchObject({ kind: 'parameters', request: 'Tone: Calm → Bold', route: null, updating: null });
+    const done = await settled(suite.id, job.id);
+    expect(done, done.error ?? '').toMatchObject({ status: 'done', usage: null });
+    expect(seen.options).toEqual([]);
+    expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toBe('---\ntone: Bold\n---\nBe kind.\n');
+    expect(commits()).toBe(before + 1);
+    expect(await call('suites.changes', { suiteId: suite.id })).toMatchObject([
+      { kind: 'parameters', by: 'dashboard', summary: 'Saved Tone: Bold.', request: 'Tone: Calm → Bold', agentId: null, usage: null, files: [{ path: 'preferences.md' }] },
+    ]);
+    await service.closeAll();
+  }, 60_000);
+
+  it('runs a small agent on the fast tier when a file still states the old value, with those lines in its prompt', async () => {
+    const { service, call, settled, seen } = open(async ({ cwd, text, tool }) => {
+      expect(text).toMatch(/^- suite\/AGENTS\.md:\d+: Keep the tone Calm\.$/m);
+      expect(text).not.toContain('AUTHORING.md');
+      write(cwd, 'suite/AGENTS.md', readFileSync(join(cwd, 'suite/AGENTS.md'), 'utf8').replace('Keep the tone Calm.', 'Keep the tone Bold.'));
+      // The agent's front matter is overwritten by code.
+      write(cwd, 'suite/preferences.md', '---\ntone: Calm\n---\nBe kind.\n');
+      expect(await tool('edit_submit', { summary: 'The notes now keep a bold tone' })).toContain('Accepted');
+    });
+    const yaml = `${readFileSync(join(SAMPLE, 'suite.yaml'), 'utf8')}parameters:\n  tone: { type: choice, title: Tone, options: [Calm, Bold], default: Calm }\n`;
+    const agents = `${readFileSync(join(SAMPLE, 'AGENTS.md'), 'utf8')}\nKeep the tone Calm.\n`;
+    const suite = await addSuite(call, { 'suite.yaml': yaml, 'AGENTS.md': agents, 'preferences.md': '---\ntone: Calm\n---\nBe kind.\n' });
 
     // A hand edit not yet in any checkpoint: undoing the save must keep it.
     writeFileSync(join(suite.folder, 'AGENTS.md'), `${readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8')}\nHand note.\n`);
-    const job = await call<EditJob>('dashboards.call', { suiteId: suite.id, method: 'parameters.save', params: { values: { tone: 'Bold' } } });
-    expect(job).toMatchObject({ kind: 'parameters', tier: 'fast', request: 'Tone: Calm → Bold' });
+    const job = await call<EditJob>('suites.setParameters', { suiteId: suite.id, values: { tone: 'Bold' } });
+    expect(job).toMatchObject({ kind: 'parameters', tier: 'fast', updating: 'Updating 1 line in the suite that still says the old value.' });
     const done = await settled(suite.id, job.id);
     expect(done, done.error ?? '').toMatchObject({ status: 'done' });
     expect(seen.options[0]?.model).toBe('small');
-    expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toBe('---\ntone: Bold\n---\nBe bold.\n');
-    expect(readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8')).toContain('Write boldly.');
+    expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toBe('---\ntone: Bold\n---\nBe kind.\n');
+    expect(readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8')).toContain('Keep the tone Bold.');
     expect(await call('suites.changes', { suiteId: suite.id })).toMatchObject([
-      { kind: 'parameters', by: 'dashboard', summary: 'Made the notes bold', request: 'Tone: Calm → Bold', files: [{ path: 'AGENTS.md' }, { path: 'preferences.md' }] },
+      {
+        kind: 'parameters',
+        by: 'you',
+        summary: 'The notes now keep a bold tone',
+        agentId: 'claude',
+        model: 'small',
+        usage: { inputTokens: 1000, outputTokens: 100 },
+        files: [{ path: 'AGENTS.md' }, { path: 'preferences.md' }],
+      },
     ]);
 
     await call('suites.undoChange', { suiteId: suite.id });
-    const agents = readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8');
-    expect(agents).toContain('Hand note.');
-    expect(agents).not.toContain('Write boldly.');
-    expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toBe('---\ntone: Calm\n---\nBe calm.\n');
+    const undone = readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8');
+    expect(undone).toContain('Hand note.');
+    expect(undone).toContain('Keep the tone Calm.');
+    expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toBe('---\ntone: Calm\n---\nBe kind.\n');
     await service.closeAll();
   }, 60_000);
 
@@ -643,14 +676,15 @@ describe('changes and parameter saves', () => {
     const { service, call, settled } = open(async ({ cwd }) => {
       write(cwd, 'suite/AGENTS.md', `${readFileSync(join(cwd, 'suite/AGENTS.md'), 'utf8')}\nHalf-made.\n`);
     });
-    const yaml = `${readFileSync(join(SAMPLE, 'suite.yaml'), 'utf8')}parameters:\n  site: { type: text, title: Your site }\n  tone: { type: text, title: Tone, default: Calm }\n`;
-    const suite = await addSuite(call, { 'suite.yaml': yaml, 'preferences.md': '---\nsite: ""\n---\nOur site.\n' });
-    const job = await call<EditJob>('suites.setParameters', { suiteId: suite.id, values: { site: 'https://acme.example' } });
+    const yaml = `${readFileSync(join(SAMPLE, 'suite.yaml'), 'utf8')}parameters:\n  site: { type: text, title: Your site }\n  tone: { type: text, title: Tone, default: Calm }\n  length: { type: text, title: Length, default: short }\n`;
+    const agents = `${readFileSync(join(SAMPLE, 'AGENTS.md'), 'utf8')}\nKeep the tone Calm.\n`;
+    const suite = await addSuite(call, { 'suite.yaml': yaml, 'AGENTS.md': agents, 'preferences.md': '---\nsite: ""\n---\nOur site.\n' });
+    const job = await call<EditJob>('suites.setParameters', { suiteId: suite.id, values: { site: 'https://acme.example', tone: 'Bold' } });
     const done = await settled(suite.id, job.id);
     expect(done, done.error ?? '').toMatchObject({ status: 'done' });
     expect(done.progress.some((line) => line.startsWith('Saved the values only.'))).toBe(true);
-    // Only what was saved, by its title: not the tone it kept at its default.
-    expect(done.progress.at(-1)).toBe("Done: Saved your site. The rest of the suite wasn't updated to match.");
+    // Only what was saved, by its title: not the length it kept at its default.
+    expect(done.progress.at(-1)).toBe("Done: Saved your site, tone. The rest of the suite wasn't updated to match.");
     expect(readFileSync(join(suite.folder, 'preferences.md'), 'utf8')).toContain('site: "https://acme.example"');
     expect(readFileSync(join(suite.folder, 'AGENTS.md'), 'utf8')).not.toContain('Half-made.');
     await service.closeAll();

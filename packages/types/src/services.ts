@@ -154,6 +154,11 @@ export const SetupState = z.object({
   applyError: z.string().nullable().optional(),
   /** The system's own error behind `applyError` (`EACCES: permission denied, open '…'`), for Details. */
   applyErrorDetail: z.string().nullable().optional(),
+  /**
+   * While an agent updates the suite after the answers were saved, why, in one line ("Updating 2 lines in the suite that
+   * still say the old value."). Null when code saved them alone, as it does unless a file still states an old value.
+   */
+  updating: z.string().nullable().optional(),
 });
 export type SetupState = z.infer<typeof SetupState>;
 

@@ -126,6 +126,15 @@ export function SetupChat({
               )}
             </Notice>
           )}
+          {setup.updating && (
+            // Saving answers is code's alone unless a file still states an old value: then an agent rewords those lines.
+            <div className="appear flex min-h-8 min-w-0 items-center gap-2 text-caption">
+              <StatusDot tone="running" pulse className="mx-[3px]" />
+              <p aria-live="polite" className="min-w-0 flex-1 text-fg-secondary [overflow-wrap:anywhere]">
+                {setup.updating}
+              </p>
+            </div>
+          )}
           {current ? (
             <div key={current.id} className="appear flex flex-col gap-3">
               {current.kind === 'profile' && <ProfileStep suiteId={suite.id} known={current.known} onDone={() => answer('profile')} onLater={() => later('profile')} />}

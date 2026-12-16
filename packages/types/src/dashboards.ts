@@ -47,8 +47,13 @@ export const EditJob = z.object({
   agentId: AgentId,
   /** The strength floor the job asked for. M6b shows `modelLabel` instead, never the tier. */
   tier: Tier,
-  /** M6b: the model it runs on and why. Absent in older jobs. */
+  /** M6b: the model it runs on and why. Absent in older jobs; null for a parameters save code made alone. */
   route: RouteInfo.nullable().optional(),
+  /**
+   * A parameters save: why an agent works on it, in one line ("Updating 2 lines in the suite that still say the old
+   * value."), or null when code saves the values alone (nothing in the suite states an old value).
+   */
+  updating: z.string().nullable().optional(),
   /** The latest progress lines, oldest first. */
   progress: z.array(z.string()),
   startedAt: z.number(),

@@ -330,7 +330,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'suites.setParameters',
     description:
-      "Saves new parameter values (see suites_parameters). An agent then updates whatever files need it, as one change that can be undone. Answers when done, or after about 100 s with \"still working\" (then call dashboards_get).",
+      "Saves new parameter values (see suites_parameters) as one change that can be undone. Code saves them; only when a file of the suite still states an old value does an agent reword those lines (the job's `updating` says so). Answers when done, or after about 100 s with \"still working\" (then call dashboards_get).",
   },
   { method: 'dashboards.get', description: "Reads a suite's dashboard: none, building, ready or failed, its build problems, and the edit job running or just finished." },
   { method: 'records.collections', description: "Lists a suite's record collections (rows its agents, actions, dashboard and this chat share), with their fields and row counts." },

@@ -239,7 +239,7 @@ export const netFetch = (options: SdkParams<'net.fetch'>) => call('net.fetch', o
 
 // ---- Parameters, changes and chat --------------------------------------------------------------
 
-/** Saves parameter values. An agent then updates the instruction files that need it: watch it with `useJob`. */
+/** Saves parameter values, as one change. An agent rewords a file only when it still states an old value: watch the save with `useJob`. */
 export async function saveParameters(options: SdkParams<'parameters.save'>): Promise<EditJob> {
   const job = await call('parameters.save', options);
   current().setJob(job);

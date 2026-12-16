@@ -501,7 +501,7 @@ export const orchestratorApi = {
   },
   /** The parameter fields and their values (from `preferences.md`). */
   'suites.parameters': { params: suite, result: SuiteParameters },
-  /** Saves parameter values; an agent then updates whatever files need it. Runs in the background. */
+  /** Saves parameter values, as one change; an agent rewords a file only when it still states an old value. Runs in the background. */
   'suites.setParameters': {
     params: z.object({ suiteId: SuiteId, values: InputValues, agentId: AgentId.nullable().optional(), tier: Tier.optional() }),
     result: EditJob,

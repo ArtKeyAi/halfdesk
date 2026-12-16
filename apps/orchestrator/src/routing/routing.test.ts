@@ -37,6 +37,8 @@ describe('routing (M6b): the facade over the router', () => {
       pinned: false,
     });
     expect(await routing.pick({ kind: 'consolidate', tier: 'strong' })).toMatchObject({ model: 'opus', role: 'writing' });
+    // A parameters save's agent only rewords a few lines: the fast tier it asks for, not the strongest model.
+    expect(await routing.pick({ kind: 'parameters', tier: 'fast' })).toMatchObject({ model: 'haiku', role: 'extraction' });
     expect(await routing.pick({ kind: 'rule', tier: 'fast', wanted: 'codex', wantedBy: 'suite' })).toMatchObject({
       agentId: 'codex',
       model: 'gpt-small',

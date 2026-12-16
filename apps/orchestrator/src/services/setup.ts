@@ -9,11 +9,11 @@ import { profileAnswers, setupState, type ServiceState } from './state';
 import { readOnboarding, updateOnboarding, type OnboardingFile } from './store';
 
 /**
- * Why the suite's last parameters save failed, from its job file, in plain words with the system's own text (`detail`)
- * when it was a system error; null when it didn't fail (or was something else). A job file from before `errorDetail`
- * has the system's text as its error.
+ * The suite's last parameters save, from its job file: why it failed, in plain words with the system's own text
+ * (`detail`) when it was a system error, or what its agent is updating while it works. Null when neither (or the job was
+ * something else). A job file from before `errorDetail` has the system's text as its error.
  */
-function failedSave(dataDir: string, suiteId: string): { error: string; detail: string | null } | null {
+function lastSave(dataDir: string, suiteId: string): { error: string; detail: string | null } | { updating: string } | null {
   try {
     // The edit jobs' own file (`jobFile` in dashboards/edits), read here without pulling in the editor.
     const job = JSON.parse(readFileSync(join(dataDir, 'suites', suiteId, 'job.json'), 'utf8')) as {
@@ -21,8 +21,11 @@ function failedSave(dataDir: string, suiteId: string): { error: string; detail: 
       status?: string;
       error?: string | null;
       errorDetail?: string | null;
+      updating?: string | null;
     };
-    if (job.kind !== 'parameters' || job.status !== 'failed') return null;
+    if (job.kind !== 'parameters') return null;
+    if (job.status === 'working' && job.updating) return { updating: job.updating };
+    if (job.status !== 'failed') return null;
     const error = job.error ?? 'The save failed.';
     const raw = job.errorDetail ?? error;
     const plain = plainWriteError(raw);
@@ -61,11 +64,13 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
     const { onboarding, services, browser } = await read(suiteId);
     const connected = browser && context.browser ? browserConnected((await context.browser.state()).state) : false;
     const store = readOnboarding(context.dataDir, suiteId);
-    const failed = store.savedParameters ? failedSave(context.dataDir, suiteId) : null;
+    const save = store.savedParameters ? lastSave(context.dataDir, suiteId) : null;
+    const failed = save && 'error' in save ? save : null;
     return {
       ...setupState({ suiteId, onboarding, services, store, profile: context.settings.get().company, browser: browser ? { connected } : null }),
       applyError: failed?.error ?? null,
       applyErrorDetail: failed?.detail ?? null,
+      updating: save && 'updating' in save ? save.updating : null,
       expanded: store.expanded === true,
     };
   }
@@ -79,14 +84,14 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
 
   /**
    * Saves what setup answered into the suite. A setup answer (`into: answer`) goes in at once. Parameters go in together
-   * (each save runs an agent edit) as soon as no parameter question still waits: each is answered, set to Later, or
-   * setup was skipped. Then the answered ones go in, so a site taken from the profile reaches the suite even when the
+   * (one change; an agent runs only when a file of the suite still states an old value) as soon as no parameter
+   * question still waits: each is answered, set to Later, or setup was skipped. Then the answered ones go in, so a site taken from the profile reaches the suite even when the
    * other questions wait for later (the Linux re-test: "Add your site" stayed on the dashboard). What went in is
    * remembered, so the same values never run a second edit; a later answer sends them again with it. A profile answer
    * that's used (`profileAnswers`) is kept with the answers, so the chat shows what was saved even if the profile
-   * changes later.
+   * changes later. True when it sent parameters: the state to show then says whether an agent updates the suite.
    */
-  async function saveAnswers(suiteId: string, onboarding: SuiteOnboarding | undefined): Promise<void> {
+  async function saveAnswers(suiteId: string, onboarding: SuiteOnboarding | undefined): Promise<boolean> {
     const questions = onboarding?.questions ?? [];
     const store = readOnboarding(context.dataDir, suiteId);
     const derived = profileAnswers(onboarding, store.answers, context.settings.get().company);
@@ -105,14 +110,16 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
         done: used.reduce((list, question) => adding(list, `q:${question.saves}`), current.done),
       }));
     }
-    if (!ready) return;
+    if (!ready) return false;
     const values = Object.fromEntries(answered.map((question) => [question.saves, answers[question.saves]!]));
-    if (JSON.stringify(values) === JSON.stringify(store.savedParameters ?? null)) return;
+    if (JSON.stringify(values) === JSON.stringify(store.savedParameters ?? null)) return false;
     try {
       await context.call('suites.setParameters', { suiteId, values });
       updateOnboarding(context.dataDir, suiteId, (current) => ({ ...current, savedParameters: values }));
+      return true;
     } catch (error) {
       console.error(`[orchestrator] Couldn't save the setup answers as parameters: ${(error as Error).message}`);
+      return false;
     }
   }
 
@@ -139,8 +146,7 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
         next = await change(suiteId, (current) => ({ ...current, done: adding(current.done, step), laterSteps: without(current.laterSteps, step) }));
       }
       // What the profile answers (saved with `company.set` before its step) is used at the first answer that can use it.
-      await saveAnswers(suiteId, onboarding);
-      return next;
+      return (await saveAnswers(suiteId, onboarding)) ? state(suiteId) : next;
     },
 
     'setup.later': async ({ suiteId, step, later = true }, origin?: CallOrigin) => {
@@ -149,7 +155,7 @@ export function createSetup({ context, read }: SetupDeps): HandlerGroup<SetupMet
       if (step === BROWSER_STEP) return change(suiteId, (current) => ({ ...current, later: toggle(current.later) }));
       const next = await change(suiteId, (current) => ({ ...current, laterSteps: toggle(current.laterSteps) }));
       // The last parameter question set to Later saves the answered ones.
-      if (step.startsWith('q:')) await saveAnswers(suiteId, (await read(suiteId)).onboarding);
+      if (step.startsWith('q:') && (await saveAnswers(suiteId, (await read(suiteId)).onboarding))) return state(suiteId);
       return next;
     },
 
