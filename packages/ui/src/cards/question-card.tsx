@@ -181,7 +181,8 @@ function QuestionField({
           onSubmit();
         }
       }}
-      className="min-h-16"
+      // It grows with the answer (a business idea runs to a few lines), up to a scroll.
+      className="field-sizing-content min-h-16 max-h-48 resize-none"
     />
   );
 
