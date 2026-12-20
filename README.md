@@ -35,6 +35,8 @@
   &nbsp;·&nbsp;
   <a href="#build-a-suite"><strong>Build a suite</strong></a>
   &nbsp;·&nbsp;
+  <a href="https://github.com/ArtKeyAi/halfdesk/discussions"><strong>Questions and feedback</strong></a>
+  &nbsp;·&nbsp;
   <a href="#contributing"><strong>Contributing</strong></a>
 </p>
 
@@ -454,6 +456,10 @@ Planned:
 - **n8n workflow import.**
 
 ## Contributing
+
+Questions, ideas and feedback are welcome in [Discussions](https://github.com/ArtKeyAi/halfdesk/discussions): ask in
+[Q&A](https://github.com/ArtKeyAi/halfdesk/discussions/categories/q-a), or show a suite you built in
+[Show and tell](https://github.com/ArtKeyAi/halfdesk/discussions/categories/show-and-tell).
 
 Issues and pull requests are welcome. For a bigger change, open an issue first so we can agree on the approach.
 
