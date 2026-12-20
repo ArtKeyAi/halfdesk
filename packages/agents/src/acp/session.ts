@@ -96,8 +96,8 @@ export async function startAcpSession(file: string, agent: AcpAgent, options: Se
   // strict stopped asking before in-folder edits.
   const cwd = await realpath(options.cwd).catch(() => options.cwd);
   const emitter = createEmitter<AgentEvent>();
-  const translator = createTranslator(agent.name, cwd);
   const mcpServers = toAcpServers(options.mcpServers);
+  const translator = createTranslator(agent, cwd, mcpServers.map((server) => server.name));
   const pending = new Map<string, Pending>();
   // Events wait here until the caller subscribes, so nothing is emitted before `start` resolves.
   let queue: AgentEvent[] | null = [];

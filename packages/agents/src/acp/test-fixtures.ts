@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 
 /**
- * Test helper for the scrubbed transcripts in `fixtures/`, recorded live on agy 1.5.15 (M2 spike).
- * Each line is `{"dir":"out"|"in","msg":…}`: `out` is what the client sent, `in` what agy sent.
+ * Test helper for the scrubbed transcripts in `fixtures/`, recorded live on agy 1.5.15 (M2 spike), and
+ * `turn-mcp-dispatcher` on agy 1.6.1 (issue #1) with two MCP servers, `halfdesk` and `crm_data`. Each line is `{"dir":"out"|"in","msg":…}`: `out` is what the client sent, `in` what agy sent.
  * They ran in `C:\Users\user\AppData\Local\Temp\m2\agy\work`.
  */
 export const FIXTURE_CWD = 'C:\\Users\\user\\AppData\\Local\\Temp\\m2\\agy\\work';

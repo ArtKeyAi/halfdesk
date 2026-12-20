@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { ContentBlock } from '@agentclientprotocol/sdk';
-import type { AgentEvent, ToolKind } from '@halfdesk/types';
+import type { AgentEvent, AgentId, ToolKind } from '@halfdesk/types';
 import type { ImageData } from '../images';
 import { usageLimitError } from '../limits';
+import { dispatchedName } from './dispatch';
 import { isInside, normalizePath, normalizeText } from './paths';
 
 /** ACP messages to our events. Lenient: unknown update types are skipped, and a malformed message becomes an `error` event. */
@@ -55,6 +56,10 @@ export interface PermissionAsk {
 type ToolStatus = Extract<AgentEvent, { type: 'tool' }>['status'];
 interface ToolState {
   name: string;
+  /** The tool name the agent gave. */
+  reported: string | null;
+  /** The real tool's name when the agent reported an MCP call through its generic dispatcher. */
+  mcp: string | null;
   kind: ToolKind;
   title: string;
   paths: string[];
@@ -80,28 +85,43 @@ function detailOf(kind: ToolKind, call: ToolCall): string | null {
   return written === undefined ? null : `Write: ${clip(written)}`;
 }
 
-export function createTranslator(agentName: string, cwd: string, platform: NodeJS.Platform = process.platform) {
+/**
+ * `servers` are the names of the MCP servers the session was given: a call the agent reports through a generic MCP
+ * dispatcher is named as its real tool only when it's one of theirs (`dispatchedName`).
+ */
+export function createTranslator(
+  agent: { id: AgentId; name: string },
+  cwd: string,
+  servers: readonly string[] = [],
+  platform: NodeJS.Platform = process.platform,
+) {
   const tools = new Map<string, ToolState>();
   const declined = new Set<string>();
-  const unreadable = (what: string): AgentEvent => ({ type: 'error', message: `${agentName} sent ${what} the app couldn't read.` });
+  const unreadable = (what: string): AgentEvent => ({ type: 'error', message: `${agent.name} sent ${what} the app couldn't read.` });
 
   /** Merges a tool call into what is known about it so far. `announce` marks it as reported. */
   function merge(call: ToolCall, announce: boolean): ToolState & { changed: boolean } {
     const before = tools.get(call.toolCallId);
-    const kind = call.kind ? toolKind(call.kind) : (before?.kind ?? 'other');
+    const reported = call.name ?? before?.reported ?? null;
+    // An update with input decides by that input alone; one without keeps what was resolved. A dispatched MCP call
+    // is an MCP tool like any other agent's: kind `other`, no command (agy says `execute`).
+    const mcp =
+      call.rawInput === undefined ? (before?.mcp ?? null) : reported ? dispatchedName(agent.id, reported, call.rawInput, servers) : null;
+    const kind = mcp ? 'other' : call.kind ? toolKind(call.kind) : (before?.kind ?? 'other');
     const paths = call.locations?.length ? call.locations.map((location) => normalizePath(location.path, cwd, platform)) : (before?.paths ?? []);
-    const name = call.name ?? before?.name ?? kind;
+    const name = mcp ?? reported ?? before?.name ?? kind;
     const outside = paths.filter((path) => !isInside(path, cwd, platform));
+    const shown = call.title && !(mcp && call.title === reported) ? call.title : name;
     const title =
       kind === 'edit' && outside.length > 0
         ? `Outside the folder: ${outside.join(', ')}`
-        : (before?.title ?? normalizeText(call.title ?? name, platform));
+        : (before?.title ?? normalizeText(shown, platform));
     let status: ToolStatus = before?.status ?? 'running';
     if (call.status === 'completed') status = 'done';
     else if (call.status === 'failed') status = declined.has(call.toolCallId) ? 'declined' : 'failed';
     else if (call.status === 'pending' || call.status === 'in_progress') status = 'running';
-    const changed = !before?.announced || before.status !== status || before.title !== title;
-    const next = { name, kind, title, paths, status, announced: announce || (before?.announced ?? false) };
+    const changed = !before?.announced || before.status !== status || before.title !== title || before.name !== name;
+    const next = { name, reported, mcp, kind, title, paths, status, announced: announce || (before?.announced ?? false) };
     tools.set(call.toolCallId, next);
     return { ...next, changed };
   }

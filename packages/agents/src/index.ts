@@ -3,6 +3,7 @@ export * from './process';
 export * from './emitter';
 export * from './terminal';
 export * from './limits';
+export { mcpToolName } from './mcp-names';
 export { addAgentDirs, fixPath } from './login-path';
 export { createClaudeAdapter } from './claude';
 export { createCodexAdapter } from './codex';

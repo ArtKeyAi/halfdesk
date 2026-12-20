@@ -14,6 +14,7 @@ describe("a chat step's line", () => {
 
   it('reads an app call without a title of its own in words', () => {
     expect(appAction('mcp__halfdesk__suites_read_file')?.title).toBe('Suites: read file');
+    expect(appAction('mcp_halfdesk_suites_read_file')?.title).toBe('Suites: read file');
   });
 });
 

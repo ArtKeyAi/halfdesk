@@ -1,22 +1,15 @@
-import type { AgentSession } from '@halfdesk/agents';
+import { mcpToolName, type AgentSession } from '@halfdesk/agents';
 import type { AgentId } from '@halfdesk/types';
 import { BRIDGE_NAME } from './server';
 
 /**
- * How each agent names a bridge tool in its `permission` and `tool` events (bridge spike, `docs/milestones/m3/bridge.md`).
- * The orchestrator answers the agents' own permission requests for bridge tools, because the bridge applies its own
- * policy. Only the session's own tools match exactly, so another MCP server's tool is never answered this way, as long
- * as no other server passed to a session is named `halfdesk` (callers must refuse that name).
+ * A tool's name as the agent gives it in its `permission` and `tool` events (`mcpToolName`), for the bridge's own tools
+ * or (M6d) a proxied server's (`server`). The orchestrator answers the agents' own permission requests for bridge tools,
+ * because the bridge applies its own policy. Only the session's own tools match exactly, so another MCP server's tool is
+ * never answered this way, as long as no other server passed to a session is named `halfdesk` (callers must refuse that
+ * name). An agent that reports MCP calls through a generic dispatcher gets these names from its adapter.
  */
-const PREFIX: Record<AgentId, (server: string) => string> = {
-  claude: (server) => `mcp__${server}__`,
-  codex: (server) => `${server}.`,
-  opencode: (server) => `${server}_`,
-  antigravity: (server) => `mcp_${server}_`,
-};
-
-/** A tool's name as the agent gives it, for the bridge's own tools or (M6d) a proxied server's (`server`). */
-export const agentToolName = (agentId: AgentId, tool: string, server = BRIDGE_NAME) => PREFIX[agentId](server) + tool;
+export const agentToolName = (agentId: AgentId, tool: string, server = BRIDGE_NAME) => mcpToolName(agentId, server, tool);
 
 export function isBridgeTool(agentId: AgentId, toolName: string, tools: readonly { name: string }[]): boolean {
   return tools.some((tool) => agentToolName(agentId, tool.name) === toolName);
