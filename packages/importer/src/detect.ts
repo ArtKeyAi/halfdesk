@@ -29,8 +29,30 @@ const PROJECT_MARKERS = [
   '.opencode/commands', '.opencode/command', '.opencode/skills', 'opencode.json', 'opencode.jsonc',
 ];
 
-/** Detects the kind of the copy at `root`. `entry` is the picked file of a single-file source. */
-export async function detectSource(root: string, entry: string | null = null): Promise<DetectResult> {
+/** Where a project keeps its suite, beside the files it's made with: `halfdesk new`'s layout, and our own suites' repos. */
+export const SUITE_DIR = 'suite';
+
+/**
+ * Whether a project's suite is in its `suite/`: its root is no suite, and `suite/suite.yaml` is one. `read` gives a
+ * file's text by its path from the project's root, or null. A manifest with a mistake in it still counts while the
+ * suite's AGENTS.md sits beside it, so the import says what to fix; any other `suite` folder is the project's own.
+ */
+export async function keepsSuiteInside(read: (path: string) => Promise<string | null>): Promise<boolean> {
+  const inside = await read(`${SUITE_DIR}/${MANIFEST_FILE}`);
+  if (inside === null) return false;
+  const own = parseYaml((await read(MANIFEST_FILE)) ?? '');
+  if (isRecord(own) && hasSuiteShape(own, (await read(RULES_FILE)) !== null)) return false;
+  const value = parseYaml(inside);
+  if ((await read(`${SUITE_DIR}/${RULES_FILE}`)) === null) return isRecord(value) && hasSuiteShape(value, false) && parseManifest(inside).ok;
+  if (!isRecord(value) || hasSuiteShape(value, true)) return true;
+  return typeof value.name === 'string' && Object.keys(value).some((key) => SUITE_KEYS.has(key) && !ABOUT_KEYS.has(key));
+}
+
+/**
+ * Detects the kind of the copy at `root`. `entry` is the picked file of a single-file source. `suiteDir`: the copy is
+ * that folder of a project (`CopyReport.suiteDir`), so it's a suite, or one with problems to fix, and nothing else.
+ */
+export async function detectSource(root: string, entry: string | null = null, suiteDir: string | null = null): Promise<DetectResult> {
   const found = (kind: SourceKind, detectedBy: string, extra: Partial<Detection> = {}): DetectResult => ({
     ok: true,
     detection: { kind, detectedBy, entry: extra.entry ?? null, workflows: extra.workflows ?? [], notes: extra.notes ?? [] },
@@ -41,6 +63,16 @@ export async function detectSource(root: string, entry: string | null = null): P
     return { ok: false, message: `${basename(entry)} isn't a skill, a recipe, a workflow or an MCP server config.`, problems: [] };
   }
 
+  if (suiteDir) {
+    const problems = await suiteProblems(root, (await readText(root, MANIFEST_FILE)) ?? '');
+    if (!problems) return found('suite', `${suiteDir}/${MANIFEST_FILE} that loads`, { notes: [`Imported from the project's ${suiteDir}/ folder. Its other files weren't copied.`] });
+    return {
+      ok: false,
+      message: `This project keeps a Halfdesk suite in ${suiteDir}/, and it doesn't load. Fix these problems and import it again.`,
+      problems: problems.map((problem) => ({ ...problem, file: `${suiteDir}/${problem.file}` })),
+    };
+  }
+
   const notes: string[] = [];
   const has = (path: string) => existsSync(join(root, path));
 
@@ -49,14 +81,9 @@ export async function detectSource(root: string, entry: string | null = null): P
     const text = (await readText(root, MANIFEST_FILE)) ?? '';
     const shaped = isRecord(parseYaml(text)) && hasSuiteShape(parseYaml(text) as Record<string, unknown>, has(RULES_FILE));
     if (shaped) {
-      const result = await loadSuite(root);
-      if (result.ok) return found('suite', `${MANIFEST_FILE} that loads`);
-      const parsed = parseManifest(text);
-      return {
-        ok: false,
-        message: "This folder holds a Halfdesk suite that doesn't load. Fix these problems and import it again.",
-        problems: parsed.ok ? result.problems : parsed.problems,
-      };
+      const problems = await suiteProblems(root, text);
+      if (!problems) return found('suite', `${MANIFEST_FILE} that loads`);
+      return { ok: false, message: "This folder holds a Halfdesk suite that doesn't load. Fix these problems and import it again.", problems };
     }
     notes.push(`${MANIFEST_FILE} isn't a Halfdesk suite; it was read as an ordinary file.`);
   }
@@ -117,6 +144,14 @@ export async function detectSource(root: string, entry: string | null = null): P
       'No agent workflow found. Looked for suite.yaml, a plugin or marketplace manifest, .archon/workflows, a Goose recipe, SKILL.md, an MCP server config, and agent folders (.claude, .codex, .opencode, .agents, AGENTS.md).',
     problems: [],
   };
+}
+
+/** Why the suite at `root` doesn't load, its manifest's own problems first; null when it loads. */
+async function suiteProblems(root: string, manifest: string): Promise<SuiteProblem[] | null> {
+  const result = await loadSuite(root);
+  if (result.ok) return null;
+  const parsed = parseManifest(manifest);
+  return parsed.ok ? result.problems : parsed.problems;
 }
 
 /** Top-level keys of `suite.yaml`: v2's, and the ones M6d removed (such a suite fails with "Made for an older Halfdesk"). */

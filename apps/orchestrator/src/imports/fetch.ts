@@ -88,6 +88,7 @@ export async function fetchSource(
   keepClone = false,
 ): Promise<Fetched> {
   const done = (copy: CopyReport, ref: string | null, name: string, origin: Origin | null = null, dsuite = false): Fetched => {
+    if (copy.suiteDir) say(`It keeps its suite in ${copy.suiteDir}/, so only that folder is imported.`);
     say(`Copied ${count(copy.files, 'file')} into a safe copy.${copy.skipped.length > 0 ? ` Left out ${copy.skipped.length}.` : ''}`);
     if (copy.secretsRemoved.length > 0) say(`Replaced ${count(copy.secretsRemoved.length, 'secret')} with a key reference.`);
     return { copy, dir: folders.copy, ref, name, origin, dsuite };
@@ -100,7 +101,7 @@ export async function fetchSource(
       say('Copying the folder into a safe copy.');
       const repoRoot = findRepoRoot(path, homedir());
       const copy = await copySource({ type: 'folder', path }, folders.copy, undefined, { gitignoreRoot: repoRoot ?? path });
-      return done(copy, null, basename(path), { dir: path, repoRoot, sparse: false });
+      return done(copy, null, basename(path), { dir: copiedFrom(path, copy), repoRoot, sparse: false });
     }
     case 'file': {
       const path = typedPath(source.path);
@@ -137,7 +138,7 @@ export async function fetchSource(
         kept = keepClone && !isFile;
         // `cloneGithub` makes a partial clone for a URL with a path (never for a local test repo).
         const sparse = target.path !== null && !(deps.githubBase ?? '').startsWith('file:');
-        return done(copy, ref, target.path ? fileName(inside) : target.repo, kept ? { dir: inside, repoRoot: folders.clone, sparse } : null);
+        return done(copy, ref, target.path ? fileName(inside) : target.repo, kept ? { dir: copiedFrom(inside, copy), repoRoot: folders.clone, sparse } : null);
       } finally {
         if (!kept) removeTree(folders.clone);
       }
@@ -169,6 +170,9 @@ async function fetchDsuite(
     removeTree(folders.clone);
   }
 }
+
+/** The folder a copy was made from: the source's own, or the `suite/` a project keeps its suite in. */
+const copiedFrom = (folder: string, copy: CopyReport) => (copy.suiteDir ? join(folder, copy.suiteDir) : folder);
 
 /** A server's `server.json` from the official registry, by its exact name, at its latest version. */
 async function registryServer(name: string, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<string> {

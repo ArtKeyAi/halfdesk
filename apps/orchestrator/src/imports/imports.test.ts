@@ -171,6 +171,27 @@ function sourceCopy(fixture: string, source: string): string {
   return to;
 }
 
+/** A local repository standing in for github.com/<name>, holding what `fill` writes. `commit` commits all of it and gives the id. */
+async function githubRepo(name: string, fill: (repo: string) => void): Promise<{ repo: string; commit: () => Promise<string> }> {
+  const repo = join(base, 'gh', `${name}.git`);
+  mkdirSync(repo, { recursive: true });
+  fill(repo);
+  const dataDir = join(base, 'data');
+  ensureGitEnvironment(dataDir);
+  const git = async (...args: string[]) => {
+    const result = await exec(args, repo, { env: gitEnvironment(dataDir) });
+    if (result.exitCode !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  };
+  await git('init', '--quiet', '--initial-branch=main');
+  const commit = async () => {
+    await git('add', '--all');
+    await git('commit', '--quiet', '-m', 'files');
+    return git('rev-parse', 'HEAD');
+  };
+  return { repo, commit };
+}
+
 function allFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -334,21 +355,8 @@ describe('imports', () => {
   });
 
   it('clones a public GitHub URL with a path, and refuses URLs that are not public github.com repos', async () => {
-    // A local repository stands in for github.com/acme/kit.
-    const repo = join(base, 'gh', 'acme', 'kit.git');
-    mkdirSync(repo, { recursive: true });
-    cpSync(join(FIXTURES, 'skill', 'word-count'), join(repo, 'skills', 'word-count'), { recursive: true });
-    const dataDir = join(base, 'data');
-    ensureGitEnvironment(dataDir);
-    const git = async (...args: string[]) => {
-      const result = await exec(args, repo, { env: gitEnvironment(dataDir) });
-      if (result.exitCode !== 0) throw new Error(result.stderr);
-      return result.stdout.trim();
-    };
-    await git('init', '--quiet', '--initial-branch=main');
-    await git('add', '--all');
-    await git('commit', '--quiet', '-m', 'skills');
-    const sha = await git('rev-parse', 'HEAD');
+    const kit = await githubRepo('acme/kit', (repo) => cpSync(join(FIXTURES, 'skill', 'word-count'), join(repo, 'skills', 'word-count'), { recursive: true }));
+    const sha = await kit.commit();
 
     const { call, settled, service } = open(newScript());
     const started = await call<ImportInfo>('imports.start', { source: { type: 'github', url: 'https://github.com/acme/kit/tree/main/skills/word-count' } });
@@ -356,7 +364,7 @@ describe('imports', () => {
     expect(ready.error).toBeNull();
     expect(ready.kind).toBe('skill');
     expect(ready.progress).toEqual(expect.arrayContaining([`Read commit ${sha.slice(0, 12)}.`]));
-    expect(existsSync(join(dataDir, 'imports', ready.id, 'c'))).toBe(false);
+    expect(existsSync(join(base, 'data', 'imports', ready.id, 'c'))).toBe(false);
     const suite = await call<SuiteDetail>('imports.accept', { importId: ready.id, mode: 'manual' });
     expect(suite.source).toMatchObject({ kind: 'skill', ref: sha, label: 'https://github.com/acme/kit/tree/main/skills/word-count' });
 
@@ -371,6 +379,54 @@ describe('imports', () => {
     }
     expect(parseGithubUrl(`https://github.com/o/r/tree/${sha}`)).toEqual({ owner: 'o', repo: 'r', ref: sha, path: null, blob: false });
     expect(PUBLIC_ONLY).toMatch(/Public GitHub repos only/);
+    await service.closeAll();
+  });
+
+  it("imports a project's suite/ at once from its main folder or repo, updates it from there, and says what's wrong when it doesn't load", { timeout: 60_000 }, async () => {
+    // What `halfdesk new` makes, and our own suites' repos: the coding agent's files on top, the suite in `suite/`.
+    const fill = (top: string) => {
+      cpSync(join(FIXTURES, 'halfdesk-suite', 'tea-notes'), join(top, 'suite'), { recursive: true });
+      writeFileSync(join(top, 'AGENTS.md'), '# The project\nFor the coding agent.\n');
+      writeFileSync(join(top, 'package.json'), '{ "private": true }\n');
+    };
+    const folder = join(base, 'sources', 'tea');
+    mkdirSync(folder, { recursive: true });
+    fill(folder);
+    const github = await githubRepo('acme/tea', fill);
+    await github.commit();
+
+    const script = newScript();
+    const { call, settled, service } = open(script);
+    for (const [source, top, commit] of [
+      [{ type: 'folder', path: folder }, folder, async () => ''],
+      [{ type: 'github', url: 'https://github.com/acme/tea' }, github.repo, github.commit],
+    ] as const) {
+      const ready = await settled((await call<ImportInfo>('imports.start', { source })).id);
+      expect(ready, source.type).toMatchObject({ status: 'ready', kind: 'suite', agentId: null, error: null });
+      expect(ready.label.endsWith(' · suite/'), ready.label).toBe(true);
+      expect(ready.review!.notes, source.type).toContainEqual(expect.stringContaining("the project's suite/ folder"));
+      expect(ready.review!.files.map((file) => file.path), source.type).not.toContain('package.json');
+      const suite = await call<SuiteDetail>('imports.accept', { importId: ready.id, mode: 'manual' });
+      expect(suite.source?.label, source.type).toBe(ready.label);
+
+      // Checking for updates reads the same folder again: only its changes count.
+      const update = async () => settled((await call<ImportInfo>('imports.update', { suiteId: suite.id })).id);
+      writeFileSync(join(top, 'AGENTS.md'), '# The project, changed\n');
+      await commit();
+      expect((await update()).status, source.type).toBe('upToDate');
+      const manifest = readFileSync(join(top, 'suite', 'suite.yaml'), 'utf8');
+      writeFileSync(join(top, 'suite', 'agents', 'extra.md'), '---\nname: extra\ndescription: One more.\n---\nHelp.\n');
+      await commit();
+      const changed = await update();
+      expect(changed.review?.merge, source.type).toMatchObject({ added: ['agents/extra.md'], clashes: [] });
+      await call('imports.discard', { importId: changed.id });
+      writeFileSync(join(top, 'suite', 'suite.yaml'), `${manifest}\nactions: 4\n`);
+      await commit();
+      const broken = await update();
+      expect(broken, source.type).toMatchObject({ status: 'failed', agentId: null });
+      expect(broken.error, source.type).toMatch(/^This project keeps a Halfdesk suite in suite\/, and it doesn't load\.[\s\S]*\nsuite\/suite\.yaml/);
+    }
+    expect(script.prompts).toEqual([]);
     await service.closeAll();
   });
 

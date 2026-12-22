@@ -7,7 +7,8 @@
  * An import, in order:
  * 1. `copySource(input, <data>/imports/<id>/src, limits, { gitignoreRoot })` → `CopyReport`: the filtered copy
  *    (secrets, keys, symlinks and `.gitignore`d paths out). `findRepoRoot(folder, home)` gives the root.
- * 2. `detectSource(copy, report.entry)` → `Detection`, or why it isn't a workflow.
+ *    A project that keeps its suite in `suite/` (`halfdesk new`) gives that folder alone (`report.suiteDir`).
+ * 2. `detectSource(copy, report.entry, report.suiteDir)` → `Detection`, or why it isn't a workflow.
  *    - Marketplace: `readMarketplace(copy)` → choices; `resolveChoice(market, name)` → a folder in the copy, a repo to
  *      clone (then copy its `subdir` through `copySource` and detect that), or a refusal. Read the plugin with
  *      `readSource(pluginRoot, detection, { market: { kind, entry } })`.

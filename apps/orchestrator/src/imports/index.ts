@@ -327,7 +327,8 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     job.data.ref = fetched.ref;
     let origin: Origin | null = fetched.origin;
     set(job, { status: 'reading' });
-    const detected = await detectSource(dirs.copy, fetched.copy.entry);
+    if (fetched.copy.suiteDir) set(job, { label: `${job.info.label} · ${fetched.copy.suiteDir}/` });
+    const detected = await detectSource(dirs.copy, fetched.copy.entry, fetched.copy.suiteDir);
     if (!detected.ok) {
       const problems = detected.problems.map((problem) => `${problem.file}${problem.line ? `:${problem.line}` : ''}: ${problem.message}`);
       throw new Error([detected.message, ...problems].join('\n'));
@@ -369,7 +370,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
         job.data.ref = second.ref;
       }
       market = { kind: detection.kind, entry: resolved.entry };
-      const inner = await detectSource(root);
+      const inner = await detectSource(root, null, copy.suiteDir);
       if (!inner.ok) throw new Error(`${plugin}: ${inner.message}`);
       detection = inner.detection;
     } else if (detection.kind === 'archonWorkflow' && detection.workflows.length > 1) {

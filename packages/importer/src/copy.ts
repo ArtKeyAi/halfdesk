@@ -2,7 +2,8 @@ import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 import { unzipSync } from 'fflate';
-import { isRecord, looksLikeText, parseJson, sha256, toPosix, treeHash, unsafePath } from './files';
+import { keepsSuiteInside, SUITE_DIR } from './detect';
+import { isRecord, looksLikeText, parseJson, readText, sha256, toPosix, treeHash, unsafePath } from './files';
 import { chainRules, ignoredOnDisk, newRules, readGitignore, type IgnoreRules } from './gitignore';
 import { scrubSecrets } from './secrets';
 import { planFile } from './single-file';
@@ -12,6 +13,7 @@ import { planFile } from './single-file';
  * goes into an empty folder through one filter. Secret files, keys, symlinks, oversized files and paths that escape
  * are skipped and listed; literal secrets in text files become `${NAME}` references. Nothing is ever run or followed.
  * Folders and zips also follow their `.gitignore` files (and, with `gitignoreRoot`, those above them up to the repo).
+ * A project that keeps its suite in `suite/` gives that folder alone: the rest is neither copied nor counted.
  */
 
 export const COPY_LIMITS = { maxFiles: 5000, maxBytes: 200 * 1024 * 1024, maxFileBytes: 5 * 1024 * 1024 };
@@ -30,6 +32,8 @@ export interface CopyReport {
   hash: string;
   /** For a single-file source: that file inside the copy. */
   entry: string | null;
+  /** Set when the source is a project that keeps its suite in this folder: the copy is that folder. */
+  suiteDir?: string;
 }
 
 export type CopyInput =
@@ -137,20 +141,32 @@ export async function copySource(input: CopyInput, dest: string, limits: CopyLim
   if (info.isSymbolicLink()) throw new CopyError('The source is a symlink or junction. Import the folder it points to.');
   if (input.type === 'folder') {
     if (!info.isDirectory()) throw new CopyError(`${input.path} is not a folder.`);
-    if (options.dsuite) writer.context = true;
-    await copyFolder(input.path, '', writer, options.dsuite ? { rules: null, prefix: '', base: '' } : await walkFor(input.path, options, ''));
-    return writer.report(null);
+    if (options.dsuite) {
+      writer.context = true;
+      await copyFolder(input.path, '', writer, { rules: null, prefix: '', base: '' });
+      return writer.report(null);
+    }
+    const inside = await hasSuiteInside(input.path);
+    const folder = inside ? join(input.path, SUITE_DIR) : input.path;
+    await copyFolder(folder, '', writer, await walkFor(folder, inside ? { gitignoreRoot: input.path, ...options } : options, ''));
+    return writer.report(null, inside);
   }
   if (!info.isFile()) throw new CopyError(`${input.path} is not a file.`);
   if (/\.(zip|plugin)$/i.test(input.path)) {
     if (info.size > limits.maxBytes) throw new CopyError('The archive is over 200 MB.');
-    await unpackZip(new Uint8Array(await readFile(input.path)), writer, limits);
-    return writer.report(null);
+    const inside = await unpackZip(new Uint8Array(await readFile(input.path)), writer, limits);
+    return writer.report(null, inside);
   }
   const plan = await planFile(input.path);
   if (plan.files === 'all') await copyFolder(plan.root, '', writer, await walkFor(plan.root, {}, ''));
   else for (const path of plan.files) await copyOne(plan.root, path, writer);
   return writer.report(plan.entry);
+}
+
+/** `keepsSuiteInside`, for a folder on disk. A linked `suite` is never followed. */
+async function hasSuiteInside(folder: string): Promise<boolean> {
+  const info = await lstat(join(folder, SUITE_DIR)).catch(() => null);
+  return info?.isDirectory() === true && keepsSuiteInside((path) => readText(folder, path));
 }
 
 /** One outside file or folder, copied to its `to`. */
@@ -172,7 +188,7 @@ interface Writer {
   context: boolean;
   add(path: string, data: Uint8Array, mode: number): Promise<void>;
   skip(path: string, reason: string): void;
-  report(entry: string | null): CopyReport;
+  report(entry: string | null, suiteInside?: boolean): CopyReport;
 }
 
 /**
@@ -233,8 +249,8 @@ async function newWriter(dest: string, limits: CopyLimits): Promise<Writer> {
       state.files++;
       state.bytes += out.length;
     },
-    report(entry) {
-      return { ...state, hash: treeHash(hashes), entry };
+    report(entry, suiteInside = false) {
+      return { ...state, hash: treeHash(hashes), entry, ...(suiteInside ? { suiteDir: SUITE_DIR } : {}) };
     },
   };
   return writer;
@@ -302,16 +318,18 @@ async function copyOne(root: string, path: string, writer: Writer, target = path
 
 /**
  * Unpacks a zip through the writer. Entries that escape (zip slip), absolute paths and drive letters are skipped.
- * When the archive holds one top-level folder and nothing else, its contents become the root (Cowork's rule).
+ * When the archive holds one top-level folder and nothing else, its contents become the root (Cowork's rule); then, when
+ * a project's suite is in its `suite/`, that folder's do (the answer).
  * Declared sizes are checked before anything inflates; fflate inflates into a buffer of the declared size.
  */
-async function unpackZip(data: Uint8Array, writer: Writer, limits: CopyLimits): Promise<void> {
+async function unpackZip(data: Uint8Array, writer: Writer, limits: CopyLimits): Promise<boolean> {
   const entries: Array<{ name: string; size: number }> = [];
   try {
     unzipSync(data, {
       filter(file) {
         entries.push({ name: file.name, size: file.originalSize });
-        if (entries.length > limits.maxFiles * 2) throw new CopyError('The archive has more than 5,000 files.');
+        // A listing far past any project's: a project's own files may be many when only its suite/ is unpacked.
+        if (entries.length > limits.maxFiles * 40) throw new CopyError('The archive has too many files.');
         return false;
       },
     });
@@ -321,15 +339,23 @@ async function unpackZip(data: Uint8Array, writer: Writer, limits: CopyLimits): 
   }
 
   // Windows PowerShell's Compress-Archive writes `\` separators, folders included (`kit\skills\`).
-  const files = entries.filter((entry) => {
+  const all = entries.filter((entry) => {
     const name = entry.name.replaceAll('\\', '/');
     return !name.endsWith('/') && !/(^|\/)__MACOSX\/|(^|\/)\.DS_Store$/.test(name);
   });
-  const tops = new Set(files.map((entry) => entry.name.replaceAll('\\', '/').split('/')[0]));
-  const single = files.every((entry) => entry.name.replaceAll('\\', '/').includes('/')) && tops.size === 1;
-  const prefix = single ? `${[...tops][0]}/` : '';
+  const tops = new Set(all.map((entry) => entry.name.replaceAll('\\', '/').split('/')[0]));
+  const single = all.every((entry) => entry.name.replaceAll('\\', '/').includes('/')) && tops.size === 1;
+  const top = single ? `${[...tops][0]}/` : '';
+  const inside = await keepsSuiteInside(async (path) => zipText(data, all, top + path));
+  if (!inside && entries.length > limits.maxFiles * 2) throw new CopyError('The archive has more than 5,000 files.');
+  const prefix = inside ? `${top}${SUITE_DIR}/` : top;
+  const files = inside ? all.filter((entry) => entry.name.replaceAll('\\', '/').startsWith(prefix)) : all;
 
-  const rules = zipRules(data, files, prefix);
+  // A project's own .gitignore counts inside its suite/ too, unless it ignores that whole folder (as on disk: `chainRules`).
+  const outer = zipRules(data, all, top);
+  const chained = inside && !outer.ignored(SUITE_DIR, true);
+  const rules = inside && !chained ? zipRules(data, files, prefix) : outer;
+  const lead = chained ? `${SUITE_DIR}/` : '';
   const ignoredDirs = new Set<string>();
   const wanted = new Map<string, string>();
   let declared = 0;
@@ -337,12 +363,12 @@ async function unpackZip(data: Uint8Array, writer: Writer, limits: CopyLimits): 
     const raw = entry.name.replaceAll('\\', '/');
     const path = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
     const reason = skipReason(path, false);
-    const ignoredDir = reason ? null : ignoredFolder(rules, path);
+    const ignoredDir = reason ? null : ignoredFolder(rules, path, lead);
     if (reason) writer.skip(raw, reason.includes('traversal') ? `${reason.replace(' (path traversal)', '')} (zip slip)` : reason);
     else if (ignoredDir !== null) {
       if (!ignoredDirs.has(ignoredDir)) writer.skip(`${ignoredDir}/`, IGNORED);
       ignoredDirs.add(ignoredDir);
-    } else if (rules.ignored(path, false)) writer.skip(path, IGNORED);
+    } else if (rules.ignored(lead + path, false)) writer.skip(path, IGNORED);
     else if (entry.size > limits.maxFileBytes) writer.skip(path, 'over 5 MB');
     else {
       declared += entry.size;
@@ -357,6 +383,14 @@ async function unpackZip(data: Uint8Array, writer: Writer, limits: CopyLimits): 
     const bytes = unpacked[name];
     if (bytes) await writer.add(path, bytes, 0);
   }
+  return inside;
+}
+
+/** The text of one small file in the archive, by its path, or null. */
+function zipText(data: Uint8Array, files: Array<{ name: string; size: number }>, path: string): string | null {
+  const entry = files.find((file) => file.name.replaceAll('\\', '/') === path && file.size < 1024 * 1024);
+  const bytes = entry && unzipSync(data, { filter: (file) => file.name === entry.name })[entry.name];
+  return bytes ? new TextDecoder().decode(bytes) : null;
 }
 
 /** The archive's own `.gitignore` files, inflated before anything else (they're small). */
@@ -377,12 +411,12 @@ function zipRules(data: Uint8Array, files: Array<{ name: string; size: number }>
   return rules;
 }
 
-/** The shallowest ignored folder a zip entry sits in, or null. */
-function ignoredFolder(rules: IgnoreRules, path: string): string | null {
+/** The shallowest ignored folder a zip entry sits in, or null. `lead` is where `path` starts under the rules' root. */
+function ignoredFolder(rules: IgnoreRules, path: string, lead: string): string | null {
   const parts = path.split('/');
   for (let index = 1; index < parts.length; index++) {
     const dir = parts.slice(0, index).join('/');
-    if (rules.ignored(dir, true)) return dir;
+    if (rules.ignored(lead + dir, true)) return dir;
   }
   return null;
 }
