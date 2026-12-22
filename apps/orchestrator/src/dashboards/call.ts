@@ -59,8 +59,8 @@ export interface CallDeps {
   decide: DecideGate;
   /** The key values to scrub from what goes back to the frame. */
   secrets(suiteId: string): Promise<Secrets>;
-  /** A file the dashboard wrote or deleted (its path in the folder): its frame lists files again. */
-  filesChanged(suiteId: string, path: string): void;
+  /** A file the dashboard wrote, with its bytes, or deleted (null), by its path in the folder: its frame lists files again. */
+  filesChanged(suiteId: string, path: string, data: Buffer | null): void;
   /** M8b: the developer log, which takes each `net.fetch` while the suite is in developer mode. */
   dev?: DevHooks;
 }
@@ -227,13 +227,14 @@ async function run(deps: CallDeps, detail: SuiteDetail, facts: CallFacts, checke
     }
     case 'files.write': {
       const { path, text, base64 } = checked.params;
-      const file = await forDashboard(path, () => (base64 !== undefined ? writeBytes(folder, path, Buffer.from(base64, 'base64')) : writeText(folder, path, text ?? '')));
-      deps.filesChanged(suiteId, file.path);
+      const data = base64 !== undefined ? Buffer.from(base64, 'base64') : Buffer.from(text ?? '', 'utf8');
+      const file = await forDashboard(path, () => writeBytes(folder, path, data));
+      deps.filesChanged(suiteId, file.path, data);
       return file;
     }
     case 'files.delete':
       await forDashboard(checked.params.path, () => deleteFile(folder, checked.params.path));
-      deps.filesChanged(suiteId, checked.params.path);
+      deps.filesChanged(suiteId, checked.params.path, null);
       return {};
     case 'net.fetch': {
       // Only the named keys that aren't reserved are read at all (checkCall refused the reserved ones already).

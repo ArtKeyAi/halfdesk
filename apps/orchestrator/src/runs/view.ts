@@ -24,6 +24,7 @@ import type { SuiteEntry } from '../suites/store';
 import type { RoutedResult } from './files';
 import type { History } from './history';
 import { checkpointsOf, runIsActive, type Live } from './kit';
+import { isYours } from './yours';
 
 /** The latest messages a run shows (M5b), each cut to a length a card can show; the whole log stays on disk. */
 const MESSAGES_SHOWN = 200;
@@ -89,19 +90,23 @@ export function createRunView({
   }
 
   /**
-   * Files the run changed: from its commit, or from the folder while it has none yet (the suite's latest run, or one
+   * Files the run changed, without the user's own (`isYours`): from its commit, or from the folder while it has none yet (the suite's latest run, or one
    * going). Any other run without a commit changed nothing: its changes became its commit when the next run began.
    * The latest run, once it ended, is read against the last commit, which is what its Undo would commit and revert: a
    * commit made since it began (an older run's undo, an app edit) isn't its change (Windows QA M1).
    */
   async function changedFiles(record: RunRecord, checkpoints: Checkpoints): Promise<ChangedFile[]> {
+    return (await allChanged(record, checkpoints)).filter((file) => !isYours(file.path));
+  }
+
+  async function allChanged(record: RunRecord, checkpoints: Checkpoints): Promise<ChangedFile[]> {
     const { before, run } = record.checkpoints;
     if (!before) return [];
     try {
       if (run) {
-        const key = `${before}..${run}`;
-        if (!changedCache.has(key)) changedCache.set(key, await checkpoints.changedFiles(before, run));
-        return changedCache.get(key) ?? [];
+        // The commit alone: the user's saves between `before` and it are commits of their own.
+        if (!changedCache.has(run)) changedCache.set(run, await checkpoints.changedFiles(`${run}~1`, run));
+        return changedCache.get(run) ?? [];
       }
       if (record.status === 'completed' || record.status === 'undone') return [];
       const going = runIsActive(live, record);

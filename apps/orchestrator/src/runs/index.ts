@@ -1,3 +1,5 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { checkInputs, defaultTurns, isAlwaysAsk, loadSuite, ONE_STEP_ID, runFlags, SOP_INSTRUCTION, type Suite, type RunRecord, type Workflow } from '@halfdesk/suite';
 import {
   DEFAULT_WORKFLOW,
@@ -19,7 +21,8 @@ import { provideActionRunner } from '../actions';
 import { appLevel, remember } from '../ask';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
 import { createSecrets } from '../dashboards/secrets';
-import { UndoConflictError } from '../suites/checkpoints';
+import { listChanges } from '../changes';
+import { UndoConflictError, type Checkpoints } from '../suites/checkpoints';
 import { noteAppWrite } from '../suites/edit/app-writes';
 import { checkRequirements, missingRefusal, refuseMissing, requirementsFor, requirementsInput, type ConnectDeps } from '../suites/requirements';
 import { shortId, type SuiteEntry } from '../suites/store';
@@ -37,6 +40,7 @@ import { launch } from './loop';
 import { flushPendingWrites } from '../suites/edit/batch';
 import { learningWaits } from './learning-wait';
 import { createRunView } from './view';
+import { isYours, staysText } from './yours';
 
 export { problemText } from './kit';
 
@@ -243,13 +247,13 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
     refreshUndo(suiteId);
 
     launch(kit, record, async (checkpoints) => {
+      // A dashboard's pending file writes become their own change first, with their own undo (M6).
+      await flushPendingWrites(record.suiteId);
       // A stopped or failed run gets its one commit now, so runs never mix.
       if (previous && !previous.checkpoints.run && (previous.status === 'stopped' || previous.status === 'failed')) {
         previous.checkpoints.run = await checkpoints.checkpoint(`Run ${previous.number}`);
         saveRun(dataDir, previous);
       }
-      // A dashboard's pending file writes become their own change first, with their own undo (M6).
-      await flushPendingWrites(record.suiteId);
       await checkpoints.checkpoint(`Changes before run ${record.number}`);
       record.checkpoints.before = await checkpoints.head();
       changed(record);
@@ -526,7 +530,8 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
    * Undoes the suite's run that can be undone (`undoState`, M6e QA): the newest that changed files or records and still
    * stands, while nothing is going. Its commit is reverted. A run that overlapped another keeps its file changes (they
    * can't be told apart) and loses only its record changes; the returned run's `error` says so. `runId` is the run the
-   * user confirmed: anything else is refused, with the reason.
+   * user confirmed: anything else is refused, with the reason. What the user changed themself while it ran, rows and
+   * files, stays as they left it, and the returned run's `error` says what.
    */
   async function undo({ suiteId, runId }: { suiteId: string; runId?: string }): Promise<RunInfo> {
     const item = entry(suiteId);
@@ -549,45 +554,61 @@ export function createRuns({ context, entry, suiteIds, records, onStateChange, n
       }
       const checkpoints = checkpointsOf(dataDir, item);
       await checkpoints.ensureRepo();
-      if (record.overlappedWith?.length) {
-        // Its file changes can't be told apart from the other runs', so they stay; its own record logs are its alone (D7, D12).
-        const removed = await records.removeRunLogs(suiteId, record);
-        noteAppWrite(suiteId, removed);
-        record.checkpoints.undo = removed.length > 0 ? await checkpoints.commitPaths(removed, `Undo the records of run ${record.number}`) : null;
-        const others = record.overlappedWith.map((number) => `run ${number}`).join(', ');
-        record.status = 'undone';
-        record.error = `Run ${record.number} ran alongside ${others}, so its file changes can't be told apart and stay as they are. Its record changes were undone.`;
-        changed(record, true);
-        await records.changedAll(suiteId);
-        return await info(record);
-      }
-      // The latest run's changes become its commit now; an earlier one's did when the next run began.
-      if (!record.checkpoints.run && record.status !== 'completed' && record.id === runs[0]?.id) {
-        record.checkpoints.run = await checkpoints.checkpoint(`Run ${record.number}`);
-      }
-      if (record.checkpoints.run) {
-        // The app's own write (M6): the chat's after-turn sweep leaves the files the revert puts back alone.
-        const reverted = await checkpoints.changedFiles(`${record.checkpoints.run}~1`, record.checkpoints.run).catch(() => []);
-        noteAppWrite(
-          suiteId,
-          reverted.map((file) => file.path),
-        );
-        try {
-          record.checkpoints.undo = await checkpoints.undo(record.checkpoints.run, `Undo run ${record.number}`);
-        } catch (error) {
-          if (!(error instanceof UndoConflictError)) throw error;
-          saveRun(dataDir, record);
-          throw new Error(`Can't undo run ${record.number}: ${error.files.join(', ') || 'some files'} changed since, in ways that clash with the run's changes.`);
-        }
-      }
+      await flushPendingWrites(suiteId);
+      await records.hold(suiteId, () => revert(item, record, checkpoints, record.id === runs[0]?.id));
       record.status = 'undone';
       changed(record, true);
-      // The run's record logs went with its commit, so every collection is read again.
+      // The run's record logs went, so every collection is read again.
       await records.changedAll(suiteId);
       return await info(record);
     } finally {
       undoing.delete(suiteId);
     }
+  }
+
+  /** The undo itself: the run's commit reverted, its record logs with it, and `error` set to what stays, if anything. */
+  async function revert(item: SuiteEntry, record: RunRecord, checkpoints: Checkpoints, latest: boolean): Promise<void> {
+    const suiteId = item.id;
+    const { logs, yours } = await records.undoPlan(suiteId, record, record.startedAt, record.endedAt ?? now());
+    const files = listChanges(dataDir, suiteId)
+      .filter((change) => !change.undone && change.at >= record.startedAt && change.at <= (record.endedAt ?? now()) && change.by !== 'learned')
+      .flatMap((change) => change.files.map((file) => file.path));
+    const stays = staysText(yours, [...new Set(files)]);
+    if (record.overlappedWith?.length) {
+      // Its file changes can't be told apart from the other runs', so they stay; its own record logs are its alone (D7, D12).
+      const paths = [...logs.keys()];
+      noteAppWrite(suiteId, paths);
+      for (const [path, text] of logs) {
+        const file = join(item.folder, ...path.split('/'));
+        if (text === null) rmSync(file, { force: true });
+        else writeFileSync(file, text, 'utf8');
+      }
+      record.checkpoints.undo = paths.length > 0 ? await checkpoints.commitPaths(paths, `Undo the records of run ${record.number}`) : null;
+      const others = record.overlappedWith.map((number) => `run ${number}`).join(', ');
+      record.error = [`Run ${record.number} ran alongside ${others}, so its file changes can't be told apart and stay as they are. Its record changes were undone.`, stays].filter(Boolean).join(' ');
+      return;
+    }
+    // The latest run's changes become its commit now; an earlier one's did when the next run began.
+    if (!record.checkpoints.run && record.status !== 'completed' && latest) {
+      record.checkpoints.run = await checkpoints.checkpoint(`Run ${record.number}`);
+    }
+    if (record.checkpoints.run) {
+      // The app's own write (M6): the chat's after-turn sweep leaves the files the revert puts back alone.
+      const reverted = await checkpoints.changedFiles(`${record.checkpoints.run}~1`, record.checkpoints.run).catch(() => []);
+      noteAppWrite(
+        suiteId,
+        reverted.map((file) => file.path),
+      );
+      const rewrite = new Map([...logs].flatMap(([path, text]) => (text === null ? [] : [[path, text] as const])));
+      try {
+        record.checkpoints.undo = await checkpoints.undo(record.checkpoints.run, `Undo run ${record.number}`, { keep: isYours, rewrite });
+      } catch (error) {
+        if (!(error instanceof UndoConflictError)) throw error;
+        saveRun(dataDir, record);
+        throw new Error(`Can't undo run ${record.number}: ${error.files.join(', ') || 'some files'} changed since, in ways that clash with the run's changes.`);
+      }
+    }
+    if (stays) record.error = stays;
   }
 
   async function list({ suiteId }: { suiteId: string }): Promise<RunInfo[]> {

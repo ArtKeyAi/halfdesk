@@ -82,6 +82,7 @@ export function UndoRun({
             {run.overlapped
               ? `Run ${run.number} ran at the same time as another run, so its file changes can't be told apart and stay as they are. This undoes only the records it wrote.`
               : `This puts back the files run ${run.number} changed in the suite's folder, as they were before it ran, and the records it wrote.`}{' '}
+            What you changed yourself stays.{' '}
             {gatedActions(run).length > 0
               ? `It already ran ${gatedActions(run).map((action) => action.label ?? action.target.replace(/^\w+:/, '')).join(', ')}; undo can't take that back.`
               : "Anything the run sent or published, such as emails or posts, can't be undone."}{' '}

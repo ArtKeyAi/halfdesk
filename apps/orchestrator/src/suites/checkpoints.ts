@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,16 +32,19 @@ export interface Checkpoints {
   /**
    * Reverts one commit (a run's) with a new commit, so later edits survive. Uncommitted edits are
    * committed first. Throws `UndoConflictError`, with the folder unchanged, when later edits clash.
-   * Null when reverting changes nothing.
+   * Null when reverting changes nothing. `keep`: paths the undo leaves as they are, whatever the commit did to them
+   * (your own changes it took in). `rewrite`: files that get this text in the undo instead of the reverted one.
    */
-  undo(commit: string, message: string): Promise<string | null>;
+  undo(commit: string, message: string, options?: { keep?: (path: string) => boolean; rewrite?: ReadonlyMap<string, string> }): Promise<string | null>;
   /**
    * Commits only these paths (files or folders, relative), as they are now. Other pending edits (a run's) stay
    * uncommitted for their own commit. Null when nothing under them changed. `force` (M6c) commits files the folder's own
    * `.gitignore` ignores: for the app's own files, which must be versioned whatever the folder ignores. Pass files then,
-   * not folders, or ignored files inside them (`node_modules`) would go in too.
+   * not folders, or ignored files inside them (`node_modules`) would go in too. `contents`: what these files held when
+   * they were saved (null: deleted). One that holds something else by now (a run wrote it since) is committed as it was
+   * saved, and what's there now stays uncommitted.
    */
-  commitPaths(paths: string[], message: string, options?: { force?: boolean }): Promise<string | null>;
+  commitPaths(paths: string[], message: string, options?: { force?: boolean; contents?: ReadonlyMap<string, Buffer | null> }): Promise<string | null>;
   /**
    * Reverts one commit (an app edit) with a new commit of just the revert, leaving other pending edits uncommitted.
    * Throws `UndoConflictError`, with the folder unchanged, when a later edit (committed or not) clashes.
@@ -228,10 +231,11 @@ export function openCheckpoints(options: { dataDir: string; suiteId: string; fol
   const { dataDir, folder } = options;
   const gitDir = checkpointsGitDir(dataDir, options.suiteId);
 
-  async function git(args: string[], okCodes: number[] = [0]): Promise<IGitStringResult> {
+  async function git(args: string[], okCodes: number[] = [0], env: Record<string, string> = {}, stdin?: Buffer): Promise<IGitStringResult> {
     if (!existsSync(folder)) throw new Error(`The suite folder is missing: ${folder}`);
     const result = await exec([`--git-dir=${gitDir}`, `--work-tree=${folder}`, ...args], folder, {
-      env: gitEnvironment(dataDir),
+      env: { ...gitEnvironment(dataDir), ...env },
+      ...(stdin ? { stdin } : {}),
     });
     if (!okCodes.includes(result.exitCode)) {
       throw new Error(`git ${args[0]} failed (${result.exitCode}): ${result.stderr.trim() || result.stdout.trim()}`);
@@ -296,24 +300,58 @@ export function openCheckpoints(options: { dataDir: string; suiteId: string; fol
     if (through.length > 0) throw new Error(`Can't undo: ${through.join(', ')} ${through.length === 1 ? 'is' : 'are'} reached through a link that leads outside the suite folder.`);
   }
 
-  async function undo(commit: string, message: string): Promise<string | null> {
+  /** The commit as if it had never touched the paths `keep` names: the same parent, with only its other changes. */
+  async function without(commit: string, keep: (path: string) => boolean): Promise<string> {
+    const paths = splitZ((await git(['diff-tree', '-r', '--name-only', '-z', '--no-renames', `${commit}~1`, commit])).stdout).filter(keep);
+    if (paths.length === 0) return commit;
+    const index = join(gitDir, `undo-${process.pid}.index`);
+    try {
+      await git(['read-tree', commit], [0], { GIT_INDEX_FILE: index });
+      await git(['restore', '--staged', `--source=${commit}~1`, '--', ...paths.map((path) => `:(literal)${path}`)], [0], { GIT_INDEX_FILE: index });
+      const tree = (await git(['write-tree'], [0], { GIT_INDEX_FILE: index })).stdout.trim();
+      return (await git(['commit-tree', tree, '-p', `${commit}~1`, '-m', 'The run without your changes'])).stdout.trim();
+    } finally {
+      rmSync(index, { force: true });
+    }
+  }
+
+  async function undo(commit: string, message: string, keep: (path: string) => boolean, rewrite: ReadonlyMap<string, string>): Promise<string | null> {
     await refuseThroughLinks(commit);
     await commitAll('Changes before undo');
-    const revert = await git(['revert', '--no-commit', commit], [0, 1]);
+    const reverted = await without(commit, (path) => keep(path) || rewrite.has(path));
+    const revert = await git(['revert', '--no-commit', reverted], [0, 1]);
     if (revert.exitCode !== 0) {
       const conflicted = await git(['diff', '--name-only', '--diff-filter=U', '-z']);
       await git(['revert', '--abort']);
       throw new UndoConflictError(splitZ(conflicted.stdout));
     }
+    for (const [path, text] of rewrite) writeFileSync(join(folder, ...path.split('/')), text, 'utf8');
     const undone = await commitAll(message);
     // Reverting changed nothing (already undone): clear the revert state git left behind.
     if (!undone) await git(['revert', '--abort']);
     return undone;
   }
 
+  /** Whether the file holds exactly this now (null: it isn't there). */
+  function holds(path: string, data: Buffer | null): boolean {
+    try {
+      return data !== null && readFileSync(join(folder, ...path.split('/'))).equals(data);
+    } catch {
+      return data === null;
+    }
+  }
+
+  /** Stages these bytes for a file, whatever the folder holds; null stages its deletion. */
+  async function stage(path: string, data: Buffer | null): Promise<void> {
+    if (data === null) return void (await git(['update-index', '--force-remove', '--', path]));
+    const mode = /^\d+/.exec((await git(['ls-files', '--stage', '--', `:(literal)${path}`])).stdout)?.[0] ?? '100644';
+    const blob = (await git(['hash-object', '-w', '--stdin'], [0], {}, data)).stdout.trim();
+    await git(['update-index', '--add', '--cacheinfo', `${mode},${blob},${path}`]);
+  }
+
   // Every commit stages with `add --all`, so the index always matches HEAD between commits: staging a few paths and
   // committing the index commits just those paths.
-  async function commitPaths(paths: string[], message: string, force = false): Promise<string | null> {
+  async function commitPaths(paths: string[], message: string, force = false, contents: ReadonlyMap<string, Buffer | null> = new Map()): Promise<string | null> {
     const links = await guardLinks();
     // A path that is a link, or goes through one, is dropped; links inside a given folder are left out.
     const unlinked = paths.filter((path) => !throughLink(path.replaceAll('\\', '/').replace(/\/+$/, ''), links));
@@ -321,8 +359,11 @@ export function openCheckpoints(options: { dataDir: string; suiteId: string; fol
     const gone = unlinked.filter((path) => !existsSync(join(folder, path)));
     const tracked = gone.length > 0 ? new Set(splitZ((await git(['ls-files', '-z', '--', ...gone.map((path) => `:(literal)${path}`)])).stdout)) : new Set<string>();
     const kept = unlinked.filter((path) => !gone.includes(path) || tracked.has(path.replaceAll('\\', '/')));
-    if (kept.length === 0) return null;
-    await git(['add', '--all', ...(force ? ['--force'] : []), '--', ...kept, ...excludeLinks(links)]);
+    const saved = [...contents].filter(([path, data]) => !throughLink(path, links) && !holds(path, data));
+    if (kept.length === 0 && saved.length === 0) return null;
+    // Exit 1: a path the folder's own .gitignore ignores was left out; the others are staged.
+    if (kept.length > 0) await git(['add', '--all', ...(force ? ['--force'] : []), '--', ...kept, ...excludeLinks(links)], [0, 1]);
+    for (const [path, data] of saved) await stage(path, data);
     const staged = await git(['diff', '--cached', '--quiet'], [0, 1]);
     if (staged.exitCode === 0) return null;
     await git(['commit', '--quiet', '--no-verify', '--no-gpg-sign', '-m', message]);
@@ -388,8 +429,8 @@ export function openCheckpoints(options: { dataDir: string; suiteId: string; fol
           .map(([path, change]) => ({ path, change }))
           .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       }),
-    undo: (commit, message) => serialized(gitDir, () => undo(commit, message)),
-    commitPaths: (paths, message, options) => serialized(gitDir, () => commitPaths(paths, message, options?.force ?? false)),
+    undo: (commit, message, options) => serialized(gitDir, () => undo(commit, message, options?.keep ?? (() => false), options?.rewrite ?? new Map())),
+    commitPaths: (paths, message, options) => serialized(gitDir, () => commitPaths(paths, message, options?.force, options?.contents)),
     undoChange: (commit, message) => serialized(gitDir, () => undoChange(commit, message)),
     head: () => serialized(gitDir, head),
     readRef: (ref) =>

@@ -2,6 +2,7 @@ import { loadSuite, type RunRecord } from '@halfdesk/suite';
 import { DEFAULT_WORKFLOW } from '@halfdesk/types';
 import { driveAction } from '../actions/run';
 import type { Checkpoints } from '../suites/checkpoints';
+import { flushPendingWrites } from '../suites/edit/batch';
 import { connectFirst } from './connect';
 import { guarded, holdAtStart } from './hold';
 import { checkpointsOf, newLive, problemText, type Live, type RunKit } from './kit';
@@ -74,6 +75,8 @@ async function drive(kit: RunKit, record: RunRecord, state: Live, prepare?: (che
   else if (solo) outcome = await driveSolo(kit, record, state, suite, item, solo);
   else throw new Error('This run has nothing to run.');
 
+  // What a dashboard saved meanwhile becomes a change of its own, so undoing the run leaves it.
+  if (!state.closing) await flushPendingWrites(record.suiteId);
   if (outcome === 'stopped') {
     // On shutdown the record stays as it is: a gate wait survives, a running step becomes "stopped" at startup.
     // A held run stays `running` with `held` saved, for the scheduler to continue. A run stopped before a gate because

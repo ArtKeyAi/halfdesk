@@ -108,6 +108,7 @@ function RunRow({
             {formatAgo(run.startedAt, now).replace(/^on /, '')}
           </time>
         </p>
+        {undone && run.error && <p className="mt-0.5 text-caption text-fg-secondary [overflow-wrap:anywhere]">{run.error}</p>}
         {undoable && <UndoRun className="mt-2" suiteId={suiteId} run={run} onUndone={onRun} />}
       </div>
     </li>

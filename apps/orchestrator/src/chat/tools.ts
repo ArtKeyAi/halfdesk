@@ -189,7 +189,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'runs.undo',
     description:
-      `Undoes a suite's run that can be undone (only suiteId is needed; runId names one from runs_list): its changes to the folder and its record changes are reverted. Runs undo newest first: the one that can be undone is the newest that changed files or records (canUndo in runs_list), and a later run that changed nothing doesn't stand in the way. Nothing is undone while a run is going. Don't ask first: ${MAY_ASK} A card also names what the undo can't take back (a message sent, a post published). When no run can be undone, it says why.`,
+      `Undoes a suite's run that can be undone (only suiteId is needed; runId names one from runs_list): its changes to the folder and its record changes are reverted. What the user changed themself while it ran stays: the undone run's error says what, so tell them. Runs undo newest first: the one that can be undone is the newest that changed files or records (canUndo in runs_list), and a later run that changed nothing doesn't stand in the way. Nothing is undone while a run is going. Don't ask first: ${MAY_ASK} A card also names what the undo can't take back (a message sent, a post published). When no run can be undone, it says why.`,
   },
   { method: 'runs.estimate', description: "The expected tokens, cost and time of each workflow's next run: the average of its last five completed runs, timed by the minutes each was going (not while stopped or the app was closed). The cost is at API prices: a subscription counts it toward the plan's usage limits instead of charging it." },
   {

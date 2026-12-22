@@ -97,8 +97,11 @@ export function actionTools(suite: Suite, ctx: ServiceContext, run?: ActionTools
       // Started by the run's starter, so a dashboard's run stays a dashboard's (no reserved keys until a gate is approved).
       const caller = { by: record.startedBy ?? 'host', ...(dashboardStarted(record) ? { fromDashboard: true } : {}) };
       const prepared = await prepareAction(ctx, { suiteId: record.suiteId, name: action.name, inputs, record: null, origin: 'agent', runId: record.id, caller, approveAll: approvesEverything(record) });
-      if (prepared.quick) return replyOf(ctx, await runQuick(ctx, record.suiteId, prepared));
-      return stepReply(await callInRun(kit, record, prepared.suite, { name: action.name, inputs: prepared.inputs, stepId: run.stepId ?? ORCHESTRATOR_ID }));
+      const stepId = run.stepId ?? ORCHESTRATOR_ID;
+      if (prepared.quick) {
+        return replyOf(ctx, await runQuick(ctx, record.suiteId, prepared, (changes) => kit.records.applyChanges(record.suiteId, changes, { kind: 'script', runId: record.id, stepId }, record)));
+      }
+      return stepReply(await callInRun(kit, record, prepared.suite, { name: action.name, inputs: prepared.inputs, stepId }));
     };
     return {
       name,

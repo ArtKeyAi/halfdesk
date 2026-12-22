@@ -18,6 +18,11 @@ export function isLogPath(path: string): boolean {
   return LOG_PATH.test(path.replaceAll('\\', '/'));
 }
 
+/** A log of edits made outside runs: yours, never a run's. */
+export function isEditsLog(path: string): boolean {
+  return isLogPath(path) && path.replaceAll('\\', '/').split('/').at(-1)!.startsWith('edits-');
+}
+
 /** The collection a log belongs to, or null when the path isn't a log. */
 export function collectionOfPath(path: string): string | null {
   return LOG_PATH.exec(path.replaceAll('\\', '/'))?.[1] ?? null;

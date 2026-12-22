@@ -143,6 +143,26 @@ describe('checkpoints', () => {
     expect(revertInProgress()).toBe(false);
   });
 
+  it('commits files as they were saved while a run has changed them since, and an undo of the run brings those back', async () => {
+    write('notes.md', 'at first');
+    write('drop.md', 'at first');
+    const checkpoints = openCheckpoints({ dataDir, suiteId: SUITE, folder });
+    await checkpoints.ensureRepo();
+    // Saved, saved new and deleted by the user; the run wrote all three again before the commit.
+    for (const path of ['notes.md', 'new file.md', 'drop.md']) write(path, 'the run');
+    const contents = new Map([['notes.md', Buffer.from('yours')], ['new file.md', Buffer.from('yours too')], ['drop.md', null]]);
+    const saved = (await checkpoints.commitPaths([...contents.keys()], 'Dashboard edits', { contents })) as string;
+    expect((await checkpoints.blob(saved, 'notes.md')).toString()).toBe('yours');
+    expect(readFileSync(join(folder, 'notes.md'), 'utf8')).toBe('the run');
+
+    write('mine.log', 'yours');
+    const run = (await checkpoints.checkpoint('Run 1')) as string;
+    expect(await checkpoints.undo(run, 'Undo run 1', { keep: (path) => path === 'mine.log' })).not.toBeNull();
+    expect(['notes.md', 'new file.md', 'mine.log'].map((path) => readFileSync(join(folder, path), 'utf8'))).toEqual(['yours', 'yours too', 'yours']);
+    expect(existsSync(join(folder, 'drop.md'))).toBe(false);
+    expect(revertInProgress()).toBe(false);
+  });
+
   it('refuses to undo an app edit when a pending edit touches the same file', async () => {
     write('preferences.md', 'calm\n');
     const checkpoints = openCheckpoints({ dataDir, suiteId: SUITE, folder });

@@ -2,6 +2,7 @@ import type { InputField, RecordAuthor, RecordFields } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import {
   checkFields,
+  editedRows,
   editsLogPath,
   foldLogs,
   historyOf,
@@ -12,6 +13,7 @@ import {
   rowId,
   runLogPath,
   snapshotLines,
+  undoneRunLog,
   type CollectionSpec,
   type LogFile,
 } from '.';
@@ -144,6 +146,29 @@ describe('records', () => {
       ['a', { term: 'seo', rank: 5, live: true }],
     ]);
     expect(withoutRun1.map((row) => [row.id, row.fields])).toEqual([['a', { term: 'seo', rank: 9, live: true }]]);
+  });
+
+  it('leaves nothing of an undone run’s log, except the lines a row it made needs because you changed it since', () => {
+    const lines = {
+      made: upsert(2, 'made', { term: 'seo', rank: 1 }, step('run00001')),
+      again: upsert(4, 'made', { rank: 2 }, step('run00001')),
+      late: upsert(8, 'made', { rank: 9 }, step('run00001')),
+      other: upsert(3, 'other', { term: 'ads' }, step('run00001')),
+      mine: upsert(5, 'mine', { rank: 5 }, step('run00001')),
+      removed: upsert(5, 'removed', { term: 'gone' }, step('run00001')),
+    };
+    const run = file(runLogPath('keywords', 1, 'run00001'), ...Object.values(lines));
+    const yours = edits(upsert(1, 'mine', { term: 'maps', rank: 1 }), upsert(6, 'mine', { live: true }), upsert(6, 'made', { live: true }), upsert(6, 'removed', { rank: 3 }), remove(7, 'removed'));
+    const { text, rows } = undoneRunLog(run, [yours]);
+    expect(rows).toEqual(['made']);
+    expect(text).toBe(lines.made + lines.again);
+    const after = foldLogs(keywords, [yours, { path: run.path, text: text! }]).rows;
+    expect(Object.fromEntries(after.map((row) => [row.id, row.fields]))).toEqual({
+      made: { term: 'seo', rank: 2, live: true },
+      mine: { term: 'maps', rank: 1, live: true },
+    });
+    expect(undoneRunLog(run, [])).toEqual({ text: null, rows: [] });
+    expect(editedRows([run, yours], 6, 6)).toEqual(['mine', 'made', 'removed']);
   });
 
   it('takes a keyed row’s id from its key field', () => {

@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { type Compiler, existingPath, importFiles, readParameters, summarize } from '@halfdesk/host';
 import { isDashboardReview, type ChangeAuthor, type EditJob, type SuiteChange, type SuiteDetail } from '@halfdesk/types';
 import { listChanges, recordChange, undoChange, type NewChange } from '../changes';
@@ -165,9 +166,11 @@ export function createDashboardService(
 
   // A dashboard's files.write and files.delete, committed as one change once its writes pause, or before an edit job
   // starts and when the app closes. Paths a run's checkpoint took meanwhile commit nothing, and make no change.
-  const writes = createWriteBatch(async (suiteId, paths) => {
+  const writes = createWriteBatch(async (suiteId, saved) => {
     const checkpoints = await internals.checkpoints(suiteId);
-    const commit = await checkpoints.commitPaths(paths, 'Dashboard edits');
+    const paths = [...saved.keys()];
+    const contents = new Map([...saved].flatMap(([path, data]) => (data === undefined ? [] : [[path, data] as const])));
+    const commit = await checkpoints.commitPaths(paths, 'Dashboard edits', { contents });
     if (!commit) return;
     await internals.recordChange(suiteId, { kind: 'dashboardFiles', by: 'dashboard', summary: writesSummary(paths), request: null, commit });
   }, options.writeDelayMs ?? DASHBOARD_WRITE_DELAY_MS);
@@ -181,12 +184,15 @@ export function createDashboardService(
     return edits.start(...args);
   };
 
-  /** A file the dashboard wrote, deleted or imported (its path in the folder): committed with its writes, and listed again. */
-  const dashboardWrote = (suiteId: string, path: string) => {
-    const relative = path.replaceAll('\\', '/');
+  /**
+   * A file the dashboard wrote, deleted or imported (its path in the folder): committed with its writes, and listed
+   * again. `data`: what it wrote, or null for a deletion.
+   */
+  const dashboardWrote = (suiteId: string, path: string, data?: Buffer | null) => {
+    const relative = posix.normalize(path.replaceAll('\\', '/'));
     // The app's own write: the chat's after-turn sweep leaves it alone.
     noteAppWrite(suiteId, [relative]);
-    writes.add(suiteId, relative);
+    writes.add(suiteId, relative, data);
     frames.send(suiteId, { type: 'changed', what: 'files' });
     // suite.yaml may now differ from the pinned safety settings: the app reads them again and shows its card.
     if (relative.toLowerCase() === 'suite.yaml') emitSuites();

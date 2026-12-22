@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { appendLog, readCollectionFiles, runLogFiles } from '@halfdesk/host';
 import {
   checkFields,
+  editedRows,
   editsLogPath,
   foldLogs,
   historyOf,
@@ -14,6 +13,7 @@ import {
   recordsInText,
   rowId,
   runLogPath,
+  undoneRunLog,
   type CollectionSpec,
   type LogFile,
   type RecordChange,
@@ -300,16 +300,24 @@ export function createRecords({ context, entry, now = Date.now }: { context: Ser
   }
 
   /**
-   * Removes one run's own logs, so its record changes fold away (D7: undo removes a run's log). Returns the removed
-   * paths, for the caller's commit. Runs through the write queue, so no write lands halfway.
+   * What undoing a run does to its own logs (D7: undo removes a run's log, so its record changes fold away): each path
+   * with the text that stays in it, null for none (`undoneRunLog`: a row it made that you changed since stays as you
+   * left it). `yours`: the rows you changed between `from` and `to`, and the ones that stay, by collection title.
+   * A suite that doesn't load keeps nothing.
    */
-  function removeRunLogs(suiteId: string, run: RunRef): Promise<string[]> {
-    return serialized(suiteId, async () => {
-      const { folder } = entry(suiteId);
-      const paths = runLogFiles(folder, run.number, run.id);
-      for (const path of paths) rmSync(join(folder, ...path.split('/')), { force: true });
-      return paths;
+  async function undoPlan(suiteId: string, run: RunRef, from: number, to: number): Promise<{ logs: Map<string, string | null>; yours: Array<{ title: string; rows: string[] }> }> {
+    const { folder } = entry(suiteId);
+    const logs = new Map<string, string | null>(runLogFiles(folder, run.number, run.id).map((path) => [path, null]));
+    const { specs } = await collectionsOf(suiteId).catch(() => ({ specs: [] as CollectionSpec[] }));
+    const yours = specs.flatMap((spec) => {
+      const files = readCollectionFiles(folder, spec).files;
+      const log = files.find((file) => logs.has(file.path));
+      const kept = log ? undoneRunLog(log, files.filter((file) => file !== log)) : { text: null, rows: [] };
+      if (log) logs.set(log.path, kept.text);
+      const rows = [...new Set([...editedRows(files, from, to), ...kept.rows])];
+      return rows.length > 0 ? [{ title: spec.title, rows }] : [];
     });
+    return { logs, yours };
   }
 
   return {
@@ -318,7 +326,9 @@ export function createRecords({ context, entry, now = Date.now }: { context: Ser
     writeOutcome: (suiteId: string, runId: string, fields: RecordFields, by: RecordAuthor) =>
       write(suiteId, OUTCOMES_COLLECTION, { op: 'upsert', id: runId, fields }, by, null, true),
     applyChanges,
-    removeRunLogs,
+    undoPlan,
+    /** Runs `task` with no record write in between, so none lands halfway through an undo. */
+    hold: serialized,
     rowOf,
     scriptInput,
     tools,

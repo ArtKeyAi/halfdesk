@@ -151,8 +151,11 @@ export function toolOutput(result: unknown): { output: unknown; error: string | 
 export type Quick = Extract<ActionResult, { kind: 'quick' }>;
 const failed = (error: string, summary: string | null = null, output: unknown = null): Quick => ({ kind: 'quick', ok: false, summary, output, records: 0, error });
 
-/** A quick script action: run inline with no run; its record changes go straight to the day's edits log. */
-async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, action: SuiteAction, effective: EffectiveSafety, args: string[], caller: CallOrigin, suiteId: string, secrets: Secrets): Promise<Quick> {
+/** Applies a quick action's record changes; returns why any were skipped. */
+export type ApplyChanges = (changes: RecordChange[]) => Promise<string[]>;
+
+/** A quick script action: run inline with no run. Its record changes go where `apply` puts them. */
+async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, action: SuiteAction, effective: EffectiveSafety, args: string[], apply: ApplyChanges, suiteId: string, secrets: Secrets): Promise<Quick> {
   // A quick action is never gated, so it holds no reserved key: every one is withheld.
   const withheld = withheldFor({ keys: effective.reservedKeys, servers: effective.reservedServers }, { kind: 'action', name: action.name }, false).keys;
   const keys = await declaredKeyValues(suite.declares, readSetup(ctx.dataDir, suiteId), ctx.keychain, withheld);
@@ -183,7 +186,7 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
       ...(helper ? { clock: helper.setClock } : {}),
     });
     if (result.status !== 'ok') return failed(result.error ?? 'The action was stopped.', result.summary, result.output);
-    const skipped = [...result.problems, ...(await applyToEditsLog(ctx, suiteId, result.changes, caller))];
+    const skipped = [...result.problems, ...(await apply(result.changes))];
     const applied = result.changes.length - (skipped.length - result.problems.length);
     const note = skipped.length > 0 ? `${skipped.length} record ${skipped.length === 1 ? 'change was' : 'changes were'} skipped: ${skipped.join('; ')}` : null;
     const summary = note && result.summary ? `${result.summary} (${note})` : (note ?? result.summary);
@@ -273,8 +276,11 @@ export async function prepareAction(ctx: ServiceContext, call: ActionCall): Prom
   return { folder, suite, action, effective, inputs, row, caller, quick: action.quick && !changed && !effective.gate(actionTarget(name)) };
 }
 
-/** A quick action, inline: no run, no checkpoint, no History entry and no undo. */
-export async function runQuick(ctx: ServiceContext, suiteId: string, prepared: PreparedAction): Promise<Quick> {
+/**
+ * A quick action, inline: no run, no checkpoint, no History entry and no undo. `apply`: an agent's call in a run puts
+ * its record changes in that run's log, so the run's undo takes them back; by default they're the caller's own edits.
+ */
+export async function runQuick(ctx: ServiceContext, suiteId: string, prepared: PreparedAction, apply?: ApplyChanges): Promise<Quick> {
   const { folder, suite, action, effective, inputs, row, caller } = prepared;
   const secrets = await secretsOf(ctx).forSuite(suiteId);
   if (action.mcp) {
@@ -282,7 +288,7 @@ export async function runQuick(ctx: ServiceContext, suiteId: string, prepared: P
     // No run: the proxy refuses a tool that its hints gate, rather than asking for it.
     return quickTool(ctx, suiteId, action.mcp, renderValue(action.mcp.args, inputs, row) as Record<string, unknown>, secrets);
   }
-  return quickScript(ctx, folder, suite, action, effective, renderArgs(action.args, inputs, row), caller, suiteId, secrets);
+  return quickScript(ctx, folder, suite, action, effective, renderArgs(action.args, inputs, row), apply ?? ((changes) => applyToEditsLog(ctx, suiteId, changes, caller)), suiteId, secrets);
 }
 
 /**

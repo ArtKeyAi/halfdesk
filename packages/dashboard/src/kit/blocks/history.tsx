@@ -170,6 +170,7 @@ function HistoryRow({
           {` · ${formatAgo(run.startedAt, now).replace(/^on /, '')}`}
           {note && ` · ${note}`}
         </span>
+        {run.status === 'undone' && run.error && <span className="block text-caption text-fg-secondary [overflow-wrap:anywhere]">{run.error}</span>}
       </span>
     </>
   );
@@ -228,7 +229,7 @@ export function UndoLastRun({ run }: { run: RunInfo }) {
       <AlertDialogContent instant={instant.instant} onEscapeKeyDown={() => instant.setInstant(true)}>
         <AlertDialogTitle>Undo “{title}”?</AlertDialogTitle>
         <AlertDialogDescription>
-          This puts back the files it changed in the suite's folder, as they were before it ran. Anything it sent or published,
+          This puts back the files it changed in the suite's folder, as they were before it ran. What you changed yourself stays. Anything it sent or published,
           such as emails or posts, can't be undone. It stays in history, marked undone.
         </AlertDialogDescription>
         {error && (

@@ -23,6 +23,7 @@ import {
 } from '../env/source-values';
 import type { HandlerGroup } from '../handlers';
 import type { SuiteInternals } from '../suites';
+import { openCheckpoints } from '../suites/checkpoints';
 import { findPackages } from '../suites/deps';
 import { noteAppWrite } from '../suites/edit/app-writes';
 import { requirementIds } from '../suites/requirements';
@@ -440,7 +441,13 @@ export function createConnect({ context, suites, homeDir = homedir(), now = Date
       written.push(...generated);
     }
     // The app's own write: a chat turn going on now doesn't sweep it into a review (M6).
-    if (written.length > 0) noteAppWrite(item.id, written);
+    if (written.length > 0) {
+      noteAppWrite(item.id, written);
+      // Committed at once: a run waiting for these files must not count them as its own.
+      const checkpoints = openCheckpoints({ dataDir, suiteId: item.id, folder: item.folder });
+      await checkpoints.ensureRepo();
+      await checkpoints.commitPaths(written, 'Files brought in from the source');
+    }
     const included: string[] = [];
     for (const wanted of asked) {
       if (existsSync(join(item.folder, ...wanted.to.split('/'))) && existsSync(join(item.folder, ...wanted.path.replaceAll('\\', '/').split('/')))) included.push(wanted.path);
