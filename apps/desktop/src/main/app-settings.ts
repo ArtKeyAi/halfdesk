@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AppTheme, UpdateSettings } from '@halfdesk/types';
 
@@ -71,8 +71,11 @@ export function registersDefaultLogin(settings: StoredSettings): boolean {
 }
 
 export function createSettingsStore(dir: string) {
+  const firstStart = !existsSync(join(dir, FILE));
   let current = readAppSettings(dir);
   return {
+    /** Nothing was ever saved here: Halfdesk's very first start with this data folder. */
+    firstStart,
     get: (): StoredSettings => current,
     update(patch: Partial<StoredSettings>): StoredSettings {
       const next = { ...current, ...patch };

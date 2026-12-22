@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const files = vi.hoisted(() => new Map<string, string>());
 vi.mock('node:fs', () => ({
+  existsSync: (path: string) => files.has(path),
   mkdirSync: () => undefined,
   readFileSync: (path: string) => {
     const text = files.get(path);

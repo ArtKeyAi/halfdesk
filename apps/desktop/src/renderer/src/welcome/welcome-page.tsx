@@ -1,18 +1,21 @@
-import { ArrowRight, Check, Import, Keyboard, ServerOff, SquareTerminal, type LucideIcon } from 'lucide-react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import type { MarketSuiteDetail } from '@halfdesk/types';
+import { ArrowRight, Check, Download, Import, Keyboard, ServerOff, SquareTerminal, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Button, cn, formatAgo, Kbd, LoadingButton, Notice } from '@halfdesk/ui';
 import { shortcutKey } from '@/components/sidebar';
 import { openShortcuts } from '@/components/shortcuts-dialog';
 import { Term } from '@/components/term';
 import { trayName } from '@/lib/api';
-import { call, useServiceRunning } from '@/lib/data';
+import { call, errorMessage, useServiceRunning } from '@/lib/data';
 import { DataScope } from '@/lib/data-scope';
 import { glossary } from '@/lib/glossary';
-import { openSuite } from '@/lib/navigate';
+import { openAppPage, openSuite } from '@/lib/navigate';
 import { requestImport } from '@/lib/rail';
 import { useHotkey } from '@/lib/use-hotkey';
+import { requestMarketSuite } from '@/market/store';
 import { StatusMark } from '@/suites/status-mark';
 import { isSetUp, type Setup } from './use-setup';
+import { forgetWaiting, useWaitingSuite } from './waiting';
 
 interface Step {
   title: string;
@@ -37,7 +40,27 @@ export function WelcomePage({ setup, onNavigate }: { setup: Setup | null; onNavi
 function Welcome({ setup, onNavigate }: { setup: Setup | null; onNavigate: (page: 'agents' | 'suites') => void }) {
   const id = useId();
   const service = useServiceRunning();
+  const waiting = useWaitingSuite(setup?.suites.length);
+  const [installError, setInstallError] = useState<string | null>(null);
+  const installing = useRef(false);
+  const install = (suite: MarketSuiteDetail) => {
+    if (installing.current) return;
+    installing.current = true;
+    setInstallError(null);
+    call('market.install', { slug: suite.slug }).then(
+      () => {
+        forgetWaiting();
+        // Its tile there shows it downloading, checking and setting up.
+        openAppPage('suites');
+      },
+      (cause: unknown) => {
+        installing.current = false;
+        setInstallError(errorMessage(cause));
+      },
+    );
+  };
   const steps = describeSteps(setup, onNavigate);
+  if (waiting) steps[1] = waitingStep(waiting, install, installError);
   const known = setup !== null;
   const next = known ? steps.findIndex((step) => !step.done) : -1;
   const complete = setup !== null && isSetUp(setup);
@@ -179,6 +202,41 @@ function useStartAtLogin(): { on: boolean; tray: boolean } {
     );
   }, []);
   return login;
+}
+
+/** The second step while a suite waits: the one the person came for, in place of the general Import. */
+function waitingStep(suite: MarketSuiteDetail, install: (suite: MarketSuiteDetail) => void, error: string | null): Step {
+  const link = 'rounded-xs text-fg underline underline-offset-2 hover:text-fg-secondary';
+  return {
+    title: `${suite.name} is waiting`,
+    done: false,
+    text: (
+      <>
+        {suite.tagline}
+        <span className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+          <button
+            type="button"
+            className={link}
+            onClick={() => {
+              requestMarketSuite(suite.slug);
+              openAppPage('market');
+            }}
+          >
+            See its page
+          </button>
+          <button type="button" className={link} onClick={forgetWaiting}>
+            Not now
+          </button>
+        </span>
+        {error && (
+          <span role="alert" className="mt-1.5 block text-fg">
+            {error}
+          </span>
+        )}
+      </>
+    ),
+    action: { label: 'Install', icon: Download, key: 'I', run: () => install(suite) },
+  };
 }
 
 /** The three steps, from what the app knows; before it knows (null), each reads as not done, without its button. */

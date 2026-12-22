@@ -117,8 +117,12 @@ export const appEvents = {
   'orchestrator.status': OrchestratorStatus,
   /** M8: the app's update status changed (a check, the download's progress, ready to restart). */
   'app.updates': UpdateStatus,
-  /** M8: a `halfdesk://suite/<slug>` link was opened (from the website): show that suite's marketplace page. Never installs. */
-  'market.open': z.object({ slug: MarketSlug }),
+  /**
+   * M8: a `halfdesk://suite/<slug>` link was opened (from the website): show that suite's marketplace page. Never installs.
+   * `fromDownload`: the suite comes from the name of the file Halfdesk was downloaded as, so an unknown one is dropped
+   * without a word.
+   */
+  'market.open': z.object({ slug: MarketSlug, fromDownload: z.boolean().optional() }),
   /** M8b: a `halfdesk://dev?folder=<path>` link (from `halfdesk open`): asks the user first; nothing imports or watches until they confirm. */
   'dev.open': z.object({ folder: z.string() }),
   ...orchestratorEvents,

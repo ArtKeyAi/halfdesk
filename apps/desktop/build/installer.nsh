@@ -1,3 +1,19 @@
+; halfdesk.io/add/<slug> names the download after its suite (Halfdesk-Setup-0.1.5-x64+seo-studio.exe). The installer leaves
+; its own file name beside Halfdesk.exe, and the app's next start reads the suite from it, deletes it and opens that
+; suite's Marketplace page (src/main/downloaded-as.ts). An update leaves none. Every name goes through as it is: the app
+; decides what counts.
+!macro leaveFileName FOLDER
+  Push $R0
+  ClearErrors
+  FileOpen $R0 "${FOLDER}\downloaded-as.txt" w
+  ${ifNot} ${Errors}
+    FileWrite $R0 "$EXEFILE"
+    FileClose $R0
+  ${endIf}
+  ClearErrors
+  Pop $R0
+!macroend
+
 ; M12: Halfdesk's browser extension pairs with the app through a native messaging host (io.halfdesk.browser). The
 ; installer registers it for this user under Chrome's key and Edge's, pointing at the manifests and wrappers made at
 ; build time in resources\orchestrator\browser-host (their paths are relative to the manifest, which the browsers allow
@@ -20,6 +36,8 @@
       WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
     ${endIf}
     ClearErrors
+  ${else}
+    !insertmacro leaveFileName "$INSTDIR"
   ${endIf}
   ; SHCNE_ASSOCCHANGED (0x08000000), SHCNF_IDLIST (0)
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'

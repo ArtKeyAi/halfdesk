@@ -12,7 +12,7 @@ import { pages, RAIL_WIDTH, settingsPage, shortcutKey, Sidebar, SIDEBAR_WIDTH, w
 import { TopBar } from '@/components/top-bar';
 import { Button, cn, Kbd, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@halfdesk/ui';
 import { EnvironmentPage } from '@/environment/environment-page';
-import { listen, useDataMode } from '@/lib/data';
+import { call, listen, useDataMode } from '@/lib/data';
 import { MarketPage } from '@/market/market-page';
 import { requestMarketSuite } from '@/market/store';
 import { whenLeaving } from '@/lib/leave-guard';
@@ -26,6 +26,7 @@ import { SchedulesPage } from '@/schedules/schedules-page';
 import { SettingsPage } from '@/settings/settings-page';
 import { hideWelcome, rememberWelcome, seenWelcome, welcomeHidden } from '@/welcome/prefs';
 import { isSetUp, useSetup } from '@/welcome/use-setup';
+import { forgetWaiting, keepWaiting } from '@/welcome/waiting';
 import { WelcomePage } from '@/welcome/welcome-page';
 
 /** The window: sidebar and top bar in `bg-subtle` around the work area in `bg` (DESIGN.md "The shell"). */
@@ -34,6 +35,12 @@ export function App() {
   const [firstRun] = useState(() => !seenWelcome());
   const [page, setPage] = useState<Page>(firstRun ? 'welcome' : 'suites');
   const setup = useSetup();
+  const setupNow = useRef(setup);
+  setupNow.current = setup;
+  // Nothing waits once a first run is done: the suite's page is all a link needs.
+  useEffect(() => {
+    if (setup && isSetUp(setup)) forgetWaiting();
+  }, [setup]);
   const [welcomeOff, setWelcomeOff] = useState(welcomeHidden);
   const navigated = useRef(false);
   const current = useRef(page);
@@ -64,10 +71,31 @@ export function App() {
     () =>
       listen((event) => {
         if (event.name === 'welcome.show') navigateRef.current('welcome');
-        // M8: a `halfdesk://suite/<slug>` link shows that suite's marketplace page; nothing installs.
+        // M8: a `halfdesk://suite/<slug>` link shows that suite's marketplace page; nothing installs. The Welcome page
+        // keeps it waiting for someone who still has to connect an agent.
         if (event.name === 'market.open') {
-          requestMarketSuite(event.payload.slug);
-          navigateRef.current('market');
+          const { slug, fromDownload } = event.payload;
+          const keep = () => {
+            if (!setupNow.current || !isSetUp(setupNow.current)) keepWaiting(slug);
+          };
+          const open = () => {
+            keep();
+            requestMarketSuite(slug);
+            navigateRef.current('market');
+          };
+          if (!fromDownload) open();
+          // From a file's name, which can say anything: only a suite that's listed and not here yet, and never over
+          // something the person already started doing.
+          else {
+            call('market.suite', { slug }).then(
+              (found) => {
+                if (found.installed) return;
+                if (navigated.current) keep();
+                else open();
+              },
+              () => {},
+            );
+          }
         }
         // M8b: the chat's `dev.show` opens the suite's dashboard on its Developer panel.
         if (event.name === 'dev.show') {

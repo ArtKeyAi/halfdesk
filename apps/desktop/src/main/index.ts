@@ -6,6 +6,7 @@ import { createSettingsStore, registersDefaultLogin, startsAtLogin } from './app
 import { createBackground, type Background } from './background';
 import { dashboardHandlers, registerDashboardScheme, startDashboards } from './dashboard';
 import { DEEP_LINK_SCHEME, deepLinkFromArgv, parseDeepLink, type DeepLink } from './deep-link';
+import { takeDownloadedSuite } from './downloaded-as';
 import { fileHandlers, suitesDir } from './files';
 import { createTransfer } from './transfer';
 import { createIconImages } from './icon-render';
@@ -116,13 +117,16 @@ let answerSettings: ((request: AppSettingsRequest) => Promise<void>) | null = nu
 // a `halfdesk://dev?folder=` link (from `halfdesk open`) asks the user whether to open that folder in developer
 // mode. A window that is still loading gets it once its page is up. Nothing installs, imports or watches from a link.
 let pendingLink: DeepLink | null = null;
-const openLink = (link: DeepLink) => {
-  windows.showMain();
+const whenLoaded = (send: () => void) => {
   const main = windows.all()[0];
-  const send = () =>
-    windows.broadcast(link.kind === 'market' ? { name: 'market.open', payload: { slug: link.slug } } : { name: 'dev.open', payload: { folder: link.folder } });
   if (main?.webContents.isLoading()) main.webContents.once('did-finish-load', () => setTimeout(send, 1_000));
   else send();
+};
+const openLink = (link: DeepLink) => {
+  windows.showMain();
+  whenLoaded(() =>
+    windows.broadcast(link.kind === 'market' ? { name: 'market.open', payload: { slug: link.slug } } : { name: 'dev.open', payload: { folder: link.folder } }),
+  );
 };
 // macOS sends links as `open-url`, from the first launch on, so it listens before the app is ready.
 app.on('open-url', (event, url) => {
@@ -288,6 +292,11 @@ if (updateSelfTest) {
     const link = pendingLink ?? deepLinkFromArgv(process.argv);
     pendingLink = null;
     if (link) openLink(link);
+    else if (!launchSuite && !startsHidden(process.argv)) {
+      // The first start of a new download that was made for a suite (halfdesk.io/add/<slug>).
+      const slug = takeDownloadedSuite({ platform: process.platform, program: launchTarget(), firstStart: settings.firstStart });
+      if (slug) whenLoaded(() => windows.broadcast({ name: 'market.open', payload: { slug, fromDownload: true } }));
+    }
 
     app.on('activate', () => {
       if (windows.all().length === 0) windows.showMain();
