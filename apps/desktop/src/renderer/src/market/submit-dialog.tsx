@@ -336,7 +336,7 @@ function SubmitForm({
           <p className="text-caption text-fg-tertiary">Markdown, started from suite.yaml’s description. Raw HTML and images in it are never shown.</p>
         </div>
 
-        <Field id={`${id}-changelog`} label="What’s new" hint="Shown with this version on its page, and in the update review.">
+        <Field id={`${id}-changelog`} label="What’s new" hint="Shown with this version on its page.">
           <Textarea id={`${id}-changelog`} dir="auto" value={changelog} maxLength={5000} onChange={(event) => setChangelog(event.target.value)} className="min-h-20" />
         </Field>
 
