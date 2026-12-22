@@ -1,12 +1,14 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  checkWouldInterrupt,
   compareVersions,
   DEFAULT_UPDATE_SETTINGS,
   feedFile,
   feedOffersNothing,
   feedUrl,
   initialStatus,
+  installErrorText,
   launchEnv,
   mayUseTestServer,
   NO_SERVER,
@@ -99,6 +101,21 @@ describe('status from updater events', () => {
     const failed = run([{ type: 'checking' }, { type: 'available', update }, { type: 'progress', percent: 10 }, { type: 'error', message: 'Broke' }]);
     expect(failed).toMatchObject({ phase: 'error', version: '0.9.1', message: 'Broke', percent: null, lastChecked: 1001 });
     expect(run([{ type: 'checking' }, { type: 'none' }])).toMatchObject({ phase: 'idle', version: null, lastChecked: 1001 });
+  });
+
+  it('stays ready when the install fails, so Restart tries again, and says why in words', () => {
+    const ready = run([{ type: 'checking' }, { type: 'available', update }, { type: 'downloaded' }]);
+    const message = installErrorText(new Error('Command pkexec exited with code 126'));
+    expect(message).toMatch(/needs your password/);
+    const refused = nextStatus(ready, { type: 'installFailed', message }, 3000);
+    expect(refused).toMatchObject({ phase: 'ready', version: '0.9.1', percent: 100, message });
+    expect(checkWouldInterrupt(refused)).toBe(true);
+  });
+
+  it('tells a password that was not given from an installer or a folder that refused', () => {
+    expect(installErrorText(new Error('Command pkexec exited with code 100'))).toMatch(/package installer/);
+    expect(installErrorText(new Error("EACCES: permission denied, unlink '/opt/Halfdesk.AppImage'"))).toMatch(/can't replace its own file/);
+    expect(installErrorText(new Error('Something else'))).toBe('Something else');
   });
 
   it('stays unsupported', () => {

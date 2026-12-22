@@ -15,6 +15,7 @@ import {
   feedUrl,
   FIRST_CHECK_MS,
   initialStatus,
+  installErrorText,
   needsManualDownload,
   nextStatus,
   readFeed,
@@ -101,8 +102,9 @@ export function prepareUpdater(feed: string): AppUpdater {
   const updater = autoUpdater;
   updater.autoDownload = false;
   // A download the user chose also installs when they quit Halfdesk (silently, once the orchestrator has stopped),
-  // not only on "Restart to update". The self-test turns it off.
-  updater.autoInstallOnAppQuit = true;
+  // not only on "Restart to update". Not the .deb: it installs as root, so quitting would ask for the password with no
+  // word on why. The self-test turns it off.
+  updater.autoInstallOnAppQuit = linuxPackage() !== 'deb';
   updater.allowDowngrade = false;
   // A development run with a server override checks against it (it never installs).
   updater.forceDevUpdateConfig = !app.isPackaged;
@@ -139,6 +141,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   let status = initialStatus(app.getVersion(), deps.settings.get().updates, unsupported);
   let updater: AppUpdater | null = null;
   let checking: Promise<UpdateStatus> | null = null;
+  /** Linux, from "Restart to update" to the quit: an error then is the install's, and the download stays ready. */
+  let installing = false;
   let firstTimer: ReturnType<typeof setTimeout> | undefined;
   let everyTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -167,7 +171,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     });
     made.on('update-downloaded', () => apply({ type: 'downloaded' }));
     made.on('appimage-filename-updated', deps.appImageMoved);
-    made.on('error', (error: Error) => apply({ type: 'error', message: errorText(error) }));
+    made.on('error', (error: Error) =>
+      apply(installing ? { type: 'installFailed', message: installErrorText(error) } : { type: 'error', message: errorText(error) }),
+    );
     updater = made;
     return made;
   }
@@ -259,10 +265,17 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     const made = get();
     await deps.prepareQuit();
     // A failure to start the installer comes back as an error event, and the app keeps running.
-    const failed = () => deps.cancelQuit();
+    installing = linux !== null;
+    const failed = () => {
+      installing = false;
+      deps.cancelQuit();
+    };
     made.once('error', failed);
     made.quitAndInstall(true, true);
-    setTimeout(() => made.off('error', failed), 10_000);
+    setTimeout(() => {
+      installing = false;
+      made.off('error', failed);
+    }, 10_000);
   }
 
   function schedule(): void {

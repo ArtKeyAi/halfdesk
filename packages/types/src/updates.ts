@@ -50,7 +50,7 @@ export const UpdateStatus = z.object({
    * installer's https URL, which Download opens in the browser instead.
    */
   manualUrl: z.string().nullable(),
-  /** Why the phase is `unsupported` or `error`, in words. */
+  /** Why the phase is `unsupported` or `error`, or why a `ready` update didn't install, in words. */
   message: z.string().max(2000).nullable(),
   lastChecked: z.number().nullable(),
   settings: UpdateSettings,

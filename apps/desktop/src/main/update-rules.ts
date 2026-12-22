@@ -218,6 +218,22 @@ export function errorText(error: unknown): string {
   return clip(line, MESSAGE_MAX);
 }
 
+/**
+ * Linux: why "Restart to update" didn't install, in words. The .deb installs as root through pkexec (or sudo), which
+ * fails when the password isn't given; an AppImage can't replace itself in a folder the user can't write to.
+ */
+export function installErrorText(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const code = /\b(?:pkexec|sudo|gksudo|kdesudo|beesu) exited with code (\d+)/.exec(raw)?.[1];
+  // electron-updater ends with apt-get, whose own failures are 100. Any other code comes from the password prompt.
+  if (code === '100') return "The system's package installer couldn't install the update. Restart to try again, or install the new version from the website.";
+  if (code) return "Installing the update needs your password, and it wasn't given, so nothing changed. Restart to try again, or install the new version from the website.";
+  if (/\b(EACCES|EPERM|EROFS)\b/.test(raw)) {
+    return "Halfdesk can't replace its own file in this folder, so nothing changed. Move it to a folder you own, or install the new version from the website.";
+  }
+  return errorText(error);
+}
+
 /** What the updater reports, in the order it happens. */
 export type UpdaterEvent =
   | { type: 'checking' }
@@ -225,7 +241,9 @@ export type UpdaterEvent =
   | { type: 'none' }
   | { type: 'progress'; percent: number }
   | { type: 'downloaded' }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** "Restart to update" didn't install. The download is still there, so the update stays ready. */
+  | { type: 'installFailed'; message: string };
 
 /** The status before anything happened. */
 export function initialStatus(currentVersion: string, settings: UpdateSettings, unsupported: string | null): UpdateStatus {
@@ -260,6 +278,8 @@ export function nextStatus(status: UpdateStatus, event: UpdaterEvent, now: numbe
       return { ...status, phase: 'downloading', percent: Math.min(100, Math.max(0, Math.floor(event.percent))), message: null };
     case 'downloaded':
       return { ...status, phase: 'ready', percent: 100, message: null };
+    case 'installFailed':
+      return { ...status, phase: 'ready', percent: 100, message: clip(event.message, MESSAGE_MAX) };
     case 'error':
       return {
         ...status,

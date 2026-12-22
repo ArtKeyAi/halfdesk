@@ -31,7 +31,8 @@ function noticeFor(status: UpdateStatus): Notice | null {
     case 'downloading':
       return { label: 'Downloading update', detail: `${status.percent ?? 0}%`, icon: Download, percent: status.percent ?? 0, onClick: openUpdateDialog };
     case 'ready':
-      return { label: 'Restart to update', detail: version, icon: RotateCw, percent: null, onClick: () => void restartToUpdate() };
+      // After an install that failed, the dialog says why before it's tried again.
+      return { label: 'Restart to update', detail: version, icon: RotateCw, percent: null, onClick: status.message ? openUpdateDialog : () => void restartToUpdate() };
     default:
       return null;
   }

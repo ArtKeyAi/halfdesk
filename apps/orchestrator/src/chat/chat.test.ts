@@ -657,7 +657,7 @@ describe('chat, M6: schedules, rules, outcomes and reviewed edits', () => {
       ].join('\n'),
     });
     expect(await fake.tool('updates_download').run({}, signal)).toBe(CONFIRM_REPLY);
-    expect(cards().at(-1)).toMatchObject({ title: 'Download Halfdesk 0.9.1 (120 MB)', detail: 'Downloads in the background. It installs when Halfdesk restarts or quits.' });
+    expect(cards().at(-1)).toMatchObject({ title: 'Download Halfdesk 0.9.1 (120 MB)', detail: expect.stringMatching(/^Downloads in the background\. It installs when Halfdesk restarts/) });
     // Settings ask only when something changes.
     await fake.tool('updates_set_settings').run({ channel: 'stable', autoCheck: true }, signal);
     expect(await fake.tool('updates_set_settings').run({ channel: 'beta' }, signal)).toBe(CONFIRM_REPLY);

@@ -71,6 +71,9 @@ import { clientName } from '../agent-access/connect';
 export type Method = MethodName<OrchestratorApi>;
 export type Call = (method: Method, params: unknown) => Promise<unknown>;
 
+/** The .deb installs an update only on a restart: it asks for the user's password (main/updater.ts). */
+const UPDATE_INSTALLS = process.platform === 'linux' && !process.env['APPIMAGE'] ? 'when Halfdesk restarts' : 'when Halfdesk restarts or quits';
+
 /** M9: what the agent reads about a call that may show a confirm card, as the user's ask level decides. */
 const MAY_ASK = "Depending on the user's ask level it runs at once (the chat shows it done) or waits for their click on a confirm card; the result says which.";
 
@@ -294,7 +297,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   { method: 'updates.check', description: 'Checks for a newer Halfdesk now. Nothing downloads until updates_download.' },
   {
     method: 'updates.download',
-    description: `Downloads the newer Halfdesk in the background; it installs when Halfdesk restarts or quits (on macOS without signing, opens its download page instead). ${MAY_ASK}`,
+    description: `Downloads the newer Halfdesk in the background; it installs ${UPDATE_INSTALLS} (on macOS without signing, opens its download page instead). ${MAY_ASK}`,
   },
   { method: 'updates.install', description: `Restarts Halfdesk into the downloaded update; a card names the active runs. ${MAY_ASK}` },
   { method: 'updates.setSettings', description: `Turns automatic update checks on or off (autoCheck) and picks the channel (stable or beta). ${MAY_ASK}` },
@@ -884,7 +887,7 @@ export async function confirmFor(method: Method, params: unknown, call: Call, fr
       const version = status?.version ? ` ${status.version}` : '';
       if (status?.manualUrl) return { title: `Open the download page for Halfdesk${version}`, detail: 'Opens it in your browser; you install it yourself.' };
       const size = status?.bytes ? ` (${Math.max(1, Math.round(status.bytes / 1_000_000))} MB)` : '';
-      return { title: `Download Halfdesk${version}${size}`, detail: 'Downloads in the background. It installs when Halfdesk restarts or quits.' };
+      return { title: `Download Halfdesk${version}${size}`, detail: `Downloads in the background. It installs ${UPDATE_INSTALLS}.` };
     }
     case 'updates.setSettings': {
       const before = ((await call('updates.status', {}).catch(() => null)) as Partial<UpdateStatus> | null)?.settings;

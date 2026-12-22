@@ -127,7 +127,7 @@ function Standing({ status }: { status: UpdateStatus }) {
   return (
     <div className="min-w-0 flex-1">
       <p className="flex items-center gap-2 text-body font-medium text-fg tabular-nums">
-        {status.phase === 'error' && <StatusDot tone="failed" />}
+        {(status.phase === 'error' || (status.phase === 'ready' && status.message)) && <StatusDot tone="failed" />}
         <span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
       </p>
       {detail && <p className="mt-0.5 max-h-24 overflow-y-auto text-caption text-fg-secondary tabular-nums [overflow-wrap:anywhere]">{detail}</p>}
@@ -154,7 +154,8 @@ function standing(status: UpdateStatus): { title: string; detail: string | null 
     case 'downloading':
       return { title: `Downloading ${status.version}`, detail: `${status.percent ?? 0}%${status.bytes ? ` of ${downloadSize(status.bytes)}` : ''}` };
     case 'ready':
-      return { title: `Version ${status.version} is ready`, detail: 'Restart Halfdesk to finish. It opens again by itself.' };
+      // A message here is why the last restart didn't install it.
+      return { title: `Version ${status.version} is ready`, detail: status.message ?? 'Restart Halfdesk to finish. It opens again by itself.' };
     case 'error':
       return { title: status.version ? `Version ${status.version} didn’t download` : 'Couldn’t check for updates', detail: status.message };
   }

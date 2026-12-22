@@ -57,8 +57,8 @@ export function UpdateDialog({ status }: { status: UpdateStatus | null }) {
           </>
         )}
 
-        {/* What failed: an action just now, or the update itself. One red dot, and a long reason scrolls in place. */}
-        {(error ?? (status?.phase === 'error' && !busy ? status.message : null)) && (
+        {/* What failed: an action just now, the update itself, or its install (it stays ready). One red dot, and a long reason scrolls in place. */}
+        {(error ?? ((status?.phase === 'error' || status?.phase === 'ready') && !busy ? status.message : null)) && (
           <p role="alert" className="appear mt-4 flex items-start gap-2 text-caption text-fg-secondary [overflow-wrap:anywhere]">
             <StatusDot tone="failed" className="mt-1" />
             <span className="max-h-24 min-w-0 overflow-y-auto select-text">{error ?? status?.message}</span>
