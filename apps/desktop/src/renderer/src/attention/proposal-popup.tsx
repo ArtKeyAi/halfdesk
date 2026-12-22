@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button, cn, formatAgo, formatCount, LoadingButton, Notice, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { call, errorMessage, listen, useDataMode } from '@/lib/data';
-import { summarize, type Draft } from '@/suites/inputs';
+import { oneLine, summarize, type Draft } from '@/suites/inputs';
 import { capitalize, formatFire, whenText, workflowTitle } from '@/schedules/describe';
 import { useRowLabel } from '@/schedules/use-schedules';
 import { setAside, useProposalState } from './proposals';
@@ -186,7 +186,7 @@ function Proposal({ item, position, total }: { item: AttentionItem; position: nu
             Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === 'boolean' ? v : String(v)])) as Draft,
           )
         : Object.entries(values)
-            .map(([k, v]) => `${k}: ${String(v)}`)
+            .map(([k, v]) => `${k}: ${oneLine(String(v))}`)
             .join(' · ');
 
   return (

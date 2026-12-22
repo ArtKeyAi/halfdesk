@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { actionFile, executeScript, readCollectionFiles, scrub, type Secrets } from '@halfdesk/host';
+import { actionFile, argsProblem, executeScript, readCollectionFiles, scrub, type Secrets } from '@halfdesk/host';
 import {
   checkInputs,
   foldLogs,
@@ -266,6 +266,9 @@ export async function prepareAction(ctx: ServiceContext, call: ActionCall): Prom
   if (changed && !underApproveAll(call, autoApprove)) throw new Error(ACTION_CHANGED);
   const row = await rowOf(ctx, suiteId, call.record);
   const inputs = inputsOf(action, call.inputs, row);
+  // Said before anything waits for approval: inputs its script can't take at all.
+  const problem = action.run ? argsProblem(action.run, renderArgs(action.args, inputs, row)) : null;
+  if (problem) throw new Error(problem);
   const caller = await callerOf(ctx, call);
   return { folder, suite, action, effective, inputs, row, caller, quick: action.quick && !changed && !effective.gate(actionTarget(name)) };
 }

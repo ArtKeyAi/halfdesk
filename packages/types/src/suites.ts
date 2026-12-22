@@ -674,6 +674,7 @@ export const RunInfo = z.object({
   status: RunStatus,
   agentId: AgentId,
   mode: PermissionMode,
+  /** An action run's text inputs are cut past 32,000 characters here; its script gets them whole. */
   inputs: InputValues,
   startedAt: z.number(),
   endedAt: z.number().nullable(),

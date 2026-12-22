@@ -9,6 +9,7 @@ export * from './records';
 export * from './net';
 export * from './scrub';
 export * from './script';
+export { argsProblem } from './long-args';
 export * from './bash';
 export * from './parameters';
 export * from './devlog';

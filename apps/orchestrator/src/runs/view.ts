@@ -15,7 +15,7 @@ import {
   type Suite,
   type RunRecord,
 } from '@halfdesk/suite';
-import { undoState, type CostEstimate, type RouteInfo, type RunInfo, type RunStep, type UndoFacts } from '@halfdesk/types';
+import { undoState, type CostEstimate, type InputValues, type RouteInfo, type RunInfo, type RunStep, type UndoFacts } from '@halfdesk/types';
 import { keyNeedOf } from '../actions/key-need';
 import type { ServiceContext } from '../context';
 import type { ChangedFile, Checkpoints } from '../suites/checkpoints';
@@ -28,7 +28,11 @@ import { checkpointsOf, runIsActive, type Live } from './kit';
 /** The latest messages a run shows (M5b), each cut to a length a card can show; the whole log stays on disk. */
 const MESSAGES_SHOWN = 200;
 const MESSAGE_SHOWN = 4_000;
-const clip = (text: string) => (text.length > MESSAGE_SHOWN ? `${text.slice(0, MESSAGE_SHOWN)}…` : text);
+const clip = (text: string, max = MESSAGE_SHOWN) => (text.length > max ? `${text.slice(0, max)}…` : text);
+/** An action's input can be megabytes, and a run is sent again at every change: past this it's cut. `run.json` has it whole. */
+const INPUT_SHOWN = 32_000;
+const clipInputs = (inputs: InputValues): InputValues =>
+  Object.fromEntries(Object.entries(inputs).map(([id, value]) => [id, typeof value === 'string' ? clip(value, INPUT_SHOWN) : value]));
 
 export type UndoStates = Map<string, ReturnType<typeof undoState>>;
 
@@ -191,7 +195,7 @@ export function createRunView({
       status: runStatus(record, view),
       agentId: record.agentId,
       mode: record.mode,
-      inputs: record.inputs,
+      inputs: record.kind === 'action' ? clipInputs(record.inputs) : record.inputs,
       startedAt: record.startedAt,
       endedAt: record.endedAt,
       pausedMs: record.pausedMs ?? 0,

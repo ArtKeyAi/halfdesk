@@ -67,12 +67,18 @@ export function fillFromRow(fields: InputField[], row: RecordFields, draft: Draf
   return next;
 }
 
+/** A value on one line, cut to what a line can show: an input can be megabytes. */
+export const oneLine = (value: string): string => {
+  const text = value.trim();
+  return `${text.slice(0, 200).replace(/\s+/g, ' ')}${text.length > 200 ? '…' : ''}`;
+};
+
 /** "Topic: Tea · Links: On", for the folded form. */
 export function summarize(fields: InputField[], draft: Draft): string {
   return fields
     .map((field) => {
       const value = draft[field.id];
-      const shown = typeof value === 'boolean' ? (value ? 'On' : 'Off') : value?.trim() ? value.trim().replace(/\s+/g, ' ') : 'not set';
+      const shown = typeof value === 'boolean' ? (value ? 'On' : 'Off') : value?.trim() ? oneLine(value) : 'not set';
       return `${field.title}: ${shown}`;
     })
     .join(' · ');

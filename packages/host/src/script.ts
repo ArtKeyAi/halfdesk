@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { delimiter, dirname, extname, join } from 'node:path';
+import { finished, type Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { childEnv, findOnPath, killTree } from '@halfdesk/agents';
 import { actionPathProblem, BIN_DIR, parseActionOutput, parseRecordsOut, parseResultLine, type CollectionSpec, type RecordChange } from '@halfdesk/suite';
 import { findBash } from './bash';
 import { isInside } from './files';
+import { argsProblem, tooLong, withArgsFile } from './long-args';
 import { scrub, type Secrets } from './scrub';
 
 /**
@@ -173,6 +177,8 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
   if (signal.aborted) return Promise.resolve({ ok: false, code: null, stopped: true, summary: null, error: null });
   mkdirSync(dirname(logFile), { recursive: true });
   const log = createWriteStream(logFile);
+  // A log that can't be written (its folder is gone, the disk is full) costs the log, never the script or the app.
+  log.on('error', (error) => console.error(`Couldn't write the log of ${file}: ${error.message}`));
   let logged = 0;
   const write = (chunk: Buffer) => {
     if (logged >= SCRIPT_LOG_LIMIT) return;
@@ -211,29 +217,46 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
 
   return new Promise<ScriptResult>((resolve) => {
     let settled = false;
+    /** The long arguments' file and launcher, when the call has them. */
+    let argsDir: string | null = null;
     // A failed spawn emits `error` and then `close`: the first one settles.
     const done = (result: ScriptResult) => {
       if (settled) return;
       settled = true;
-      log.end(() => resolve(result));
+      if (argsDir) void rm(argsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+      log.end();
+      finished(log, () => resolve(result));
     };
+    const failed = (error: string) => done({ ok: false, code: null, stopped: false, summary: null, error });
     let command: ScriptCommand;
     try {
+      const problem = argsProblem(file, args);
+      if (problem) return failed(problem);
       command = scriptCommand(file, args, env, folder);
+      if (!command.verbatim && tooLong([command.file, ...command.args])) {
+        // Its real path: a launcher knows its call by the file's path, and Node and Python resolve links.
+        argsDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dash-args-')));
+        command = withArgsFile(scriptCommand(file, [], env, folder), file, args, env, argsDir);
+      }
     } catch (error) {
-      done({ ok: false, code: null, stopped: false, summary: null, error: (error as Error).message });
-      return;
+      return failed((error as Error).message);
     }
-    const child = spawn(command.file, command.args, {
-      cwd: folder,
-      env: { ...env, ...command.env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false,
-      windowsHide: true,
-      windowsVerbatimArguments: command.verbatim,
-      // Its own process group on POSIX, so Stop ends everything it started.
-      detached: process.platform !== 'win32',
-    });
+    let child: ChildProcessByStdio<null, Readable, Readable>;
+    try {
+      child = spawn(command.file, command.args, {
+        cwd: folder,
+        env: { ...env, ...command.env },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: false,
+        windowsHide: true,
+        windowsVerbatimArguments: command.verbatim,
+        // Its own process group on POSIX, so Stop ends everything it started.
+        detached: process.platform !== 'win32',
+      });
+    } catch (error) {
+      // Some failures are thrown rather than emitted: a command line that's still too long, or a bad argument.
+      return failed(`Couldn't start ${command.file}: ${(error as Error).message}`);
+    }
     const stop = () => {
       if (child.pid !== undefined) void killTree(child.pid);
     };
@@ -249,9 +272,9 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
       write(chunk);
       err.add(chunk);
     });
-    child.once('error', (error) => {
+    child.on('error', (error) => {
       signal.removeEventListener('abort', stop);
-      done({ ok: false, code: null, stopped: false, summary: null, error: `Couldn't start ${command.file}: ${error.message}` });
+      failed(`Couldn't start ${command.file}: ${error.message}`);
     });
     child.once('close', (code) => {
       signal.removeEventListener('abort', stop);

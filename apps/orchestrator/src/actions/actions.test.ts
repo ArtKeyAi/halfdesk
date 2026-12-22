@@ -1,4 +1,5 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +99,11 @@ actions:
     args: ['{{inputs.slug}}']
     inputs:
       slug: { type: text, required: true }
+  long:
+    run: helpers/long.mjs
+    args: ['{{inputs.text}}']
+    inputs:
+      text: { type: longText, required: true }
   publish:
     run: helpers/publish.mjs
     gate: { kind: publish, label: Publish it }
@@ -128,6 +134,7 @@ const FILES: Record<string, string> = {
     "appendFileSync(process.env.HALFDESK_RECORDS_OUT, JSON.stringify({ collection: 'notes', op: 'upsert', id: process.argv[2], fields: { slug: process.argv[2], stars: 5 } }) + '\\n');",
     "console.log('RESULT: ok - noted');",
   ].join('\n'),
+  'helpers/long.mjs': "import { createHash } from 'node:crypto';\nconsole.log('RESULT: ok - ' + createHash('sha256').update(process.argv[2]).digest('hex'));\n",
   'helpers/publish.mjs': "console.log('RESULT: ok - token ' + (process.env.SECRET_TOKEN ? 'yes' : 'no'));\n",
 };
 
@@ -193,6 +200,23 @@ async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean): 
 }
 
 describe('actions', () => {
+  it('gives a script an input far past the command line whole, several at once, and refuses one past the limit before it starts', async () => {
+    const { service, call, suite, run, get } = await open();
+    const texts = ['a', 'ب', '🎉'].map((mark) => `"${mark}" line\n`.repeat(20_000) + 'end');
+    const ids = await Promise.all(texts.map(async (text) => ((await run('long', { text })) as Extract<ActionResult, { kind: 'run' }>).run.id));
+    for (const [i, text] of texts.entries()) {
+      const done = await waitFor(() => get(ids[i]!), (value) => value.endedAt !== null);
+      expect(done).toMatchObject({ status: 'completed', error: null });
+      expect(done.steps.at(-1)?.summary).toBe(createHash('sha256').update(text).digest('hex'));
+      // Sent at every change, so it's cut there; the run keeps it whole.
+      expect((done.inputs['text'] as string).length).toBe(32_001);
+      expect(JSON.parse(readFileSync(join(base, 'data', 'runs', suite.id, ids[i]!, 'run.json'), 'utf8')).inputs.text).toBe(text);
+    }
+    await expect(run('long', { text: 'x'.repeat(5_000_001) })).rejects.toThrow('The inputs are too long: an action takes at most 5 MB of text.');
+    expect(await call<RunInfo[]>('runs.list', { suiteId: suite.id })).toHaveLength(3);
+    await service.closeAll();
+  });
+
   it('runs a quick action inline: no run, no checkpoint, its record change in the edits log, and no reserved key', async () => {
     const { service, call, suite, run } = await open();
     const checkpoints = openCheckpoints({ dataDir: join(base, 'data'), suiteId: suite.id, folder: suite.folder });
@@ -206,6 +230,7 @@ describe('actions', () => {
     expect((await call<ActionInfo[]>('actions.list', { suiteId: suite.id })).map((action) => [action.name, action.quick, action.gate?.kind ?? null])).toEqual([
       ['check', true, null],
       ['note', false, null],
+      ['long', false, null],
       ['publish', false, 'publish'],
       ['lookup', true, null],
     ]);
@@ -312,7 +337,7 @@ describe('actions', () => {
     const loaded = await loadSuite(suite.folder);
     if (!loaded.ok) throw new Error('The suite should load.');
     const tools = actionTools(loaded.suite, ctx);
-    expect(tools.map((tool) => tool.name)).toEqual(['action_check', 'action_note', 'action_publish', 'action_lookup']);
+    expect(tools.map((tool) => tool.name)).toEqual(['action_check', 'action_note', 'action_long', 'action_publish', 'action_lookup']);
     expect(actionToolName('check-post')).toBe('action_check_post');
     expect(tools[0]!.inputSchema).toMatchObject({ type: 'object', required: ['slug'] });
     expect(tools[0]!.description).toContain('Quick');
