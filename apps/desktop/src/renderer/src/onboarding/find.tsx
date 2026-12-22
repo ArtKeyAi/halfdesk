@@ -3,6 +3,7 @@ import { ArrowUpRight, LogIn, SearchX } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { Badge, Button, cn, Input, LoadingButton, Notice, StatusDot } from '@halfdesk/ui';
 import { describeTransport } from '@/environment/bindings';
+import { useMayFocus } from '@/lib/may-focus';
 import { httpsLink } from './describe';
 
 export type FindBusy = 'add' | 'signIn' | 'discard' | 'again' | 'keys' | null;
@@ -248,6 +249,7 @@ function KeyFields({
   onClose: () => void;
 }) {
   const id = useId();
+  const mayFocus = useMayFocus();
   const [values, setValues] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
   // For a key over the sign-in, every slot is a choice: at least one is enough.
@@ -279,7 +281,7 @@ function KeyFields({
             id={`${id}-${index}`}
             type="password"
             autoComplete="off"
-            autoFocus={index === 0}
+            autoFocus={index === 0 && mayFocus()}
             value={values[slot.name] ?? ''}
             maxLength={4096}
             placeholder="Paste the key"

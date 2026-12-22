@@ -1,11 +1,12 @@
 import { connectNames, type AttentionItem, type ConnectNeed } from '@halfdesk/types';
 import { AppWindow, Check, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, cn, LoadingButton, Skeleton, StatusDot, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { useAttention } from '@/attention/use-attention';
 import { BrowserConnectCard } from '@/browser/browser-card';
 import { browserName, useBrowser } from '@/browser/use-browser';
 import { call } from '@/lib/data';
+import { MayFocusProvider, useMayFocus, usePopupFocus } from '@/lib/may-focus';
 import { Connect } from '@/onboarding/connect';
 import { useRequirements } from '@/onboarding/use-requirements';
 import { ConnectCard } from './connect-card';
@@ -26,6 +27,9 @@ const doneAsks = new Set<string>();
  * continue", "Needs your browser to continue"), from where it opens again. Once everything is
  * connected the run goes on by itself, and the popup says so for a moment before it leaves. The OS notification for
  * the same item comes from main, while the window isn't in front.
+ *
+ * It comes by itself, so it never takes the keyboard from what the person is typing in (`usePopupFocus`): it's said to
+ * a screen reader instead, and Tab reaches it.
  */
 export function ConnectPopup() {
   const items = useAttention();
@@ -35,6 +39,8 @@ export function ConnectPopup() {
   const current = queue.find((item) => item.id === asked) ?? queue[0] ?? null;
   const [shown, setShown] = useState<AttentionItem | null>(current);
   const [done, setDone] = useState(false);
+  const card = useRef<HTMLElement>(null);
+  const mayFocus = usePopupFocus(card, { open: current !== null, asked: asked !== null && asked === current?.id });
 
   useEffect(() => {
     if (current) {
@@ -55,19 +61,27 @@ export function ConnectPopup() {
 
   const open = current !== null || done;
   return (
-    <section
-      aria-label="Connect to continue"
-      inert={!open || undefined}
-      className={cn(
-        'no-drag fixed right-4 bottom-4 z-40 flex max-h-[calc(100vh-72px)] w-[400px] max-w-[calc(100vw-32px)] flex-col rounded-md border border-border bg-bg text-fg shadow-layer select-text',
-        'transition-[opacity,transform] duration-240 ease-out motion-reduce:transition-opacity motion-reduce:duration-120',
-        'starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0',
-        !open && 'pointer-events-none translate-y-2 opacity-0 duration-180 motion-reduce:translate-y-0',
-        !shown && 'hidden',
-      )}
-    >
-      {shown && (done ? <Connected item={shown} /> : <Waiting key={shown.id} item={shown} position={queue.findIndex((item) => item.id === shown.id)} total={queue.length} />)}
-    </section>
+    <>
+      <p role="status" className="sr-only">
+        {current && titleOf(current)}
+      </p>
+      <section
+        ref={card}
+        aria-label="Connect to continue"
+        inert={!open || undefined}
+        className={cn(
+          'no-drag fixed right-4 bottom-4 z-40 flex max-h-[calc(100vh-72px)] w-[400px] max-w-[calc(100vw-32px)] flex-col rounded-md border border-border bg-bg text-fg shadow-layer select-text',
+          'transition-[opacity,transform] duration-240 ease-out motion-reduce:transition-opacity motion-reduce:duration-120',
+          'starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0',
+          !open && 'pointer-events-none translate-y-2 opacity-0 duration-180 motion-reduce:translate-y-0',
+          !shown && 'hidden',
+        )}
+      >
+        <MayFocusProvider value={mayFocus}>
+          {shown && (done ? <Connected item={shown} /> : <Waiting key={shown.id} item={shown} position={queue.findIndex((item) => item.id === shown.id)} total={queue.length} />)}
+        </MayFocusProvider>
+      </section>
+    </>
   );
 }
 
@@ -82,6 +96,13 @@ function Connected({ item }: { item: AttentionItem }) {
   );
 }
 
+/** What the run needs, in one line. */
+function titleOf(item: AttentionItem): string {
+  const needs = item.connect ?? [];
+  if (needs.some((need) => need.ask)) return `${item.suiteName} needs you in your browser`;
+  return `${item.suiteName} needs ${connectNames(needs)} to continue`;
+}
+
 const runOf = (item: AttentionItem) => /· (Run \d+)$/.exec(item.title)?.[1] ?? 'The run';
 
 function Waiting({ item, position, total }: { item: AttentionItem; position: number; total: number }) {
@@ -92,7 +113,7 @@ function Waiting({ item, position, total }: { item: AttentionItem; position: num
 }
 
 /** The popup's top: the run, and what it needs in one line. */
-function Head({ item, title, position, total }: { item: AttentionItem; title: string; position: number; total: number }) {
+function Head({ item, position, total }: { item: AttentionItem; position: number; total: number }) {
   return (
     <div className="flex shrink-0 items-start justify-between gap-3 px-4 pt-4">
       <div className="min-w-0">
@@ -103,7 +124,7 @@ function Head({ item, title, position, total }: { item: AttentionItem; title: st
             {total > 1 && position >= 0 ? ` · ${position + 1} of ${total}` : ''}
           </span>
         </p>
-        <h2 className="mt-1.5 text-body font-medium text-fg [overflow-wrap:anywhere]">{title}</h2>
+        <h2 className="mt-1.5 text-body font-medium text-fg [overflow-wrap:anywhere]">{titleOf(item)}</h2>
       </div>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -125,6 +146,7 @@ function Head({ item, title, position, total }: { item: AttentionItem; title: st
  */
 function AskWaiting({ item, ask, position, total }: { item: AttentionItem; ask: NonNullable<ConnectNeed['ask']>; position: number; total: number }) {
   const { status } = useBrowser();
+  const mayFocus = useMayFocus();
   const [busy, setBusy] = useState<'done' | 'without' | null>(null);
   const answer = async (what: 'done' | 'without') => {
     if (!item.runId) return;
@@ -134,7 +156,7 @@ function AskWaiting({ item, ask, position, total }: { item: AttentionItem; ask: 
   };
   return (
     <div className="flex min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0">
-      <Head item={item} title={`${item.suiteName} needs you in your browser`} position={position} total={total} />
+      <Head item={item} position={position} total={total} />
       <div className="mt-3 flex min-w-0 items-start gap-3 px-4 pb-3">
         <AppWindow className="mt-0.5 size-4 shrink-0 text-fg-tertiary" strokeWidth={1.75} aria-hidden />
         <div className="min-w-0">
@@ -155,7 +177,7 @@ function AskWaiting({ item, ask, position, total }: { item: AttentionItem; ask: 
             This run does that part another way. The next run asks again when it needs your browser.
           </TooltipContent>
         </Tooltip>
-        <LoadingButton size="sm" variant="primary" autoFocus loading={busy === 'done'} disabled={busy === 'without'} onClick={() => void answer('done')}>
+        <LoadingButton size="sm" variant="primary" autoFocus={mayFocus()} loading={busy === 'done'} disabled={busy === 'without'} onClick={() => void answer('done')}>
           Done
         </LoadingButton>
       </div>
@@ -186,7 +208,7 @@ function ConnectWaiting({ item, needs, position, total }: { item: AttentionItem;
 
   return (
     <div className="flex min-h-0 flex-col transition-opacity duration-180 ease-out starting:opacity-0">
-      <Head item={item} title={`${item.suiteName} needs ${connectNames(needs)} to continue`} position={position} total={total} />
+      <Head item={item} position={position} total={total} />
 
       <div className="mt-3 min-h-0 overflow-y-auto px-4">
         {services.length > 0 &&

@@ -6,6 +6,7 @@ import { InstallLog, lastLines } from '@/agents/install-details';
 import { PENDING_EVERY_MS, PENDING_FOR_MS } from '@/agents/pending';
 import { CopyButton } from '@/browser/browser-setup';
 import { call, errorMessage, listen } from '@/lib/data';
+import { useMayFocus } from '@/lib/may-focus';
 import { useOnWindowFocus } from '@/lib/use-hotkey';
 
 /**
@@ -16,6 +17,7 @@ import { useOnWindowFocus } from '@/lib/use-hotkey';
  */
 export function CliConnect({ status: given, primary, autoFocus }: { status: CliStatus; primary: boolean; autoFocus: boolean }) {
   const status = useCli(given);
+  const mayFocus = useMayFocus();
   const step = cliStep(status);
   const run = status.run;
   const [busy, setBusy] = useState(false);
@@ -65,7 +67,7 @@ export function CliConnect({ status: given, primary, autoFocus }: { status: CliS
     <div className="flex min-w-0 flex-col gap-2.5">
       {step === 'install' && (
         <div className="flex min-w-0 flex-col gap-1.5">
-          <LoadingButton variant={primary ? 'primary' : 'secondary'} size="sm" className="self-start" loading={busy} autoFocus={autoFocus} onClick={() => void act('clis.install')}>
+          <LoadingButton variant={primary ? 'primary' : 'secondary'} size="sm" className="self-start" loading={busy} autoFocus={autoFocus && mayFocus()} onClick={() => void act('clis.install')}>
             Install {status.title}
           </LoadingButton>
           <p className="text-caption text-fg-tertiary">
@@ -76,7 +78,7 @@ export function CliConnect({ status: given, primary, autoFocus }: { status: CliS
 
       {step === 'installPage' && (
         <div className="flex min-w-0 flex-col gap-1.5">
-          <Button variant={primary ? 'primary' : 'secondary'} size="sm" className="self-start" autoFocus={autoFocus} onClick={() => window.open(status.docs, '_blank')}>
+          <Button variant={primary ? 'primary' : 'secondary'} size="sm" className="self-start" autoFocus={autoFocus && mayFocus()} onClick={() => window.open(status.docs, '_blank')}>
             How to install {status.title}
             <ExternalLink className="text-fg-tertiary" strokeWidth={1.75} aria-hidden />
           </Button>
@@ -114,7 +116,7 @@ export function CliConnect({ status: given, primary, autoFocus }: { status: CliS
               </span>
             </p>
           )}
-          <LoadingButton variant={primary ? 'primary' : 'secondary'} size="sm" className="self-start" loading={busy} autoFocus={autoFocus} onClick={() => void act('clis.signIn')}>
+          <LoadingButton variant={primary ? 'primary' : 'secondary'} size="sm" className="self-start" loading={busy} autoFocus={autoFocus && mayFocus()} onClick={() => void act('clis.signIn')}>
             Sign in
           </LoadingButton>
           <p className="text-caption text-fg-tertiary">

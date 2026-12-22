@@ -3,6 +3,7 @@ import { Check, ExternalLink } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, cn, Input, LoadingButton, Notice } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { useMayFocus } from '@/lib/may-focus';
 import { useOnWindowFocus } from '@/lib/use-hotkey';
 import { CliConnect } from './cli-connect';
 
@@ -14,7 +15,8 @@ import { CliConnect } from './cli-connect';
  * key is checked at once ("Connected as …") and kept only when it works. Later is always there.
  *
  * `bare`: drawn without its own border, inside a surface that already is one (the popup). `primary`: its main button
- * is the surface's primary (the popup); in the setup chat several cards stand together, so none is.
+ * is the surface's primary (the popup); in the setup chat several cards stand together, so none is. `autoFocus`: its
+ * main button, or its field, takes the keyboard as it appears, where the surface allows it (`useMayFocus`).
  */
 export function ConnectCard({
   suiteId,
@@ -37,6 +39,7 @@ export function ConnectCard({
 }) {
   const connected = service.via !== null;
   const cli = service.cli;
+  const mayFocus = useMayFocus();
   const [useKey, setUseKey] = useState(!service.signIn);
   // The tool's own way first; the sign-in or key the suite also takes stays one link away.
   const [useCli, setUseCli] = useState(cli !== null);
@@ -135,7 +138,7 @@ export function ConnectCard({
                   </Button>
                 </div>
               ) : (
-                <LoadingButton variant={primary ? 'primary' : 'secondary'} loading={false} className="self-start" autoFocus={autoFocus} onClick={() => void signIn()}>
+                <LoadingButton variant={primary ? 'primary' : 'secondary'} loading={false} className="self-start" autoFocus={autoFocus && mayFocus()} onClick={() => void signIn()}>
                   Sign in with {service.title}
                 </LoadingButton>
               )}
@@ -176,6 +179,7 @@ export function ConnectCard({
 function KeyForm({ suiteId, service, primary, autoFocus, onSaved }: { suiteId: string; service: SuiteService; primary: boolean; autoFocus: boolean; onSaved: (service: SuiteService) => void }) {
   const key = service.key!;
   const formId = useId();
+  const mayFocus = useMayFocus();
   const fields = [...key.fields].sort((a, b) => Number(a.secret) - Number(b.secret));
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -191,6 +195,7 @@ function KeyForm({ suiteId, service, primary, autoFocus, onSaved }: { suiteId: s
   const ready = Object.values(values).some((value) => value.trim()) && missing.length === 0;
 
   const focusFirstEmpty = () => {
+    if (!mayFocus()) return;
     const first = fields.find((field) => !field.stored && !values[field.env]?.trim());
     if (first) refs.current.get(first.env)?.focus();
   };
@@ -262,7 +267,7 @@ function KeyForm({ suiteId, service, primary, autoFocus, onSaved }: { suiteId: s
             }}
             type={field.secret ? 'password' : 'text'}
             autoComplete="off"
-            autoFocus={autoFocus && index === 0 && !service.signIn}
+            autoFocus={autoFocus && index === 0 && !service.signIn && mayFocus()}
             placeholder={field.placeholder ?? (field.secret ? 'Paste it here' : '')}
             value={values[field.env] ?? ''}
             invalid={check?.ok === false && field.secret}

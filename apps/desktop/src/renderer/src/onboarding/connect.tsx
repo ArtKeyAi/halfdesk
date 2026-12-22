@@ -25,6 +25,7 @@ import { ManualServerDialog } from '@/environment/manual-server-dialog';
 import { RegistryDialog } from '@/environment/registry-dialog';
 import { platform } from '@/lib/api';
 import { call, errorMessage } from '@/lib/data';
+import { useMayFocus } from '@/lib/may-focus';
 import { useHotkey } from '@/lib/use-hotkey';
 import { SetupForm } from '@/suites/setup-form';
 import { KeyLink } from '@/suites/setup-keys';
@@ -130,6 +131,7 @@ export function Connect({
   runBusy?: boolean;
 }) {
   const { items, error, ready } = data;
+  const mayFocus = useMayFocus();
   // An editor opened from the keyboard appears at once (DESIGN.md: keyboard actions don't animate).
   // `again`: "Import again" on a met row, whose confirm stays open when the rows are read again.
   const [expanded, setExpanded] = useState<{ id: string; editor: Editor; instant?: boolean; again?: boolean } | null>(null);
@@ -276,7 +278,7 @@ export function Connect({
         row.dataset['marked'] = '';
         window.addEventListener('pointerdown', () => delete row.dataset['marked'], { once: true, capture: true });
       }
-      (field ?? row)?.focus({ preventScroll: true });
+      if (mayFocus()) (field ?? row)?.focus({ preventScroll: true });
     };
     requestAnimationFrame(settle);
   }, [focus?.seq, shown]);
@@ -1514,6 +1516,7 @@ function TokenField({
   onDone: () => void;
 }) {
   const fieldId = useId();
+  const mayFocus = useMayFocus();
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1546,7 +1549,7 @@ function TokenField({
           id={fieldId}
           type="password"
           autoComplete="off"
-          autoFocus
+          autoFocus={mayFocus()}
           value={value}
           maxLength={4096}
           placeholder="Paste the key or token"

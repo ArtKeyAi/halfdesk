@@ -946,6 +946,8 @@ Setup is a short chat, never a form wall, and every service is one card. Same wo
   "It goes on by itself once it's connected." The X is Later (it stays in the waiting list); optional services also
   offer "Go on without it". Once connected it says "Connected. Run N goes on." for 1.6 s and leaves. The run card has
   the same waiting line with Connect; the OS notification is "Connect to continue".
+  - **It never takes the keyboard.** It comes by itself, often while the person types, so no step of it takes focus unless
+    focus is already inside it, or they opened it from the waiting list. A screen reader hears its title, and Tab reaches it.
 - **The setup chat** replaces a suite's page until it's answered or skipped: a 48px strip with "Setup · 3 of 5 · about
   1 minute left" and Skip setup, then a 600px column. Its lines are body text in `fg`; the person's answers sit on the
   right in `bg-muted`; an answered step folds to its question (caption, with the check) and the answer, and is never

@@ -6,6 +6,7 @@ import { call, errorMessage } from '@/lib/data';
 import { StatusMark } from '@/suites/status-mark';
 import type { Mark } from '@/suites/describe';
 import { platform } from '@/lib/api';
+import { useMayFocus } from '@/lib/may-focus';
 import { BROWSER_DOWNLOADS, browserName, browserShortName, defaultNote, noBrowserAtAll, useBrowser, type BrowserWatch } from './use-browser';
 
 /**
@@ -479,6 +480,7 @@ function CodeFallback({
 /** The code's field: a password input whose value goes straight to the keychain, never shown again. */
 function CodeForm({ primary, saving, onSave, onCancel }: { primary: boolean; saving: boolean; onSave: (token: string) => Promise<boolean>; onCancel: () => void }) {
   const fieldId = useId();
+  const mayFocus = useMayFocus();
   const [value, setValue] = useState('');
 
   const submit = async (event: FormEvent) => {
@@ -498,7 +500,7 @@ function CodeForm({ primary, saving, onSave, onCancel }: { primary: boolean; sav
           type="password"
           autoComplete="off"
           spellCheck={false}
-          autoFocus
+          autoFocus={mayFocus()}
           value={value}
           maxLength={4000}
           placeholder="Paste it here"
