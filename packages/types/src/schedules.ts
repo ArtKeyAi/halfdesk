@@ -118,6 +118,18 @@ export const SchedulePreview = z.object({
 });
 export type SchedulePreview = z.infer<typeof SchedulePreview>;
 
+/** Schedules, or the app-wide pause, that couldn't be read from disk, until you dismiss it. */
+export const DamagedSchedules = z.object({
+  id: z.string(),
+  /** Null: whether every schedule is paused. */
+  suiteId: SuiteId.nullable(),
+  /** One plain sentence or two: what couldn't be read, what that means, and where the copy is. */
+  message: z.string(),
+  /** The copy of the damaged file, an absolute path. */
+  path: z.string(),
+});
+export type DamagedSchedules = z.infer<typeof DamagedSchedules>;
+
 const scheduleRef = z.object({ scheduleId: ScheduleId });
 const cron = z.string().min(9).max(200);
 const timezone = z.string().min(1).max(100);
@@ -172,6 +184,10 @@ export const schedulesApi = {
   /** Pauses (or resumes) every schedule at once: the tray menu, the Schedules page and the chat. */
   'schedules.pauseAll': { params: z.object({ paused: z.boolean() }), result: z.object({ paused: z.boolean() }) },
   'schedules.paused': { params: z.object({}), result: z.object({ paused: z.boolean() }) },
+  /** What couldn't be read from disk (a damaged entry or file), with where its copy is kept: one suite's, or every one's, and the app-wide pause. */
+  'schedules.damaged': { params: z.object({ suiteId: SuiteId.optional() }), result: z.array(DamagedSchedules) },
+  /** Takes one off that list. The copy stays on disk. */
+  'schedules.dismissDamaged': { params: z.object({ id: z.string().min(1).max(100) }), result: z.object({}) },
   /** Checks a cron and gives its next fire times, for the form. */
   'schedules.preview': {
     params: z.object({ cron, timezone: timezone.optional(), count: z.number().int().min(1).max(10).optional() }),

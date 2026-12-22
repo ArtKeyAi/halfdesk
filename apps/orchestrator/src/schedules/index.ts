@@ -11,7 +11,9 @@ import { readingText, timeText } from '../usage/text';
 import { addSchedule, checkCron, checkTarget, loadTargetSuite, targetHash } from './create';
 import { cronOf, cronProblem, previewFires, systemZone } from './cron';
 import {
+  damagedCopies,
   findSchedule,
+  markSeen,
   readPaused,
   readSchedules,
   scheduleSuites,
@@ -19,6 +21,7 @@ import {
   updateSchedules,
   withEvent,
   writePaused,
+  type DamagedCopy,
   type StoredSchedule,
 } from './store';
 
@@ -50,6 +53,8 @@ export type ScheduleMethods =
   | 'schedules.decline'
   | 'schedules.pauseAll'
   | 'schedules.paused'
+  | 'schedules.damaged'
+  | 'schedules.dismissDamaged'
   | 'schedules.preview'
   | 'system.resumed';
 
@@ -74,6 +79,16 @@ const yours = (origin: CallOrigin) => (origin.by === 'host' || origin.by === 'ch
 const byDashboard = (origin: CallOrigin) => origin.by === 'dashboard' || origin.fromDashboard === true;
 
 const shownFields = Schedule.omit({ nextFireAt: true });
+
+/** What a damaged file means, in plain words, and where its copy is. */
+function damagedText({ suiteId, lost, path }: DamagedCopy, suite: string | null): string {
+  const kept = `A copy of the damaged file is at ${path}.`;
+  if (suiteId === null) return `Halfdesk couldn't read whether your schedules were paused, so they're all paused now. Resume them when you're ready. ${kept}`;
+  const of = suite ?? 'a suite';
+  if (lost === null) return `The schedules of ${of} couldn't be read, so none of them run. Make them again. ${kept}`;
+  if (lost.length > 1) return `${lost.length} schedules of ${of} couldn't be read, so they don't run. Make them again. ${kept}`;
+  return `${lost[0] ? `The schedule “${lost[0]}” of ${of}` : `A schedule of ${of}`} couldn't be read, so it doesn't run. Make it again. ${kept}`;
+}
 
 interface HeldRun {
   suiteId: string;
@@ -123,6 +138,14 @@ export function createScheduleService(context: ServiceContext, now: () => number
 
   function stored(suiteIds: Iterable<string>): StoredSchedule[] {
     return [...suiteIds].flatMap((suiteId) => readSchedules(dataDir, suiteId));
+  }
+
+  /** The damaged files' copies not dismissed yet. Every file is read first, so one damaged just now is among them. */
+  async function damaged(suiteId?: string): Promise<DamagedCopy[]> {
+    const ids = suiteId ? [suiteId] : [...(await suites())];
+    readPaused(dataDir);
+    stored(ids);
+    return damagedCopies(dataDir, ids);
   }
 
   // ---- The timer ----------------------------------------------------------------------------------
@@ -522,6 +545,8 @@ export function createScheduleService(context: ServiceContext, now: () => number
       if (!paused) mustBeYours(origin);
       const was = readPaused(dataDir);
       writePaused(dataDir, paused);
+      // You decided, so what the damaged file said no longer matters.
+      if (yours(origin)) damagedCopies(dataDir, []).forEach(markSeen);
       if (was && !paused) {
         // Fires while paused were paused, not missed: counting starts again now.
         const at = now();
@@ -533,6 +558,20 @@ export function createScheduleService(context: ServiceContext, now: () => number
     },
 
     'schedules.paused': () => ({ paused: readPaused(dataDir) }),
+
+    'schedules.damaged': async ({ suiteId }) => {
+      const copies = await damaged(suiteId);
+      if (copies.length === 0) return [];
+      const names = new Map((await context.call('suites.list', {})).map((suite) => [suite.id, suite.name]));
+      return copies.map((copy) => ({ id: copy.id, suiteId: copy.suiteId, path: copy.path, message: damagedText(copy, copy.suiteId ? (names.get(copy.suiteId) ?? null) : null) }));
+    },
+
+    'schedules.dismissDamaged': async ({ id }) => {
+      const copy = (await damaged()).find((item) => item.id === id);
+      if (copy) markSeen(copy);
+      changed(copy?.suiteId ?? null);
+      return {};
+    },
 
     'schedules.preview': ({ cron, timezone, count }) => {
       const zone = timezone ?? systemZone();

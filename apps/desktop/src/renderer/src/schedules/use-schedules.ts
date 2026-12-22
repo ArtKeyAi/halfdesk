@@ -1,4 +1,4 @@
-import type { DeclaredCollection, SuiteId, RecordLink, Schedule } from '@halfdesk/types';
+import type { DamagedSchedules, DeclaredCollection, SuiteId, RecordLink, Schedule } from '@halfdesk/types';
 import { useCallback, useEffect, useState } from 'react';
 import { call, errorMessage, listen } from '@/lib/data';
 import { leadField, recordValue } from '@/suites/describe';
@@ -82,6 +82,28 @@ export function useRowLabel(
   }, [suiteId, record?.collection, record?.id, lead?.id]);
   if (!record) return null;
   return { collection: spec?.title ?? record.collection, name: name ?? record.id };
+}
+
+/** What couldn't be read from disk (`schedules.damaged`), kept current by `schedules.changed`. */
+export function useDamagedSchedules() {
+  const [damaged, setDamaged] = useState<DamagedSchedules[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () => call('schedules.damaged', {}).then((list) => live && setDamaged(list), () => {});
+    const stop = listen((event) => {
+      if (event.name === 'schedules.changed') void load();
+    });
+    void load();
+    return () => {
+      live = false;
+      stop();
+    };
+  }, []);
+  const dismiss = useCallback((id: string) => {
+    setDamaged((current) => current.filter((item) => item.id !== id));
+    call('schedules.dismissDamaged', { id }).catch(() => {});
+  }, []);
+  return { damaged, dismiss };
 }
 
 /** Whether every schedule is paused (`schedules.pauseAll`), kept current by `schedules.changed`. */

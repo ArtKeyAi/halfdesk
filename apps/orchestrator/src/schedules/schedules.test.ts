@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { usageLimitError, type AgentAdapter, type AgentSession, type SessionOptions } from '@halfdesk/agents';
-import type { ActionResult, AgentEvent, AttentionItem, EventOf, OrchestratorEvents, SuiteDetail, RunInfo, Schedule, UsageLimits } from '@halfdesk/types';
+import type { ActionResult, AgentEvent, AttentionItem, DamagedSchedules, EventOf, OrchestratorEvents, SuiteDetail, RunInfo, Schedule, UsageLimits } from '@halfdesk/types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CallOrigin } from '../context';
 import type { Keychain } from '../keychain';
@@ -234,6 +234,40 @@ describe('schedules', () => {
     expect(await call('schedules.list', {})).toEqual([]);
     await service.closeAll();
   }, 60_000);
+
+  it('keep going when one entry is damaged: the good ones stay, a copy is kept, and the list says so until dismissed', async () => {
+    const served = await open({ sessions: [] });
+    const { call, suite } = served;
+    const good = await call<Schedule>('schedules.create', release(suite.id, { title: 'Good', cron: '0 9 * * *' }));
+    await call('schedules.create', release(suite.id, { title: 'Bad', cron: '0 10 * * *' }));
+    const file = join(base, 'data', 'suites', suite.id, 'schedules.json');
+    const stored = JSON.parse(readFileSync(file, 'utf8')) as { schedules: Array<{ title: string; cron: unknown }> };
+    stored.schedules[1]!.cron = 5;
+    const text = JSON.stringify(stored);
+    writeFileSync(file, text);
+
+    const titles = async () => (await call<Schedule[]>('schedules.list', {})).map((item) => item.title);
+    expect(await titles()).toEqual(['Good']);
+    await call('schedules.create', release(suite.id, { title: 'New', cron: '0 11 * * *' }));
+    await call('schedules.setOn', { scheduleId: good.id, on: false });
+    expect(await titles()).toEqual(['Good', 'New']);
+
+    const [damaged, ...others] = await call<DamagedSchedules[]>('schedules.damaged', {});
+    expect(others).toEqual([]);
+    expect(damaged).toMatchObject({ suiteId: suite.id, message: `The schedule “Bad” of Studio couldn't be read, so it doesn't run. Make it again. A copy of the damaged file is at ${damaged!.path}.` });
+    expect(readFileSync(damaged!.path, 'utf8')).toBe(text);
+    await call('schedules.dismissDamaged', { id: damaged!.id });
+    expect(await call('schedules.damaged', {})).toEqual([]);
+
+    // Paused when the app-wide file can't say, until you resume.
+    writeFileSync(join(base, 'data', 'schedules.json'), 'oops');
+    expect(await call('schedules.paused', {})).toEqual({ paused: true });
+    expect((await call<DamagedSchedules[]>('schedules.damaged', {})).map((item) => item.message)).toEqual([expect.stringContaining("they're all paused now")]);
+    await call('schedules.pauseAll', { paused: false });
+    expect(await call('schedules.paused', {})).toEqual({ paused: false });
+    expect(await call('schedules.damaged', {})).toEqual([]);
+    await served.service.closeAll();
+  });
 
   it('names a schedule of the default workflow after the suite, not "Run the SOP"', async () => {
     const served = await open({ sessions: [] });

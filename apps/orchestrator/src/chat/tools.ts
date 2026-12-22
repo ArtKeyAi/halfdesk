@@ -35,6 +35,7 @@ import {
   type SuiteDetail,
   type RecordRow,
   type RunInfo,
+  type DamagedSchedules,
   type Schedule,
   type SchedulePreview,
   type UpdateStatus,
@@ -200,7 +201,11 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   {
     method: 'schedules.list',
     description:
-      "Lists schedules (one suite's with suiteId, else all): what each runs (target: a workflow, or kind 'action' with an action's name; its inputs; a data row in record), when (cron, timezone, nextFireAt), on or off, preApproved, proposals waiting for the user, a problem, and recent events (fired, with manual: true for a Run now; missed, skipped, failed, held).",
+      "Lists schedules (one suite's with suiteId, else all): what each runs (target: a workflow, or kind 'action' with an action's name; its inputs; a data row in record), when (cron, timezone, nextFireAt), on or off, preApproved, proposals waiting for the user, a problem, and recent events (fired, with manual: true for a Run now; missed, skipped, failed, held). When some couldn't be read from disk, the answer is { schedules, damaged } instead: tell the user each damaged message.",
+  },
+  {
+    method: 'schedules.dismissDamaged',
+    description: "Takes a damaged entry (its id, from schedules_list) off the Schedules page once the user has seen it. The copy of the file stays on disk.",
   },
   {
     method: 'schedules.create',
@@ -1336,6 +1341,10 @@ export function chatTools(hooks: ChatToolHooks): BridgeTool[] {
       const { review } = result as Extract<EditResult, { status: 'review' }>;
       hooks.reviewed(review.id, review.suiteId);
       return { ...(result as object), message: REVIEW_REPLY };
+    }
+    if (method === 'schedules.list') {
+      const damaged = await hooks.call('schedules.damaged', params);
+      return (damaged as DamagedSchedules[]).length > 0 ? { schedules: result, damaged } : result;
     }
     if (method === 'schedules.create' || method === 'schedules.update') return scheduleReply(hooks.call, result as Schedule);
     if ((method === 'clis.install' || method === 'clis.signIn') && (result as TerminalLaunch).started && (params as { terminal?: boolean }).terminal !== true) {

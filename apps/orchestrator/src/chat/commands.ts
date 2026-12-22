@@ -12,6 +12,7 @@ import {
   type ModelInfo,
   type PermissionMode,
   type RunInfo,
+  type DamagedSchedules,
   type Schedule,
   type SuiteDetail,
   type SuiteSummary,
@@ -146,7 +147,10 @@ const schedule: Handler = async (args, chat) => {
   if (args) return { toAgent: 'The user typed /schedule: make the schedule they describe with schedules_create (schedules_preview checks the timetable first).' };
   chat.echo();
   const schedules = (await chat.call('schedules.list', chat.suiteId ? { suiteId: chat.suiteId } : {})) as Schedule[];
+  const damaged = (await chat.call('schedules.damaged', chat.suiteId ? { suiteId: chat.suiteId } : {})) as DamagedSchedules[];
+  for (const { message } of damaged) chat.say('info', message);
   if (schedules.length === 0) {
+    if (damaged.length > 0) return;
     chat.say('info', 'No schedules yet. Say what and when, for example: /schedule the weekly report every Monday at 9.');
     return;
   }

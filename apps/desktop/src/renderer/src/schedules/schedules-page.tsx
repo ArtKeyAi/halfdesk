@@ -24,7 +24,7 @@ import { useHotkey } from '@/lib/use-hotkey';
 import { scheduleRank } from './describe';
 import { ScheduleForm, type ScheduleDraft } from './schedule-form';
 import { ScheduleRow } from './schedule-list';
-import { usePausedAll, useSchedules } from './use-schedules';
+import { useDamagedSchedules, usePausedAll, useSchedules } from './use-schedules';
 
 /** The sidebar's shortcut to AI Suites, where suites are imported: Ctrl and 1, or ⌘ and 1. */
 const suitesKeys = [platform === 'darwin' ? '⌘' : 'Ctrl', String(pages.findIndex((page) => page.id === 'suites') + 1)];
@@ -45,6 +45,7 @@ function Schedules() {
   const service = useServiceRunning();
   const { schedules, error, retry, put, drop } = useSchedules();
   const { paused, setPaused } = usePausedAll();
+  const { damaged, dismiss } = useDamagedSchedules();
   const [pausing, setPausing] = useState(false);
   const [pauseError, setPauseError] = useState<string | null>(null);
   const [form, setForm] = useState<{ draft: ScheduleDraft; instant: boolean } | null>(null);
@@ -81,6 +82,24 @@ function Schedules() {
   };
 
   const formEl = <ScheduleForm draft={form?.draft ?? null} instant={form?.instant} onClose={() => setForm(null)} onSaved={put} />;
+  // What couldn't be read from disk: one line each, with where the copy is.
+  const damagedEl = damaged.length > 0 && (
+    <div className="mt-4 flex flex-col gap-3">
+      {damaged.map((item) => (
+        <Notice
+          key={item.id}
+          icon={TriangleAlert}
+          action={
+            <Button size="sm" variant="ghost" className="shrink-0" onClick={() => dismiss(item.id)}>
+              Dismiss
+            </Button>
+          }
+        >
+          {item.message}
+        </Notice>
+      ))}
+    </div>
+  );
   const newButton = (inEmptyState: boolean) => (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -124,35 +143,41 @@ function Schedules() {
   if (schedules.length === 0 && !canSchedule) {
     const none = suites.summaries?.length === 0;
     return (
-      <div className="flex min-h-full items-center justify-center pb-16">
-        <EmptyState
-          icon={CalendarClock}
-          title={none ? 'No suites to schedule yet' : 'No suite can run yet'}
-          action={
-            <p className="flex items-center gap-1.5 text-caption text-fg-tertiary">
-              Open AI Suites
-              {suitesKeys.map((key) => (
-                <Kbd key={key}>{key}</Kbd>
-              ))}
-            </p>
-          }
-        >
-          {none
-            ? 'A schedule runs a suite’s workflow or action on a timetable, such as a rankings check every morning. Import a suite in AI Suites first, then schedule it here.'
-            : 'A schedule runs a suite’s workflow or action on a timetable. Each of your suites has a problem to fix before it can run: AI Suites says what.'}
-        </EmptyState>
+      <div className="flex min-h-full flex-col px-6 pt-1 pb-16">
+        {damagedEl}
+        <div className="flex flex-1 items-center justify-center">
+          <EmptyState
+            icon={CalendarClock}
+            title={none ? 'No suites to schedule yet' : 'No suite can run yet'}
+            action={
+              <p className="flex items-center gap-1.5 text-caption text-fg-tertiary">
+                Open AI Suites
+                {suitesKeys.map((key) => (
+                  <Kbd key={key}>{key}</Kbd>
+                ))}
+              </p>
+            }
+          >
+            {none
+              ? 'A schedule runs a suite’s workflow or action on a timetable, such as a rankings check every morning. Import a suite in AI Suites first, then schedule it here.'
+              : 'A schedule runs a suite’s workflow or action on a timetable. Each of your suites has a problem to fix before it can run: AI Suites says what.'}
+          </EmptyState>
+        </div>
       </div>
     );
   }
 
   if (schedules.length === 0) {
     return (
-      <div className="flex min-h-full items-center justify-center pb-16">
-        <EmptyState icon={CalendarClock} title="No schedules yet" action={newButton(true)}>
-          A schedule runs one of a suite’s <Term word="workflow">workflows</Term> or actions on a timetable, such as a rankings check every morning. It fires with
-          the window closed too, from the tray. You can also make one from a suite: Schedule… beside Run, or More → Schedules on its
-          dashboard.
-        </EmptyState>
+      <div className="flex min-h-full flex-col px-6 pt-1 pb-16">
+        {damagedEl}
+        <div className="flex flex-1 items-center justify-center">
+          <EmptyState icon={CalendarClock} title="No schedules yet" action={newButton(true)}>
+            A schedule runs one of a suite’s <Term word="workflow">workflows</Term> or actions on a timetable, such as a rankings check every morning. It fires with
+            the window closed too, from the tray. You can also make one from a suite: Schedule… beside Run, or More → Schedules on its
+            dashboard.
+          </EmptyState>
+        </div>
         {formEl}
       </div>
     );
@@ -178,6 +203,7 @@ function Schedules() {
           Couldn’t {paused ? 'resume' : 'pause'} the schedules: {pauseError}
         </Notice>
       )}
+      {damagedEl}
       {paused && (
         <Notice icon={Pause} className="mt-4">
           Every schedule is paused. Nothing fires until you resume them; fires missed meanwhile don’t run later.

@@ -3,6 +3,7 @@ import type {
   ActionResult,
   AppEvent,
   AttentionItem,
+  DamagedSchedules,
   PendingReview,
   SuiteDetail,
   SuiteSummary,
@@ -331,6 +332,8 @@ export function schedulesDemo(context: DemoContext, previous: Record<string, Han
       await sleep(100);
       return { paused };
     },
+    'schedules.damaged': async (): Promise<DamagedSchedules[]> => [],
+    'schedules.dismissDamaged': async () => ({}),
     'schedules.preview': async ({ cron, count }: { cron: string; timezone?: string; count?: number }): Promise<SchedulePreview> => {
       await sleep(fixture === 'worst' ? 450 : 90);
       const spec = parseCron(cron);
