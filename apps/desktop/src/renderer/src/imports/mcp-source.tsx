@@ -3,12 +3,13 @@ import { ArrowLeft, Search, SearchX, TriangleAlert, type LucideIcon } from 'luci
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, cn, DialogDescription, DialogTitle, Input, LoadingButton, Segmented, Skeleton, Spinner, Textarea } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { useReaderLine } from './use-reader';
 
 const MIN_QUERY = 3;
 
 /**
- * The secondary way in: an MCP server, found in the official registry or pasted as a config. Either one becomes a
- * one-step suite that gives its agent the server.
+ * Skill to a suite's other source: an MCP server, found in the official registry or pasted as a config. Either one
+ * becomes a one-step suite that gives its agent the server.
  */
 export function McpSource({
   onBack,
@@ -24,13 +25,14 @@ export function McpSource({
   const [starting, setStarting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const search = useRegistrySearch();
+  const reader = useReaderLine();
 
   const start = async (source: ImportSource, key: string, fromKeyboard: boolean) => {
     if (starting) return;
     setStarting(key);
     setError(null);
     try {
-      onStarted(await call('imports.start', { source }), fromKeyboard);
+      onStarted(await call('imports.start', { source, intent: 'convert' }), fromKeyboard);
     } catch (cause) {
       setError(errorMessage(cause));
       setStarting(null);
@@ -55,7 +57,7 @@ export function McpSource({
           <ArrowLeft strokeWidth={1.75} />
         </Button>
         <div className="min-w-0">
-          <DialogTitle>Import an MCP server</DialogTitle>
+          <DialogTitle>MCP server to a suite</DialogTitle>
           <DialogDescription className="mt-1">It becomes a suite whose agent can use the server.</DialogDescription>
         </div>
       </div>
@@ -125,6 +127,7 @@ export function McpSource({
       )}
 
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-6 py-4">
+        {!error && <p className="mr-auto min-w-0 flex-1 text-caption text-pretty text-fg-secondary">{reader}</p>}
         {error && (
           <p role="alert" className="mr-auto min-w-0 flex-1 text-caption text-fg [overflow-wrap:anywhere]">
             <span aria-hidden className="mr-1.5 inline-block size-2 rounded-full bg-status-failed align-middle" />
@@ -134,7 +137,7 @@ export function McpSource({
         <Button onClick={onClose}>Cancel</Button>
         {tab === 'paste' && (
           <LoadingButton variant="primary" loading={starting === 'paste'} disabled={!text.trim()} onClick={(event) => importPasted(event.detail === 0)}>
-            Import
+            Turn into a suite
           </LoadingButton>
         )}
       </div>

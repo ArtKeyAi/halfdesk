@@ -432,6 +432,10 @@ No illustrations.
 - **The mode chooser** (the owner's call, 2026-12-13: one simple choice, Auto by default) is the same in the import review, the chat's folder add card and the header's mode popover (the Marketplace shows none: Install adds in Auto, 2026-12-14): a `Segmented` control, Manual | Accept edits | Auto, with the picked mode's hint under it in caption `fg-tertiary`, one line that keeps its height. No tiles, no colour.
   - When a suite is being added and the app's "How much should it check with you?" is Never, one more quiet caption line says the rule instead of applying it silently: "Risky steps still ask you. You can change this later."
   - **The chat's folder add** is a card: "Waiting for you", "Add <folder> to your AI Suites", where it's copied from, the chooser, then Cancel and Add suite (primary, not red). Answered, it folds to "Added · <folder>, in Auto".
+- **Two ways in, two buttons** (the owner's call, 2026-12-22), together in the AI Suites header and in its empty state. The other ways in (the rail's "+", Getting started, the Marketplace) open Import.
+  - **Import** (primary, I) adds a suite that's ready, at once and with no agent. **Skill to a suite** (secondary, S) has an agent turn a skill, plugin, project, recipe, workflow or MCP server into one.
+  - **Each has its own picker:** a title, one line, an example and a list of only what it takes. Skill to a suite names the agent in its footer and says it takes a few minutes and uses tokens.
+  - **The wrong button is never a dead end, and never spends tokens unasked.** Import stops at what it found ("Not a suite yet", the waiting dot) and offers Turn it into a suite, with the agent and the cost beside it. Skill to a suite just imports a ready suite.
 - **The import dialog is modal, but closing it doesn't stop the import.** Open imports show above the suite list.
 - **The Setup tab** comes before Run while a suite still needs setup. Its form uses the app's own fields, and a key never shows its value.
 

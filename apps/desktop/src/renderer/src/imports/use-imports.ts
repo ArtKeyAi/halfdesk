@@ -2,11 +2,13 @@ import type { ImportId, ImportInfo, ImportStatus } from '@halfdesk/types';
 import { useEffect, useState } from 'react';
 import { call, errorMessage, listen } from '@/lib/data';
 
-const order: ImportStatus[] = ['fetching', 'reading', 'choosing', 'importing', 'building', 'ready', 'upToDate', 'failed', 'accepted', 'discarded'];
+/** `needsAgent` sits before `reading`, which goes on from it. */
+const order: ImportStatus[] = ['fetching', 'needsAgent', 'reading', 'choosing', 'importing', 'building', 'ready', 'upToDate', 'failed', 'accepted', 'discarded'];
 
 /** True when `a` is at least as far along as `b`: a late answer to `imports.get` must not undo a newer event. */
 function notOlder(a: ImportInfo, b: ImportInfo): boolean {
-  return order.indexOf(a.status) > order.indexOf(b.status) || (a.status === b.status && a.progress.length >= b.progress.length);
+  if (a.progress.length !== b.progress.length) return a.progress.length > b.progress.length;
+  return order.indexOf(a.status) >= order.indexOf(b.status);
 }
 
 /** Every import the orchestrator still knows, kept current by `imports.changed`. Null until the first answer. */

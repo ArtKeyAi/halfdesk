@@ -203,7 +203,7 @@ function describeSteps(setup: Setup | null, onNavigate: (page: 'agents' | 'suite
         ? `${only.name} is in your AI Suites.`
         : suites.length > 1
           ? `You have ${suites.length} AI Suites.`
-          : 'Bring a workflow in. You review what it holds before it’s added.',
+          : 'Add one that’s ready, or turn a skill, plugin or project into one. You review it before it’s added.',
       action: {
         label: 'Import',
         icon: Import,

@@ -1,6 +1,6 @@
-import { AGENT_NAMES, type ImportInfo, type ImportSource } from '@halfdesk/types';
+import type { ImportInfo, ImportIntent, ImportSource } from '@halfdesk/types';
 import { File, FolderOpen, Server } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Button } from '@halfdesk/ui';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@halfdesk/ui';
 import { Input } from '@halfdesk/ui';
@@ -11,24 +11,44 @@ import { parseSource } from './describe';
 import type { DialogState } from './import-flow';
 import { ImportProgress } from './import-progress';
 import { McpSource } from './mcp-source';
+import { useReaderLine } from './use-reader';
 
-/** What the file picker offers: skills, recipes, workflows, plugin archives and MCP configs. */
+/** What the file picker offers from either button, so a file picked from the wrong one still gets its answer. */
 const FILE_TYPES = ['md', 'yaml', 'yml', 'json', 'zip', 'plugin', 'dsuite'];
 
 /** An example path in this system's own form. `~` is the home folder on every system. */
 const EXAMPLE_PATH = platform === 'win32' ? 'C:\\path\\to\\folder' : '~/path/to/folder';
 
-const SUPPORTED = [
-  'A folder or GitHub repo of an agent workflow',
-  'Claude Code, Codex and Cowork plugins, and their marketplaces',
-  'A single skill or MCP server',
-  'Goose recipes and Archon workflows',
-  'A .dsuite file exported from Halfdesk',
-];
+/** Each button's picker in its own words, so neither lists what it doesn't do. */
+const PICKERS: Record<ImportIntent, { title: string; about: string; example: string; uses: string; list: string[]; submit: string }> = {
+  import: {
+    title: 'Import a suite',
+    about: 'Adds a suite that’s ready, just as it is. It’s instant, and no agent reads it.',
+    example: 'github.com/owner/suite',
+    uses: 'What you can import',
+    list: ['A .dsuite file exported from Halfdesk', 'A suite’s folder, or a project made with halfdesk new', 'A public GitHub repo of either one'],
+    submit: 'Import',
+  },
+  convert: {
+    title: 'Skill to a suite',
+    about: 'An agent reads your skill, plugin or project, and writes a suite from it.',
+    example: 'github.com/owner/skill',
+    uses: 'What you can use',
+    list: [
+      'A skill, or a Claude Code, Codex or Cowork plugin',
+      'A plugin marketplace: you choose the plugin',
+      'An agent project, with its AGENTS.md or CLAUDE.md',
+      'A Goose recipe or an Archon workflow',
+      'An MCP server',
+    ],
+    submit: 'Turn into a suite',
+  },
+};
 
 /**
- * Import (I on the Suites page): the source picker, then the import's progress in the same dialog. Closing it
- * while an import works leaves the import going; it stays listed on the Suites page. Cancel throws it away.
+ * Import (I on the Suites page) and Skill to a suite (S): the source picker, then the import's progress in the same
+ * dialog. Closing it while an import works leaves the import going; it stays listed on the Suites page. Cancel throws
+ * it away.
  */
 export function ImportDialog({
   state,
@@ -51,18 +71,20 @@ export function ImportDialog({
         className="mt-[max(32px,calc(50vh-280px))] mb-auto h-[min(560px,calc(100vh-64px))] max-w-[560px] [&:has([data-fit])]:h-fit"
         onEscapeKeyDown={() => onOpenChange(true, true)}
       >
-        <ImportBody initial={state.following} instant={state.instant} onClose={() => onOpenChange(false)} onReady={onReady} />
+        <ImportBody intent={state.intent} initial={state.following} instant={state.instant} onClose={() => onOpenChange(false)} onReady={onReady} />
       </DialogContent>
     </Dialog>
   );
 }
 
 function ImportBody({
+  intent: asked,
   initial,
   instant,
   onClose,
   onReady,
 }: {
+  intent: ImportIntent;
   initial: ImportInfo | null;
   instant: boolean;
   onClose: () => void;
@@ -70,6 +92,8 @@ function ImportBody({
 }) {
   const [current, setCurrent] = useState<{ info: ImportInfo; instant: boolean } | null>(initial ? { info: initial, instant } : null);
   const [view, setView] = useState<'source' | 'mcp'>('source');
+  // Every other way in (the sidebar, Welcome) opens Import, which links to the other picker.
+  const [intent, setIntent] = useState(asked);
   const started = (info: ImportInfo, fromKeyboard: boolean) => setCurrent({ info, instant: fromKeyboard });
 
   if (current) {
@@ -85,28 +109,35 @@ function ImportBody({
     );
   }
   if (view === 'mcp') return <McpSource onBack={() => setView('source')} onStarted={started} onClose={onClose} />;
-  return <SourcePicker onStarted={started} onMcp={() => setView('mcp')} onClose={onClose} />;
+  return <SourcePicker key={intent} intent={intent} onStarted={started} onConvert={() => setIntent('convert')} onMcp={() => setView('mcp')} onClose={onClose} />;
 }
 
 function SourcePicker({
+  intent,
   onStarted,
+  onConvert,
   onMcp,
   onClose,
 }: {
+  intent: ImportIntent;
   onStarted: (info: ImportInfo, fromKeyboard: boolean) => void;
+  /** Switches Import's picker to Skill to a suite's. */
+  onConvert: () => void;
   onMcp: () => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<'text' | 'folder' | 'file' | null>(null);
-  const reader = useDefaultReader();
+  const reader = useReaderLine();
+  const converts = intent === 'convert';
+  const words = PICKERS[intent];
 
   const start = async (source: ImportSource, via: 'text' | 'folder' | 'file', fromKeyboard: boolean) => {
     setStarting(via);
     setError(null);
     try {
-      onStarted(await call('imports.start', { source }), fromKeyboard);
+      onStarted(await call('imports.start', { source, intent }), fromKeyboard);
     } catch (cause) {
       setError(errorMessage(cause));
       setStarting(null);
@@ -130,8 +161,8 @@ function SourcePicker({
     try {
       const { path } =
         type === 'folder'
-          ? await call('files.pickFolder', { title: 'Import a folder' })
-          : await call('files.pickFile', { title: 'Import a file', extensions: FILE_TYPES });
+          ? await call('files.pickFolder', { title: converts ? 'Choose the folder to turn into a suite' : 'Import a folder' })
+          : await call('files.pickFile', { title: converts ? 'Choose the file to turn into a suite' : 'Import a file', extensions: FILE_TYPES });
       if (!path) return;
       setText(path);
       await start({ type, path }, type, false);
@@ -143,10 +174,8 @@ function SourcePicker({
   return (
     <form data-fit className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => submit(event, true)} noValidate>
       <div className="px-6 pt-6">
-        <DialogTitle>Import a workflow</DialogTitle>
-        <DialogDescription className="mt-1">
-          It’s read from a safe copy. Nothing in it runs until you’ve reviewed it and added it.
-        </DialogDescription>
+        <DialogTitle>{words.title}</DialogTitle>
+        <DialogDescription className="mt-1">{words.about}</DialogDescription>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pt-5 pb-6">
@@ -160,7 +189,7 @@ function SourcePicker({
           maxLength={2000}
           invalid={Boolean(error)}
           aria-describedby={error ? 'import-source-error' : undefined}
-          placeholder={`github.com/owner/repo, or ${EXAMPLE_PATH}`}
+          placeholder={`${words.example}, or ${EXAMPLE_PATH}`}
           disabled={starting !== null && starting !== 'text'}
           onChange={(event) => {
             setText(event.target.value);
@@ -186,28 +215,35 @@ function SourcePicker({
             <File strokeWidth={1.75} aria-hidden />
             Choose file…
           </LoadingButton>
-          <Button size="sm" variant="ghost" disabled={starting !== null} onClick={onMcp}>
-            <Server strokeWidth={1.75} aria-hidden />
-            MCP server…
-          </Button>
+          {converts && (
+            <Button size="sm" variant="ghost" disabled={starting !== null} onClick={onMcp}>
+              <Server strokeWidth={1.75} aria-hidden />
+              MCP server…
+            </Button>
+          )}
         </div>
 
         <section aria-labelledby="import-kinds" className="pt-8">
           <h3 id="import-kinds" className="text-label text-fg">
-            What you can import
+            {words.uses}
           </h3>
           <ul className="mt-1 flex flex-col gap-0.5 text-caption text-fg-secondary">
-            {SUPPORTED.map((item) => (
+            {words.list.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>
+          <p className="mt-4 text-caption text-fg-secondary">It’s read from a safe copy. Nothing in it runs until you’ve reviewed it and added it.</p>
         </section>
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-4">
-        <p className="min-w-0 truncate text-caption text-fg-tertiary" title={reader ?? undefined}>
-          {reader ?? ''}
-        </p>
+      <div className="flex items-center justify-between gap-6 border-t border-border px-6 py-4">
+        {converts ? (
+          <p className="min-w-0 text-caption text-pretty text-fg-secondary">{reader}</p>
+        ) : (
+          <Button variant="ghost" size="sm" className="-ml-2.5" disabled={starting !== null} onClick={onConvert}>
+            Have a skill or project instead?
+          </Button>
+        )}
         <div className="flex shrink-0 gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <LoadingButton
@@ -220,30 +256,10 @@ function SourcePicker({
               if (event.detail > 0) submit(event, false);
             }}
           >
-            Import
+            {words.submit}
           </LoadingButton>
         </div>
       </div>
     </form>
   );
-}
-
-/** Who reads an import: "Your default agent, Claude Code, reads it." Null while unknown or unset. */
-function useDefaultReader(): string | null {
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    call('agents.list', {}).then(
-      (agents) => {
-        const agent = agents.find((candidate) => candidate.isDefault);
-        if (!live || !agent) return;
-        setName(agent.id === 'opencode' ? 'A model from your providers reads it.' : `Your default agent, ${AGENT_NAMES[agent.id]}, reads it.`);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  return name;
 }

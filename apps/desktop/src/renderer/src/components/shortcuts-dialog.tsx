@@ -43,6 +43,7 @@ const groups: Array<{ title: string; rows: Row[] }> = [
     title: 'AI Suites',
     rows: [
       { label: 'Import an AI Suite', keys: [['I']] },
+      { label: 'Skill to a suite', keys: [['S']] },
       { label: 'Filter the list, from 6 suites', keys: [[MOD, 'F']] },
       { label: 'Export, in the export dialog', keys: [[MOD, ENTER]] },
     ],

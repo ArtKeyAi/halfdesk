@@ -10,15 +10,15 @@ import { ChatActionsContext } from './chat-context';
 const COUNT = 3;
 
 const ready = 'Which of my agents are ready to run suites?';
-const importOne = 'Import a workflow from GitHub as a suite';
+const convertOne = 'Turn a skill from GitHub into a suite';
 
 /** The app chat's prompts: getting started with no suites, then running and following the ones there are. */
 function appPrompts(suites: SuiteSummary[]): string[] {
   const runnable = suites.filter((suite) => suite.problems.length === 0);
-  if (runnable.length === 0) return [importOne, ready, 'Add my OpenAI key'];
+  if (runnable.length === 0) return [convertOne, ready, 'Add my OpenAI key'];
   // The suite run most recently, else the first one.
   const recent = [...runnable].sort((a, b) => (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0))[0]!;
-  if (recent.lastRunAt === null) return [`Run ${recent.name} now`, ready, importOne];
+  if (recent.lastRunAt === null) return [`Run ${recent.name} now`, ready, convertOne];
   return ['What’s waiting for my approval?', `Run ${recent.name} now`, `Schedule ${recent.name} every weekday at 09:00`];
 }
 
@@ -41,7 +41,7 @@ function suitePrompts(suite: SuiteDetail): string[] {
 }
 
 /** The prompts when the suites can't be read in time. */
-const APP_FALLBACK = [ready, importOne, 'Add my OpenAI key'];
+const APP_FALLBACK = [ready, convertOne, 'Add my OpenAI key'];
 const SUITE_FALLBACK = ['Run it now', 'Explain what this suite does, step by step', 'What did the last run change?'];
 /** How long the chips wait for the suites before the general ones show, so they never stay hidden (QA). */
 const PROMPTS_WAIT_MS = 1000;

@@ -666,7 +666,7 @@ function ImportAgain({ info, onLeave }: { info: ImportInfo; onLeave: () => void 
             ...(model ? { model } : {}),
             ...(model && effort ? { effort } : {}),
           })
-        : await call('imports.start', { source: info.source, agentId, ...(model ? { model } : {}), ...(model && effort ? { effort } : {}) });
+        : await call('imports.start', { source: info.source, intent: 'convert', agentId, ...(model ? { model } : {}), ...(model && effort ? { effort } : {}) });
       void call('imports.discard', { importId: info.id }).catch(() => {});
       setOpen(false);
       onLeave();

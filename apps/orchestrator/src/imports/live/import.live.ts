@@ -59,7 +59,7 @@ it('imports a blog-shaped project on Codex', async () => {
     return response.result as T;
   };
   try {
-    let info = await call<ImportInfo>('imports.start', { source: { type: 'folder', path: source }, agentId: 'codex', model: 'gpt-6-luna@medium' });
+    let info = await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: source }, agentId: 'codex', model: 'gpt-6-luna@medium' });
     for (let i = 0; i < 900 && ['fetching', 'reading', 'importing', 'building'].includes(info.status); i++) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       info = await call<ImportInfo>('imports.get', { importId: info.id });

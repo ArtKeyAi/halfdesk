@@ -71,8 +71,9 @@ the language of its field, with tables, calendars, previews and buttons like **W
 
 1. **Connect the AI you already have.** Your own Claude Code or Antigravity, signed in by you; Codex on your OpenAI
    API key; another provider's key; or a model on your own computer.
-2. **Bring in a workflow.** Import a folder or GitHub repo, a Claude Code, Codex or Cowork plugin, a single skill or
-   MCP server, a Goose recipe or an Archon workflow. Or install a suite from the marketplace.
+2. **Bring in a workflow.** Import a suite that's ready, or let your agent turn a skill, a Claude Code, Codex or Cowork
+   plugin, a project, an MCP server, a Goose recipe or an Archon workflow into one. Or install a suite from the
+   marketplace.
 3. **Click Create.** Your agent builds the suite its own app for its field: pages, tables, charts, previews and
    buttons.
 4. **Use it.** Click buttons, approve what needs you and schedule the routine work. Ask the suite's chat for a

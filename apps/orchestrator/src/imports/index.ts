@@ -25,6 +25,7 @@ import {
   addedSuite,
   ImportInfo,
   ImportSource,
+  type ImportIntent,
   MarketOrigin,
   McpTransport,
   type AgentId,
@@ -59,6 +60,7 @@ import { fetchSource, localSourceProblem, scrubbedSource, sourceLabel, type Fetc
 import { gatherOutside, sameOutside, type Origin, type Outside } from './outside';
 import { projectEntries, runImportSession, type ProjectMcp } from './session';
 import { applyUpdate, planUpdate } from './update';
+import { kindWords } from './words';
 import { removeTree } from '../remove-tree';
 
 /**
@@ -72,6 +74,7 @@ import { removeTree } from '../remove-tree';
 export type ImportMethods =
   | 'imports.start'
   | 'imports.update'
+  | 'imports.convert'
   | 'imports.choose'
   | 'imports.get'
   | 'imports.list'
@@ -90,7 +93,7 @@ const IMPORT_TIMEOUT_MS = 10 * 60_000;
 /** Finished imports stay listed (and on disk) this long. */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 const FILE_LIMIT = 100_000;
-const UNFINISHED = new Set(['fetching', 'reading', 'choosing', 'importing', 'building']);
+const UNFINISHED = new Set(['fetching', 'reading', 'needsAgent', 'choosing', 'importing', 'building']);
 
 /** What an import keeps beside its info, for accept and update. */
 const JobData = z.object({
@@ -155,6 +158,8 @@ interface Job {
   data: JobData;
   abort: AbortController;
   choose: ((plugin: string) => void) | null;
+  /** Set while it waits in `needsAgent`. */
+  convert: (() => void) | null;
   running: Promise<void>;
   accepting: boolean;
   /**
@@ -239,7 +244,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
         removeTree(dirOf(id));
         continue;
       }
-      const job: Job = { info: parsed.info, data: parsed.data, abort: new AbortController(), choose: null, running: Promise.resolve(), accepting: false, quiet: false };
+      const job: Job = { info: parsed.info, data: parsed.data, abort: new AbortController(), choose: null, convert: null, running: Promise.resolve(), accepting: false, quiet: false };
       // An install that was ready had begun adding itself: it has no review to wait in.
       if (UNFINISHED.has(job.info.status) || (job.info.install && job.info.status === 'ready')) {
         const error = job.info.install ? 'The app restarted during the install.' : 'The app restarted during the import.';
@@ -260,13 +265,14 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
 
   function newJob(
     source: ImportSource,
-    extra: { id?: string; updateOf: string | null; label: string; tier: Tier; plugin: string | null; market?: MarketOrigin; install?: MarketInstall; dev?: boolean },
+    extra: { id?: string; updateOf: string | null; intent: ImportIntent; label: string; tier: Tier; plugin: string | null; market?: MarketOrigin; install?: MarketInstall; dev?: boolean },
   ): Job {
     const id = extra.id ?? newJobId();
     const location = scrubbedSource(source);
     const info: ImportInfo = {
       id,
       source: location,
+      intent: extra.intent,
       label: extra.label,
       kind: null,
       status: 'fetching',
@@ -289,6 +295,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       data: { location, root: null, hash: null, ref: null, plugin: extra.plugin, ...(extra.market ? { market: extra.market } : {}), ...(extra.dev ? { dev: true } : {}) },
       abort: new AbortController(),
       choose: null,
+      convert: null,
       running: Promise.resolve(),
       accepting: false,
       quiet: extra.dev === true,
@@ -297,6 +304,16 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     mkdirSync(dirOf(id), { recursive: true });
     set(job, {});
     return job;
+  }
+
+  /** Import found a source only an agent can turn into a suite: nothing more happens until `imports.convert`. */
+  function askToConvert(job: Job, kind: Detection['kind']): Promise<void> {
+    say(job, `It's ${kindWords(kind)}, not a ready suite. No agent has read it.`);
+    set(job, { status: 'needsAgent', kind });
+    return new Promise<void>((resolve, reject) => {
+      job.convert = resolve;
+      job.abort.signal.addEventListener('abort', () => reject(new Error('The import was stopped.')), { once: true });
+    });
   }
 
   /** Waits for `imports.choose`, unless an update already knows the plugin. */
@@ -342,6 +359,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       const notes = detection.notes.length > 0 ? ` ${detection.notes.join(' ')}` : '';
       throw new Error(`suite.yaml doesn't load as a Halfdesk suite, so the save wasn't pulled in and no agent was started.${notes}`);
     }
+    if (job.info.intent === 'import' && detection.kind !== 'suite') await askToConvert(job, detection.kind);
     let root = dirs.copy;
     let market: ReadOptions['market'];
     let copy: CopyReport = fetched.copy;
@@ -508,15 +526,16 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
       })
       .finally(() => {
         job.choose = null;
+        job.convert = null;
         removeTree(folders(job.info.id).clone);
       });
   }
 
-  async function start(params: { source: ImportSource; agentId?: AgentId | null; tier?: Tier; model?: string; effort?: string | null }): Promise<ImportInfo> {
+  async function start(params: { source: ImportSource; intent?: ImportIntent; agentId?: AgentId | null; tier?: Tier; model?: string; effort?: string | null }): Promise<ImportInfo> {
     // A mistyped path is said at once, where it was typed, and leaves no failed import behind.
     const problem = localSourceProblem(params.source);
     if (problem) throw new Error(problem);
-    const job = newJob(params.source, { updateOf: null, label: sourceLabel(params.source), tier: params.tier ?? DEFAULT_IMPORT_TIER, plugin: null });
+    const job = newJob(params.source, { updateOf: null, intent: params.intent ?? 'import', label: sourceLabel(params.source), tier: params.tier ?? DEFAULT_IMPORT_TIER, plugin: null });
     launch(job, { wanted: params.agentId, model: params.model, effort: params.effort ?? null }, params.source);
     return job.info;
   }
@@ -527,7 +546,9 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     // M8: a marketplace suite's source is the marketplace: its newer version is downloaded and checked there.
     if (item.source.market) return context.call('market.update', { suiteId: item.id }, origin);
     checkNoUpdateOpen(item.id);
-    const job = newJob(item.source.location, { updateOf: item.id, label: sourceLabel(item.source.location), tier: params.tier ?? DEFAULT_IMPORT_TIER, plugin: item.source.plugin });
+    // A suite that was ready stays an import: if its source stops being one, no agent reads it unasked.
+    const intent = item.source.kind === 'suite' ? 'import' : 'convert';
+    const job = newJob(item.source.location, { updateOf: item.id, intent, label: sourceLabel(item.source.location), tier: params.tier ?? DEFAULT_IMPORT_TIER, plugin: item.source.plugin });
     launch(job, {
       wanted: params.agentId ?? item.settings.agentId,
       wantedBy: params.agentId ? 'request' : 'suite',
@@ -556,7 +577,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     if (!record?.sourceDir || record.market) return { kind: 'failed', error: "This suite wasn't imported from a folder on this computer." };
     if (suites.isActive(item.id)) return { kind: 'busy', why: 'run' };
     if (openUpdate(item.id)) return { kind: 'busy', why: 'open' };
-    const job = newJob(record.location, { updateOf: item.id, label: sourceLabel(record.location), tier: DEFAULT_IMPORT_TIER, plugin: record.plugin, dev: true });
+    const job = newJob(record.location, { updateOf: item.id, intent: 'import', label: sourceLabel(record.location), tier: DEFAULT_IMPORT_TIER, plugin: record.plugin, dev: true });
     launch(job, { wanted: null, suiteId: item.id });
     await job.running;
     const forget = async () => {
@@ -625,7 +646,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     const item = suites.entry(params.updateOf);
     if (!item.source) throw new Error("This suite wasn't imported, so it can't be updated.");
     checkNoUpdateOpen(item.id);
-    const job = newJob(source, { updateOf: params.updateOf, label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market });
+    const job = newJob(source, { updateOf: params.updateOf, intent: 'import', label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market });
     launch(job, { wanted: null });
     return { info: job.info, done: job.running };
   }
@@ -651,7 +672,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     const id = newJobId();
     const file = join(dirOf(id), 'pkg.dsuite');
     const install: MarketInstall = { name: params.name, icon: params.icon, phase: 'downloading', percent: 0, mode: params.mode };
-    const job = newJob({ type: 'file', path: file }, { id, updateOf: null, label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market, install });
+    const job = newJob({ type: 'file', path: file }, { id, updateOf: null, intent: 'import', label: params.label, tier: DEFAULT_IMPORT_TIER, plugin: null, market: params.market, install });
     job.running = installJob(job, file, params.download).catch((error: unknown) => {
       // Cancel: `discard` marks it.
       if (!job.abort.signal.aborted) fail(job, (error as Error).message);
@@ -683,6 +704,15 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
     } catch {
       return null;
     }
+  }
+
+  function convert({ importId }: { importId: string }): ImportInfo {
+    const job = jobOf(importId);
+    if (job.info.status !== 'needsAgent' || !job.convert) throw new Error("This import isn't waiting to be turned into a suite any more.");
+    set(job, { status: 'reading', intent: 'convert' });
+    job.convert();
+    job.convert = null;
+    return job.info;
   }
 
   function choose({ importId, plugin }: { importId: string; plugin: string }): ImportInfo {
@@ -1025,6 +1055,7 @@ export function createImportService({ context, suites, now = Date.now, fetch: fe
   const handlers: HandlerGroup<ImportMethods> = {
     'imports.start': start,
     'imports.update': update,
+    'imports.convert': convert,
     'imports.choose': choose,
     'imports.get': ({ importId }) => jobOf(importId).info,
     'imports.list': () =>
@@ -1079,22 +1110,6 @@ const generatedOf = (review: ImportReview) => review.files.filter((file) => file
 function generatedCheck(previous: readonly string[], review: ImportReview): (path: string) => boolean {
   const all = new Set([...previous, ...generatedOf(review)]);
   return (path) => all.has(path);
-}
-
-function kindWords(kind: ImportReview['kind']): string {
-  const words: Record<ImportReview['kind'], string> = {
-    suite: 'a Halfdesk suite',
-    agentProject: 'an agent project',
-    claudePlugin: 'a Claude plugin',
-    claudeMarketplace: 'a plugin from a Claude marketplace',
-    codexPlugin: 'a Codex plugin',
-    codexMarketplace: 'a plugin from a Codex marketplace',
-    skill: 'a skill',
-    mcpServer: 'an MCP server',
-    gooseRecipe: 'a Goose recipe',
-    archonWorkflow: 'an Archon workflow',
-  };
-  return words[kind];
 }
 
 /** The import as the Agents panel names it: a folder's or file's own name ("seo"), or a link without https://. */

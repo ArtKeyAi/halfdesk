@@ -207,7 +207,7 @@ describe('imports', () => {
       submits: (baseline) => [{ ...baseline, agents: [{ name: 'bad name!', instructions: 'x' }] }, baseline],
     });
     const { call, settled, service } = open(script, ['TRACKER_TOKEN']);
-    const started = await call<ImportInfo>('imports.start', { source: { type: 'folder', path: sourceCopy('claude-plugin', 'changelog-kit') } });
+    const started = await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: sourceCopy('claude-plugin', 'changelog-kit') } });
     const ready = await settled(started.id);
     expect(ready.error).toBeNull();
     expect(ready.status).toBe('ready');
@@ -255,7 +255,7 @@ describe('imports', () => {
     writeFileSync(join(kit, '.env'), `CANARY_SECRET=${CANARY}\n`);
     const script = newScript();
     const { call, settled, service } = open(script);
-    const started = await call<ImportInfo>('imports.start', { source: { type: 'folder', path: kit } });
+    const started = await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: kit } });
     const ready = await settled(started.id);
     expect(ready.status).toBe('ready');
     expect(ready.review?.skipped.map((item) => item.path)).toEqual(expect.arrayContaining(['.env', 'credentials.json', 'id_rsa']));
@@ -288,7 +288,7 @@ describe('imports', () => {
       adapters: () => [fakeAdapter(script)],
     });
     const text = JSON.stringify({ mcpServers: { weather: { type: 'http', url: 'https://mcp.weather.example.com/mcp', headers: { Authorization: `Bearer ${secret}` } } } });
-    const response = await service.dispatch({ type: 'request', id: 1, method: 'imports.start', params: { source: { type: 'mcpConfig', text } } });
+    const response = await service.dispatch({ type: 'request', id: 1, method: 'imports.start', params: { intent: 'convert', source: { type: 'mcpConfig', text } } });
     if (!response?.ok) throw new Error('start failed');
     const id = (response.result as ImportInfo).id;
     let info = response.result as ImportInfo;
@@ -359,7 +359,7 @@ describe('imports', () => {
     const sha = await kit.commit();
 
     const { call, settled, service } = open(newScript());
-    const started = await call<ImportInfo>('imports.start', { source: { type: 'github', url: 'https://github.com/acme/kit/tree/main/skills/word-count' } });
+    const started = await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'github', url: 'https://github.com/acme/kit/tree/main/skills/word-count' } });
     const ready = await settled(started.id);
     expect(ready.error).toBeNull();
     expect(ready.kind).toBe('skill');
@@ -430,9 +430,56 @@ describe('imports', () => {
     await service.closeAll();
   });
 
+  it('never has an agent read a source from Import until asked to, and Skill to a suite imports a ready suite at once', { timeout: 60_000 }, async () => {
+    const script = newScript();
+    const { call, until, settled, service } = open(script);
+    const start = (source: object, intent?: string) => call<ImportInfo>('imports.start', { source, ...(intent ? { intent } : {}) });
+    const skill = { type: 'folder', path: sourceCopy('skill', 'word-count') };
+    const suite = { type: 'folder', path: sourceCopy('halfdesk-suite', 'tea-notes') };
+
+    // Import, given a skill: it says what it found and waits, whether or not the caller named a way.
+    for (const intent of [undefined, 'import']) {
+      const { id } = await start(skill, intent);
+      const stopped = await until(id, (info) => info.status === 'needsAgent' || info.status === 'failed');
+      expect(stopped).toMatchObject({ status: 'needsAgent', intent: 'import', kind: 'skill', agentId: null, endedAt: null });
+      expect(stopped.progress.at(-1)).toBe("It's a skill, not a ready suite. No agent has read it.");
+      expect(script.prompts).toEqual([]);
+      if (!intent) await call('imports.discard', { importId: id });
+      else {
+        // "Turn it into a suite" carries on with the same source.
+        expect((await call<ImportInfo>('imports.convert', { importId: id })).status).toBe('reading');
+        await expect(call('imports.convert', { importId: id })).rejects.toThrow(/isn't waiting/);
+        expect(await settled(id)).toMatchObject({ status: 'ready', intent: 'convert', kind: 'skill', agentId: 'claude' });
+        expect(script.prompts).toHaveLength(1);
+      }
+    }
+
+    // A marketplace says what it is before it asks which plugin.
+    const market = await start({ type: 'folder', path: sourceCopy('claude-marketplace', 'notes-market') });
+    expect(await until(market.id, (info) => info.status === 'needsAgent')).toMatchObject({ kind: 'claudeMarketplace', choices: [] });
+    await call('imports.convert', { importId: market.id });
+    expect((await until(market.id, (info) => info.status === 'choosing')).choices.length).toBeGreaterThan(1);
+    await call('imports.discard', { importId: market.id });
+
+    // A ready suite is imported at once from either.
+    for (const intent of ['import', 'convert']) {
+      expect(await settled((await start(suite, intent)).id), intent).toMatchObject({ status: 'ready', intent, kind: 'suite', agentId: null });
+    }
+    expect(script.prompts).toHaveLength(1);
+
+    // A suite whose source is no suite any more: its update stops too, with no agent.
+    const added = await call<SuiteDetail>('imports.accept', { importId: (await settled((await start(suite)).id)).id, mode: 'manual' });
+    rmSync(join(suite.path, 'suite.yaml'));
+    const update = await call<ImportInfo>('imports.update', { suiteId: added.id });
+    expect((await until(update.id, (info) => info.status !== 'fetching' && info.status !== 'reading')).status).toBe('needsAgent');
+    await call('imports.discard', { importId: update.id });
+    expect(script.prompts).toHaveLength(1);
+    await service.closeAll();
+  });
+
   it('waits for a marketplace choice, refuses an unsupported one, and records the plugin', async () => {
     const { call, until, settled, service } = open(newScript());
-    const started = await call<ImportInfo>('imports.start', { source: { type: 'folder', path: sourceCopy('claude-marketplace', 'notes-market') } });
+    const started = await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: sourceCopy('claude-marketplace', 'notes-market') } });
     const choosing = await until(started.id, (info) => info.status === 'choosing' || info.status === 'failed');
     expect(choosing.choices.map((choice) => [choice.name, choice.supported])).toEqual([
       ['daily-notes', true],
@@ -462,7 +509,7 @@ describe('imports', () => {
     const market = JSON.parse(readFileSync(file, 'utf8')) as { plugins: Array<{ name: string }> };
     writeFileSync(file, JSON.stringify({ ...market, plugins: market.plugins.filter((plugin) => plugin.name === 'daily-notes') }));
     const { call, settled, service } = open(newScript());
-    const ready = await settled((await call<ImportInfo>('imports.start', { source: { type: 'folder', path: source } })).id);
+    const ready = await settled((await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: source } })).id);
     expect(ready).toMatchObject({ status: 'ready', kind: 'claudeMarketplace', choices: [] });
     expect(ready.label.endsWith(' · daily-notes')).toBe(true);
     await service.closeAll();
@@ -476,7 +523,7 @@ describe('imports', () => {
       return new Response(JSON.stringify({ servers: [{ server: { ...server, name: 'com.example/weather-pro' } }, { server }] }), { status: 200 });
     }) as typeof fetch;
     const { call, settled, service } = open(newScript(), [], fakeFetch);
-    const ready = await settled((await call<ImportInfo>('imports.start', { source: { type: 'mcpRegistry', name: 'com.example/weather' } })).id);
+    const ready = await settled((await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'mcpRegistry', name: 'com.example/weather' } })).id);
     expect(ready.error).toBeNull();
     expect(ready).toMatchObject({ status: 'ready', kind: 'mcpServer', label: 'com.example/weather' });
     expect(new URL(asked[0]!).searchParams.get('search')).toBe('com.example/weather');
@@ -487,7 +534,7 @@ describe('imports', () => {
   it('stops and deletes an import on discard, and fails unfinished imports after a restart', async () => {
     const script = newScript({ hang: true });
     const first = open(script);
-    const started = await first.call<ImportInfo>('imports.start', { source: { type: 'folder', path: sourceCopy('claude-plugin', 'changelog-kit') } });
+    const started = await first.call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: sourceCopy('claude-plugin', 'changelog-kit') } });
     await first.until(started.id, (info) => info.status === 'importing');
 
     // Another orchestrator on the same data folder, as after a crash: the import it finds unfinished has failed.
@@ -574,7 +621,7 @@ describe('import gaps', () => {
     const settings = memorySettings([], [FETCHER]);
     const script = newScript({ submits: () => [options.draft ?? workspaceCase.draft] });
     const opened = open(script, [], undefined, { settings, ...(options.keychain ? { keychain: options.keychain } : {}) });
-    const ready = await opened.settled((await opened.call<ImportInfo>('imports.start', { source: { type: 'folder', path: source } })).id);
+    const ready = await opened.settled((await opened.call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: source } })).id);
     expect(ready.error).toBeNull();
     expect(ready.status).toBe('ready');
     return { ...opened, script, ready, source };
@@ -819,7 +866,7 @@ describe('the v2 draft through import_submit', () => {
       },
     });
     const { call, settled, service } = open(script);
-    const ready = await settled((await call<ImportInfo>('imports.start', { source: { type: 'folder', path: source } })).id);
+    const ready = await settled((await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: source } })).id);
     expect(ready.error).toBeNull();
     expect(ready.status).toBe('ready');
     expect(script.replies[1]).toContain('actions.blog-check: helpers/missing.mjs isn\'t in the suite folder');
@@ -848,7 +895,7 @@ describe('the v2 draft through import_submit', () => {
       writeFileSync(join(source, path), text);
     }
     const { call, settled, service } = open(newScript({ submits: (baseline) => [baseline] }));
-    const ready = await settled((await call<ImportInfo>('imports.start', { source: { type: 'folder', path: source } })).id);
+    const ready = await settled((await call<ImportInfo>('imports.start', { intent: 'convert', source: { type: 'folder', path: source } })).id);
     expect(ready.status).toBe('ready');
     const scripts = Object.fromEntries(ready.review!.scripts.map((script) => [script.path, script]));
     expect(scripts['helpers/check.mjs']).toMatchObject({ action: 'check' });

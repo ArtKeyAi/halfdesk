@@ -63,7 +63,7 @@ import { modelsApi, ModelsChanged } from './models';
 import { suggestionsApi, SuggestionsChanged } from './suggestions';
 import { contextApi, ContextChanged } from './context';
 import { editingApi, HistoryChanged } from './editing';
-import { ImportId, ImportInfo, ImportSource, SuiteSetup } from './imports';
+import { ImportId, ImportInfo, ImportIntent, ImportSource, SuiteSetup } from './imports';
 import { actionsApi } from './actions';
 import { filesApi, FilesChanged } from './bundles';
 import { capabilitiesApi } from './capabilities';
@@ -308,9 +308,12 @@ export const orchestratorApi = {
   'suites.undoUpdate': { params: suite, result: SuiteDetail },
 
   // Imports (M4): a source becomes a suite after the user's review.
-  /** Starts importing a source. The import runs in the background; follow it with `imports.changed`. */
+  /**
+   * Starts importing a source. The import runs in the background; follow it with `imports.changed`. Without an `intent`
+   * it's `import`, so an agent (which takes time and tokens) only ever reads a source when asked to.
+   */
   'imports.start': {
-    params: z.object({ source: ImportSource, agentId: AgentId.nullable().optional(), tier: Tier.optional(), model: modelId.optional(), effort }),
+    params: z.object({ source: ImportSource, intent: ImportIntent.optional(), agentId: AgentId.nullable().optional(), tier: Tier.optional(), model: modelId.optional(), effort }),
     result: ImportInfo,
   },
   /** Re-imports a suite from where it came from, for a three-way merge with local edits. */
@@ -318,6 +321,8 @@ export const orchestratorApi = {
     params: z.object({ suiteId: SuiteId, agentId: AgentId.nullable().optional(), tier: Tier.optional(), model: modelId.optional(), effort }),
     result: ImportInfo,
   },
+  /** Has an agent turn the source into a suite, for an import waiting in `needsAgent`. */
+  'imports.convert': { params: z.object({ importId: ImportId }), result: ImportInfo },
   /** Picks a marketplace's plugin, for an import waiting in `choosing`. */
   'imports.choose': { params: z.object({ importId: ImportId, plugin: z.string().min(1) }), result: ImportInfo },
   'imports.get': { params: z.object({ importId: ImportId }), result: ImportInfo },

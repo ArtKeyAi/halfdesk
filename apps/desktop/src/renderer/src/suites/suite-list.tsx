@@ -1,7 +1,7 @@
 import { ContinueSetup, hasSetupLeft } from '@/setup/continue-setup';
 import { useSetupState } from '@/setup/setup-state';
 import type { SuiteDetail, SuiteId, SuiteSummary } from '@halfdesk/types';
-import { Check, Import, Search, TriangleAlert, Workflow } from 'lucide-react';
+import { Blocks, Check, Import, Search, TriangleAlert, Workflow } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, cn, EmptyState, formatAgo, Input, Kbd, Notice, Skeleton, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
 import { useMarketUpdate } from '@/market/store';
@@ -35,7 +35,7 @@ type ListAction = Exclude<SuiteAction, 'window' | 'shortcut'>;
  * Every suite: its icon, state, name, what it does, when it last ran and its mode, with "Dashboard" before the mode when
  * it was Created. A row opens the suite; its menu (…, or a right-click) has the suite's window, shortcut, export,
  * settings and remove. From six suites a filter (Ctrl+F) sits above them. Imports still open sit above the list;
- * Marketplace installs (M11) sit at its end, where their suites will join it. Import (I) is the page's primary action.
+ * Marketplace installs (M11) sit at its end, where their suites will join it. Import (I) is the page's primary action, beside Skill to a suite (S).
  */
 export function SuiteList({
   suites,
@@ -45,6 +45,7 @@ export function SuiteList({
   installs,
   now,
   onImport,
+  onConvert,
   onOpen,
   onRetry,
 }: {
@@ -57,6 +58,8 @@ export function SuiteList({
   installs: Installs;
   now: number;
   onImport: (instant: boolean) => void;
+  /** Skill to a suite. */
+  onConvert: (instant: boolean) => void;
   onOpen: (suite: SuiteSummary, instant: boolean) => void;
   onRetry: () => void;
 }) {
@@ -120,7 +123,7 @@ export function SuiteList({
     }
   };
 
-  // The empty state's button shows its key inside it (DESIGN.md); the header's keeps it in the tooltip.
+  // The empty state's buttons show their keys inside them (DESIGN.md); the header's keep them in the tooltips.
   const importButton = (inEmptyState: boolean) => (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -135,7 +138,21 @@ export function SuiteList({
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" align={inEmptyState ? 'center' : 'end'} className="flex items-center gap-2">
-        Import a workflow from a folder, file or GitHub <Kbd variant="inverse">I</Kbd>
+        Add a suite that’s ready, from a file, a folder or GitHub <Kbd variant="inverse">I</Kbd>
+      </TooltipContent>
+    </Tooltip>
+  );
+  const convertButton = (inEmptyState: boolean) => (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button onClick={(event) => onConvert(event.detail === 0)}>
+          <Blocks strokeWidth={1.75} aria-hidden />
+          Skill to a suite
+          {inEmptyState && <Kbd className="ml-1">S</Kbd>}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align={inEmptyState ? 'center' : 'end'} className="flex items-center gap-2">
+        Have an agent turn a skill, plugin or project into a suite <Kbd variant="inverse">S</Kbd>
       </TooltipContent>
     </Tooltip>
   );
@@ -155,13 +172,19 @@ export function SuiteList({
   }
 
   if (suites?.length === 0 && installs.tiles.length === 0) {
+    const buttons = (
+      <div className="flex gap-2">
+        {importButton(true)}
+        {convertButton(true)}
+      </div>
+    );
     return (
       <div className="flex min-h-full flex-col">
         {imports && <div className="px-6 pt-5">{imports}</div>}
         <div className="flex flex-1 items-center justify-center pb-16">
-          <EmptyState icon={Workflow} title="No AI Suites yet" action={importButton(true)}>
+          <EmptyState icon={Workflow} title="No AI Suites yet" action={buttons}>
             An AI Suite is an agent workflow, with its <Term word="sop">SOP</Term>, <Term word="subagent">subagents</Term> and
-            actions, that runs on your own agents. Import one from GitHub, a folder, a plugin, a skill or a .dsuite file.
+            actions, that runs on your own agents. Import one that’s ready, or turn a skill, plugin or project into one.
           </EmptyState>
         </div>
       </div>
@@ -180,13 +203,16 @@ export function SuiteList({
 
   return (
     <div className="px-6 pt-5 pb-16">
-      {/* The text wraps in its own column, so Import stays on the first line at any width. */}
+      {/* The text wraps in its own column, so the buttons stay on the first line at any width. */}
       <header className="flex min-h-8 items-start justify-between gap-6">
         <p className="max-w-[640px] min-w-0 flex-1 pt-1.5 text-body text-fg-secondary">
           Each <Term word="suite">suite</Term> runs its <Term word="sop">SOP</Term> and actions on your own agents. Open one to run
           it, or to talk to it in its chat.
         </p>
-        <div className="shrink-0">{importButton(false)}</div>
+        <div className="flex shrink-0 gap-2">
+          {convertButton(false)}
+          {importButton(false)}
+        </div>
       </header>
       {imports && (
         <>

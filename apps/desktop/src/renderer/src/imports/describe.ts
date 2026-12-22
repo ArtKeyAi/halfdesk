@@ -19,17 +19,26 @@ const kinds: Record<SourceKind, string> = {
 
 export const sourceKindLabel = (kind: SourceKind) => kinds[kind];
 
+/** The kind in a sentence: "a skill", "an agent project", "a Claude Code plugin". */
+export function kindInWords(kind: SourceKind): string {
+  const words = kind === 'agentProject' || kind === 'skill' ? kinds[kind].toLowerCase() : kinds[kind];
+  return `${/^(a|MCP)/i.test(words) ? 'an' : 'a'} ${words}`;
+}
 
 /** Still working: fetching, reading, importing or building. */
 export const isWorking = (status: ImportStatus) =>
   status === 'fetching' || status === 'reading' || status === 'importing' || status === 'building';
 
-/** Imports the Suites page lists: working, waiting for a choice, ready to review, or failed. */
-export const isOpen = (status: ImportStatus) => isWorking(status) || status === 'choosing' || status === 'ready' || status === 'failed';
+/** Stopped until the user answers: which plugin, or whether an agent may turn it into a suite. */
+export const isAsking = (status: ImportStatus) => status === 'choosing' || status === 'needsAgent';
+
+/** Imports the Suites page lists: working, waiting for an answer, ready to review, or failed. */
+export const isOpen = (status: ImportStatus) => isWorking(status) || isAsking(status) || status === 'ready' || status === 'failed';
 
 const statusMarks: Record<ImportStatus, Mark> = {
   fetching: { tone: 'running', pulse: true, label: 'Fetching' },
   reading: { tone: 'running', pulse: true, label: 'Reading the files' },
+  needsAgent: { tone: 'waiting', label: 'Not a suite yet' },
   choosing: { tone: 'waiting', label: 'Choose a plugin' },
   importing: { tone: 'running', pulse: true, label: 'Importing' },
   building: { tone: 'running', pulse: true, label: 'Writing the suite' },

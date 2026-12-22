@@ -4,14 +4,14 @@ import { useState } from 'react';
 import { Button, cn, formatAgo, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { call } from '@/lib/data';
 import { StatusMark } from '@/suites/status-mark';
-import { importMark, isOpen, isWorking, shortLabel, sourceKindLabel } from './describe';
+import { importMark, isAsking, isOpen, isWorking, shortLabel, sourceKindLabel } from './describe';
 
 // The suite list's columns, so an import's state lines up with the suites' states below it.
 const columns = 'grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_minmax(0,9rem)]';
 
 /**
- * Imports still open, above the suites: working ones (closing the dialog doesn't stop them), ones waiting for a
- * plugin choice or a review, and failed ones until dismissed. A row opens its progress, or its review once ready.
+ * Imports still open, above the suites: working ones (closing the dialog doesn't stop them), ones waiting for an
+ * answer or a review, and failed ones until dismissed. A row opens its progress, or its review once ready.
  */
 export function ImportRows({
   imports,
@@ -58,7 +58,7 @@ function ImportRow({
   const updated = info.updateOf ? suites?.find((p) => p.id === info.updateOf)?.name : null;
   const name = updated ? `Update for ${updated}` : (info.review?.name ?? shortLabel(info));
   const detail = [info.kind && sourceKindLabel(info.kind), info.review || updated ? shortLabel(info) : null].filter(Boolean).join(' · ');
-  const when = isWorking(info.status) || info.status === 'choosing' || !info.endedAt ? `Started ${formatAgo(info.startedAt, now)}` : `Finished ${formatAgo(info.endedAt, now)}`;
+  const when = isWorking(info.status) || isAsking(info.status) || !info.endedAt ? `Started ${formatAgo(info.startedAt, now)}` : `Finished ${formatAgo(info.endedAt, now)}`;
 
   const dismiss = async () => {
     setDismissing(true);

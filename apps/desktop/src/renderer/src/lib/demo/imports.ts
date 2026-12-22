@@ -53,6 +53,7 @@ export interface DemoInstall {
  * - a `.md` file: a single skill; a `.zip` or `.plugin`: a Cowork plugin; an MCP server: a suite with one agent;
  * - a folder with "blog" or "studio" in its path: the blog review (import gaps): outside files, MCP needs, every
  *   reason a file was left out; accepting it hands the suite to the Connect demo (`lib/demo/onboarding.ts`);
+ * - from Import, whatever isn't a suite stops first and offers "Turn it into a suite";
  * - anything else: the rich plugin review (4 agents, 2 hooks, a stdio MCP server, a paid voice-over action).
  * Update from source: Weekly newsletter merges with a clash; Social posts is up to date.
  * M11: the marketplace demo's Install runs here (`demo.install`), so its suite joins under its listing's name.
@@ -61,6 +62,7 @@ export interface DemoInstall {
 type Method =
   | 'imports.start'
   | 'imports.update'
+  | 'imports.convert'
   | 'imports.choose'
   | 'imports.get'
   | 'imports.list'
@@ -102,6 +104,7 @@ interface Job {
   scenario: Scenario;
   stopped: boolean;
   choose: ((plugin: string) => void) | null;
+  convert: (() => void) | null;
 }
 
 class Stopped extends Error {}
@@ -205,7 +208,7 @@ export function importsDemo(
       suiteId: null,
       ...extra,
     };
-    const job: Job = { info, scenario, stopped: false, choose: null };
+    const job: Job = { info, scenario, stopped: false, choose: null, convert: null };
     jobs.unshift(job);
     return job;
   }
@@ -237,6 +240,15 @@ export function importsDemo(
           say(job, 'The source is unchanged since the last import (commit 9c41e07).');
           set(job, { status: 'upToDate', endedAt: Date.now() });
           return;
+        }
+        if (job.info.intent === 'import' && scenario !== 'suite' && scenario !== 'dsuite' && !job.info.updateOf) {
+          set(job, { status: 'needsAgent' });
+          await new Promise<void>((resolve) => {
+            job.convert = resolve;
+          });
+          job.convert = null;
+          if (job.stopped) throw new Stopped();
+          await pause(job, 300);
         }
         if (scenario === 'marketplace') {
           set(job, { status: 'choosing', choices: marketplaceChoices(worst) });
@@ -462,7 +474,7 @@ export function importsDemo(
     },
 
     // ---- Imports ----
-    'imports.start': async ({ source, agentId, tier }) => {
+    'imports.start': async ({ source, intent, agentId, tier }) => {
       await sleep(250);
       // A mistyped path is refused at once (try "missing" in a path), and no import is made.
       if ((source.type === 'folder' || source.type === 'file') && /missing|typo/i.test(source.path)) {
@@ -471,7 +483,7 @@ export function importsDemo(
       if (source.type === 'github' && !/^https:\/\/github\.com\/[^/]+\/[^/]+/i.test(source.url)) {
         throw new Error('That isn’t a link to a GitHub repository. Use github.com/<owner>/<repo>, or a folder or file on this computer.');
       }
-      const job = newJob(source, scenarioOf(source));
+      const job = newJob(source, scenarioOf(source), { intent: intent ?? 'import' });
       void drive(job, agentId ?? null, tier ?? 'standard');
       return structuredClone(job.info);
     },
@@ -488,6 +500,14 @@ export function importsDemo(
       const job = newJob(source, upToDate ? 'upToDate' : 'update', { updateOf: suiteId, label: overlay.source.label });
       updating.set(job.info.id, { name, agents });
       void drive(job, agentId ?? null, tier ?? 'standard');
+      return structuredClone(job.info);
+    },
+    'imports.convert': async ({ importId }) => {
+      await sleep(200);
+      const job = jobOf(importId);
+      if (job.info.status !== 'needsAgent' || !job.convert) throw new Error('This import isn’t waiting to be turned into a suite any more.');
+      set(job, { status: 'reading', intent: 'convert' });
+      job.convert();
       return structuredClone(job.info);
     },
     'imports.choose': async ({ importId, plugin }) => {
@@ -527,6 +547,7 @@ export function importsDemo(
       if (job.info.status === 'accepted') throw new Error('This import was already accepted. Remove the suite instead.');
       job.stopped = true;
       job.choose?.('');
+      job.convert?.();
       set(job, { status: 'discarded', endedAt: job.info.endedAt ?? Date.now() });
       return {};
     },

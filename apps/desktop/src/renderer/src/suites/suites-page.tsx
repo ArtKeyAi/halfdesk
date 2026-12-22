@@ -61,6 +61,7 @@ function Suites() {
   }, [service.running, load]);
 
   useHotkey('i', () => flow.open(true), { enabled: open === null && reviewing === null && service.running && suites !== null });
+  useHotkey('s', () => flow.open(true, 'convert'), { enabled: open === null && reviewing === null && service.running && suites !== null });
   // The sidebar rail's + (shown while a dashboard is open) imports from here too.
   const flowRef = useRef(flow);
   flowRef.current = flow;
@@ -150,6 +151,7 @@ function Suites() {
           installs={installs}
           now={now}
           onImport={(instant) => flow.open(instant)}
+          onConvert={(instant) => flow.open(instant, 'convert')}
           onOpen={(suite, instant) => setOpen({ id: suite.id, initial: null, instant })}
           onRetry={load}
         />

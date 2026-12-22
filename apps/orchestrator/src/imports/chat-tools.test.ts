@@ -1,6 +1,6 @@
 import type { ImportInfo, ImportReview } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
-import { confirmFor, importForChat } from '../chat/tools';
+import { confirmFor, importForChat, waitForImport } from '../chat/tools';
 
 const review = (extra: Partial<ImportReview> = {}): ImportReview => ({
   hasDashboard: false,
@@ -64,6 +64,13 @@ describe('the chat and imports', () => {
 
     expect(await confirmFor('imports.accept', { importId: 'imp00001', mode: 'manual' }, async () => info(review()))).toBeNull();
     expect((await confirmFor('imports.accept', { importId: 'imp00001', mode: 'auto' }, async () => info(review())))?.detail).toContain('Mode: Auto');
+  });
+
+  it('hands the chat an import that needs an agent at once, with what it is and what turning it into a suite takes', async () => {
+    const stopped: ImportInfo = { ...info(review()), intent: 'import', kind: 'skill', status: 'needsAgent', agentId: null, endedAt: null, review: null };
+    const answer = (await waitForImport(async () => stopped, stopped, 60_000)) as { status: string; intent: string; message: string };
+    expect(answer).toMatchObject({ status: 'needsAgent', intent: 'import' });
+    expect(answer.message).toMatch(/^This is a skill, not a ready suite, so nothing was imported and no agent ran\..*imports_convert.*uses tokens/);
   });
 
   it('gives the chat a small view of an import, without the pasted text or the file list', () => {

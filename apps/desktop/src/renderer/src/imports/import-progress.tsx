@@ -1,4 +1,4 @@
-import { AGENT_NAMES, type ImportInfo, type ImportStatus, type MarketplaceChoice } from '@halfdesk/types';
+import { AGENT_NAMES, type ImportInfo, type ImportStatus, type MarketplaceChoice, type SourceKind } from '@halfdesk/types';
 import { Check } from 'lucide-react';
 import { RadioGroup } from 'radix-ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -11,18 +11,19 @@ import { formatDuration } from '@/lib/format';
 import { cn } from '@halfdesk/ui';
 import type { Mark } from '@/suites/describe';
 import { StatusMark } from '@/suites/status-mark';
-import { isWorking, shortLabel, sourceKindLabel } from './describe';
+import { isAsking, isWorking, kindInWords, shortLabel, sourceKindLabel } from './describe';
 import { useImport } from './use-imports';
+import { useReaderLine } from './use-reader';
 
-type StageId = 'fetching' | 'reading' | 'choosing' | 'importing' | 'building';
+type StageId = 'fetching' | 'reading' | 'needsAgent' | 'choosing' | 'importing' | 'building';
 type StageState = 'done' | 'active' | 'pending' | 'failed' | 'skipped';
 
-const FLOW: ImportStatus[] = ['fetching', 'reading', 'choosing', 'importing', 'building', 'ready'];
+const FLOW: ImportStatus[] = ['fetching', 'reading', 'needsAgent', 'choosing', 'importing', 'building', 'ready'];
 const READY_PAUSE_MS = 450;
 
 /**
- * An import working in the dialog: its stages, what the import agent says it's doing, and the one decision it may
- * need (a marketplace's plugin). The layout holds still: the stages keep their rows, and the log fills the rest.
+ * An import working in the dialog: its stages, what the import agent says it's doing, and the decisions it may need
+ * (a marketplace's plugin; whether an agent may turn what Import found into a suite). The layout holds still: the stages keep their rows, and the log fills the rest.
  * Ready opens the review after a short beat, so the last check is seen.
  */
 export function ImportProgress({
@@ -40,13 +41,14 @@ export function ImportProgress({
 }) {
   const { info: live } = useImport(initial.id, initial);
   const info = live ?? initial;
-  const [busy, setBusy] = useState<'cancel' | 'choose' | 'retry' | null>(null);
+  const [busy, setBusy] = useState<'cancel' | 'convert' | 'choose' | 'retry' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [plugin, setPlugin] = useState<string | null>(null);
   const failedAt = useFailedStage(info);
   const working = isWorking(info.status);
   const update = info.updateOf !== null;
-  const now = useTicker(working || info.status === 'choosing');
+  const asking = isAsking(info.status);
+  const now = useTicker(working || asking);
 
   useEffect(() => {
     if (info.status !== 'ready') return;
@@ -54,7 +56,7 @@ export function ImportProgress({
     return () => clearTimeout(timer);
   }, [info.status]);
 
-  const act = async (what: 'cancel' | 'choose' | 'retry', run: () => Promise<void>) => {
+  const act = async (what: 'cancel' | 'convert' | 'choose' | 'retry', run: () => Promise<void>) => {
     setBusy(what);
     setError(null);
     try {
@@ -71,6 +73,10 @@ export function ImportProgress({
       await call('imports.discard', { importId: info.id });
       onClose();
     });
+  const convert = () =>
+    act('convert', async () => {
+      await call('imports.convert', { importId: info.id });
+    });
   const choose = () =>
     act('choose', async () => {
       if (plugin) await call('imports.choose', { importId: info.id, plugin });
@@ -80,16 +86,22 @@ export function ImportProgress({
       const options = { agentId: info.agentId, tier: info.tier };
       const next = info.updateOf
         ? await call('imports.update', { suiteId: info.updateOf, ...options })
-        : await call('imports.start', { source: info.source, ...options });
+        : await call('imports.start', { source: info.source, intent: info.intent ?? 'convert', ...options });
       void call('imports.discard', { importId: info.id }).catch(() => {});
       onRestart(next);
     });
 
+  // Skill to a suite, until it turns out to be a ready one.
+  const converts = info.intent === 'convert' && info.kind !== 'suite';
   const title =
     info.status === 'failed'
       ? update
         ? 'Couldn’t update from source'
-        : 'Couldn’t import'
+        : converts
+          ? 'Couldn’t turn it into a suite'
+          : 'Couldn’t import'
+      : info.status === 'needsAgent'
+        ? 'Not a suite yet'
       : info.status === 'upToDate'
         ? 'Already up to date'
         : info.status === 'ready'
@@ -100,7 +112,9 @@ export function ImportProgress({
               ? 'Added'
               : update
                 ? 'Updating from source'
-                : 'Importing';
+                : converts
+                  ? 'Turning it into a suite'
+                  : 'Importing';
   const elapsed = formatDuration((info.endedAt ?? now) - info.startedAt);
 
   return (
@@ -123,7 +137,9 @@ export function ImportProgress({
       <Stages info={info} failedAt={failedAt} />
 
       <div className="mx-6 mb-4 flex min-h-0 flex-1 flex-col">
-        {info.status === 'choosing' ? (
+        {info.status === 'needsAgent' && info.kind ? (
+          <NotASuite kind={info.kind} />
+        ) : info.status === 'choosing' ? (
           <Choices choices={info.choices} value={plugin} disabled={busy !== null} onChange={setPlugin} />
         ) : (
           <Log info={info} />
@@ -136,13 +152,18 @@ export function ImportProgress({
             {error}
           </Notice>
         ) : (
-          (working || info.status === 'choosing') && (
-            <p className="mr-auto min-w-0 text-caption text-fg-tertiary">It keeps going if you close this.</p>
+          (working || asking) && (
+            <p className="mr-auto min-w-0 text-caption text-fg-tertiary">{info.status === 'needsAgent' ? 'It waits here if you close this.' : 'It keeps going if you close this.'}</p>
           )
         )}
-        {(working || info.status === 'choosing') && (
+        {(working || asking) && (
           <LoadingButton loading={busy === 'cancel'} disabled={busy !== null && busy !== 'cancel'} onClick={() => void cancel()}>
             Cancel import
+          </LoadingButton>
+        )}
+        {info.status === 'needsAgent' && (
+          <LoadingButton variant="primary" loading={busy === 'convert'} disabled={busy !== null && busy !== 'convert'} onClick={() => void convert()}>
+            Turn it into a suite
           </LoadingButton>
         )}
         {info.status === 'choosing' && (
@@ -216,16 +237,20 @@ function Stages({ info, failedAt }: { info: ImportInfo; failedAt: StageId }) {
   const update = info.updateOf !== null;
   const agent = info.agentId ? AGENT_NAMES[info.agentId] : null;
   const dsuite = isDsuite(info);
+  const asks = info.status === 'needsAgent';
+  // Import reads a ready suite with no agent, so it has no such stage until someone asks for one.
+  const noAgent = dsuite || (info.intent === 'import' && !info.agentId);
   const stages: Array<{ id: StageId; label: string; meta: string | null }> = [
     { id: 'fetching', label: dsuite ? 'Check the .dsuite file' : info.source.type === 'github' ? 'Fetch the repository' : 'Make a safe copy', meta: null },
     { id: 'reading', label: update ? 'Compare with the last import' : dsuite ? 'Read the suite' : 'Read the files', meta: null },
+    ...(asks && info.kind ? [{ id: 'needsAgent' as const, label: `Found ${kindInWords(info.kind)}`, meta: null }] : []),
     ...(info.choices.length > 0 ? [{ id: 'choosing' as const, label: 'Choose a plugin', meta: null }] : []),
-    ...(dsuite
+    ...(noAgent
       ? []
       : [
           {
             id: 'importing' as const,
-            label: info.kind === 'suite' ? 'No agent needed: it’s already a suite' : agent ? `Import with ${agent}` : 'Import with your default agent',
+            label: info.kind === 'suite' ? 'No agent needed: it’s already a suite' : `Turn it into a suite with ${agent ?? 'your default agent'}`,
             meta: agent ? (info.route?.modelLabel ?? null) : null,
           },
         ]),
@@ -245,7 +270,7 @@ function Stages({ info, failedAt }: { info: ImportInfo; failedAt: StageId }) {
           state === 'done'
             ? { tone: 'running', done: true, label: 'Done' }
             : state === 'active'
-              ? stage.id === 'choosing'
+              ? stage.id === 'choosing' || stage.id === 'needsAgent'
                 ? { tone: 'waiting', label: 'Waiting for you' }
                 : { tone: 'running', pulse: true, label: 'Working' }
               : state === 'failed'
@@ -319,6 +344,17 @@ function Log({ info }: { info: ImportInfo }) {
           The source hasn’t changed since the last import, so there’s nothing to review.
         </p>
       )}
+    </div>
+  );
+}
+
+/** Import found something that isn't a ready suite: what it is, and what an agent turning it into one takes. */
+function NotASuite({ kind }: { kind: SourceKind }) {
+  const reader = useReaderLine();
+  return (
+    <div role="status" className="appear flex flex-col gap-2 border-t border-border pt-4 text-body">
+      <p className="text-fg">This is {kindInWords(kind)}, not a suite that’s ready to import. An agent can turn it into one.</p>
+      <p className="text-fg-secondary">{reader} You review the suite before it’s added.</p>
     </div>
   );
 }

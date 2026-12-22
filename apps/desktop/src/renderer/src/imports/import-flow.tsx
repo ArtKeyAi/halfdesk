@@ -1,4 +1,4 @@
-import type { ImportId, ImportInfo } from '@halfdesk/types';
+import type { ImportId, ImportInfo, ImportIntent } from '@halfdesk/types';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 /**
@@ -7,8 +7,8 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
  * and the review, so a suite's panel can start an update without knowing where they live.
  */
 export interface ImportFlow {
-  /** Opens the source picker. `instant` when opened from the keyboard. */
-  open: (instant: boolean) => void;
+  /** Opens the source picker, for Import unless told otherwise. `instant` when opened from the keyboard. */
+  open: (instant: boolean, intent?: ImportIntent) => void;
   /** Shows an import's progress in the dialog. */
   follow: (info: ImportInfo, instant?: boolean) => void;
   /** Opens a ready import's review page. */
@@ -27,19 +27,21 @@ export function useImportFlow(): ImportFlow {
 export interface DialogState {
   open: boolean;
   instant: boolean;
+  /** Which picker: Import, or Skill to a suite. */
+  intent: ImportIntent;
   /** The import to show; null opens the picker. */
   following: ImportInfo | null;
 }
 
 /** The Suites page's import state: the dialog, and the import whose review is open. */
 export function useImportFlowState() {
-  const [dialog, setDialog] = useState<DialogState>({ open: false, instant: false, following: null });
+  const [dialog, setDialog] = useState<DialogState>({ open: false, instant: false, intent: 'import', following: null });
   const [reviewing, setReviewing] = useState<ImportId | null>(null);
 
   const flow = useMemo<ImportFlow>(
     () => ({
-      open: (instant) => setDialog({ open: true, instant, following: null }),
-      follow: (info, instant = false) => setDialog({ open: true, instant, following: info }),
+      open: (instant, intent = 'import') => setDialog({ open: true, instant, intent, following: null }),
+      follow: (info, instant = false) => setDialog({ open: true, instant, intent: info.intent ?? 'convert', following: info }),
       review: (importId) => {
         setDialog((current) => ({ ...current, open: false }));
         setReviewing(importId);

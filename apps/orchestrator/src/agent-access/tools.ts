@@ -1,7 +1,7 @@
 import { orchestratorApi, type EditJob, type EditResult, type FileDiff, type ImportInfo, type PendingReview, type RunInfo, type SuiteDetail } from '@halfdesk/types';
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
-import { confirmFor, EDIT_WAIT_MS, IMPORT_WAIT_MS, importForChat, waitForEdit, waitForImport, type Method } from '../chat/tools';
+import { confirmFor, EDIT_WAIT_MS, IMPORT_WAIT_MS, IMPORT_WAYS, importForChat, waitForEdit, waitForImport, type Method } from '../chat/tools';
 import type { ServiceContext } from '../context';
 import { IN_HALFDESK_KINDS } from '../runs';
 import { waitForApproval, waiting, type Asks, type Waiting } from './approvals';
@@ -357,10 +357,18 @@ export function agentTools(session: AgentSession): BridgeTool[] {
     define(
       'imports_start',
       'Import a suite',
-      'Creates a suite from an agent workflow: a folder or file on this computer, a public github.com URL, an MCP server from the registry by name, or pasted MCP config. Answers when the import is ready to review, waits for a choice, failed, or after about 100 s with "still importing" (then imports_get). Nothing from the source runs during an import.',
-      api['imports.start'].params.pick({ source: true }),
+      `${IMPORT_WAYS} Tell the user which of the two you're doing. Answers when the import is ready to review, waits for the user, failed, or after about 100 s with "still importing" (then imports_get). Nothing from the source runs during an import.`,
+      api['imports.start'].params.pick({ source: true, intent: true }),
       CHANGE,
       async (args) => waitForImport(call, (await call('imports.start', args)) as ImportInfo, waitMs(IMPORT_WAIT_MS)),
+    ),
+    define(
+      'imports_convert',
+      'Turn a source into a suite',
+      'Has an agent turn the source into a suite, for an import waiting in "needsAgent", once the user wants that: it takes a few minutes and uses tokens. Answers like imports_start.',
+      api['imports.convert'].params,
+      CHANGE,
+      async (args) => waitForImport(call, (await call('imports.convert', args)) as ImportInfo, waitMs(IMPORT_WAIT_MS)),
     ),
     define('imports_get', 'Read an import', "Reads an import: its status, the last progress lines, and the review's summary.", api['imports.get'].params, READ, async (args) =>
       importForChat((await call('imports.get', args)) as ImportInfo),

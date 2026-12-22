@@ -38,9 +38,19 @@ export const ImportSource = z.discriminatedUnion('type', [
 ]);
 export type ImportSource = z.infer<typeof ImportSource>;
 
+/**
+ * Which of the two ways in an import is. `import` (Import): a suite that's ready (a `.dsuite` file, a suite's folder or
+ * repo). No agent reads it, and anything else stops at `needsAgent`. `convert` (Skill to a suite): an agent turns a skill,
+ * a plugin, an agent project, a workflow, a recipe or an MCP server into one; a ready suite is still imported at once.
+ */
+export const ImportIntent = z.enum(['import', 'convert']);
+export type ImportIntent = z.infer<typeof ImportIntent>;
+
 export const ImportStatus = z.enum([
   'fetching',
   'reading',
+  /** Import found something that isn't a ready suite (`kind` says what): waiting for `imports.convert`, with no agent used. */
+  'needsAgent',
   /** A marketplace: waiting for `imports.choose`. */
   'choosing',
   /** The import agent is working. */
@@ -251,6 +261,8 @@ export type MarketInstall = z.infer<typeof MarketInstall>;
 export const ImportInfo = z.object({
   id: ImportId,
   source: ImportSource,
+  /** Import or Skill to a suite. Absent in older imports, which had one way in. */
+  intent: ImportIntent.optional(),
   /** The source in words: a path or URL, and the chosen plugin. */
   label: z.string(),
   kind: SourceKind.nullable(),
