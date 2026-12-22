@@ -77,7 +77,7 @@ const CHAT_ORIGIN: CallOrigin = { by: 'chat' };
 const DASHBOARD_TURN: CallOrigin = { by: 'chat', fromDashboard: true };
 
 const BUSY = 'The agent is still working on the last message. Stop it, or wait for it to finish.';
-const NO_AGENT = 'No agent is set up yet. Install and sign in to one under Agents.';
+const NO_AGENT = 'Nothing is set up to run this yet. Connect a model provider or sign in to an agent on the Agents page.';
 
 /** M9: how a run the chat started ended, for its notification. */
 const ENDED: Partial<Record<RunStatus, { title: string; word: string }>> = {
@@ -294,10 +294,14 @@ export function createChatService(
     return pick && (models.length === 0 || models.some((model) => model.id === pick.model)) ? pick : null;
   }
 
+  /** The agent the chat is on: a turn's while it goes, else the one the next message runs on (`ready` moves it there). */
+  const agentOn = (chat: Chat, wanted: AgentId | null): AgentId | null => (chat.busy ? chat.live?.agentId : null) ?? wanted;
+
   async function state(chat: Chat): Promise<ChatState> {
     const { agentId, mode, level, suite } = await target(chat, false);
-    const used = chat.live?.agentId ?? agentId;
-    const payload: ChatState = { id: chat.id, suiteId: chat.suiteId, agentId: used, mode, ask: level, model: chat.meta.model, route: routeOf(used, suite), busy: chat.busy };
+    const used = agentOn(chat, agentId);
+    const model = used ? usablePick(chat.meta.model, used) : chat.meta.model;
+    const payload: ChatState = { id: chat.id, suiteId: chat.suiteId, agentId: used, mode, ask: level, model, route: routeOf(used, suite), busy: chat.busy };
     // `chat.busy` says when the chat is busy.
     chat.shownState = JSON.stringify({ ...payload, busy: false });
     return payload;
@@ -317,6 +321,8 @@ export function createChatService(
   function setBusy(chat: Chat, busy: boolean): void {
     chat.busy = busy;
     context.emit({ name: 'chat.busy', payload: { chatId: chat.id, busy } });
+    // The default agent may have changed during the turn: the chat is on it from here.
+    if (!busy) void emitState(chat).catch(() => {});
   }
 
   /**
@@ -942,7 +948,7 @@ export function createChatService(
   /** M9: the chat's model and thinking level, one of its agent's; null: Automatic. The next message starts with it. */
   async function setModel(chat: Chat, pick: ChatModelPick | null): Promise<void> {
     if (pick) {
-      const agentId = chat.live?.agentId ?? (await target(chat)).agentId;
+      const agentId = agentOn(chat, (await target(chat)).agentId);
       if (!agentId) throw new Error(NO_AGENT);
       const agent = registry.info(agentId);
       const model = (agent.models ?? []).find((item) => item.id === pick.model);
@@ -979,7 +985,7 @@ export function createChatService(
       setModel: (pick) => setModel(chat, pick),
       async models() {
         const { agentId: wanted, suite } = await target(chat);
-        const agentId = chat.live?.agentId ?? wanted;
+        const agentId = agentOn(chat, wanted);
         if (!agentId) throw new Error(NO_AGENT);
         const agent = registry.info(agentId);
         return { agentName: agent.name, models: agent.models ?? [], pick: chat.meta.model, route: routeOf(agentId, suite) };

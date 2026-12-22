@@ -1,7 +1,7 @@
 import type { AgentId, AgentInfo, AgentInstall, DownloadProgress } from '@halfdesk/types';
-import { RotateCw, SquareTerminal, TriangleAlert } from 'lucide-react';
+import { CircleAlert, RotateCw, SquareTerminal, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, EmptyState, formatAgo, Kbd, LoadingButton, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
+import { Button, EmptyState, formatAgo, Kbd, LoadingButton, Notice, Skeleton, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { Term } from '@/components/term';
 import { ServiceDown } from '@/components/ui/service-down';
 import { call, errorMessage, listen, useServiceRunning } from '@/lib/data';
@@ -128,6 +128,9 @@ function Agents() {
   const checkedAt = agents?.reduce((latest, agent) => Math.max(latest, agent.checkedAt), 0) ?? 0;
   const noneInstalled = !firstChecks && clis !== null && clis.length > 0 && clis.every((agent) => !agent.installed);
 
+  // The header says it when nothing is installed at all.
+  const nothingReady = !firstChecks && !noneInstalled && agents !== null && !agents.some((agent) => agent.isDefault);
+
   if (!service.running) {
     return <ServiceDown service={service}>Halfdesk checks your agents and model providers through it. Restart it to see them again.</ServiceDown>;
   }
@@ -166,6 +169,11 @@ function Agents() {
         </div>
       </header>
 
+      {nothingReady && (
+        <Notice icon={CircleAlert} className="mt-4">
+          Nothing is ready to run your chats and suites. Sign in to an agent, or connect a model provider below.
+        </Notice>
+      )}
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,15rem)_auto] gap-x-6">
         {agents === null && loadError ? (
           <EmptyState

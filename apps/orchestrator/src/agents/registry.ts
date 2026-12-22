@@ -129,6 +129,11 @@ export function createRegistry(given: AgentAdapter[], settings: SettingsStore, e
     return null;
   }
 
+  /** The first signed-in agent in build order besides this one: what takes over when it can't be the default any more. */
+  function defaultWithout(gone: AgentId): AgentId | null {
+    return AGENT_ORDER.find((id) => id !== gone && byId.has(id) && states.get(id)?.inspection?.auth.state === 'signedIn') ?? null;
+  }
+
   /** Providers linked to a stored key: Codex's, or (M6f) the engine's model providers that have one. */
   function connectionsOf(id: AgentId): AgentInfo['connections'] {
     const current = settings.get();
@@ -236,6 +241,7 @@ export function createRegistry(given: AgentAdapter[], settings: SettingsStore, e
     /** M6b: the list as checked so far, without waiting (routing reads it on every pick). */
     current: list,
     defaultAgent,
+    defaultWithout,
     detection: (id: AgentId) => states.get(id)?.detection ?? null,
     tiers: (id: AgentId) => tiersFor(adapter(id), states.get(id)),
     /** M6: the usage guard's readings. M6b: and the usage-limit failures, for routing. */

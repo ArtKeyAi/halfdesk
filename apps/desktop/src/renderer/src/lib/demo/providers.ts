@@ -167,12 +167,13 @@ function custom(id: string, name: string, baseUrl: string, keyName: string | nul
 
 function initial(fixture: DemoContext['fixture']): ProvidersState {
   if (fixture === 'empty') {
-    return { engine: { installed: false, error: null }, inUse: null, providers: [local('ollama'), local('lmstudio'), ...presets.map((entry) => preset(entry))] };
+    return { engine: { installed: false, error: null }, inUse: null, instead: null, providers: [local('ollama'), local('lmstudio'), ...presets.map((entry) => preset(entry))] };
   }
   if (fixture === 'demo') {
     return {
       engine: { installed: true, error: null },
       inUse: null,
+      instead: null,
       providers: [
         local('ollama', { connected: true, endpointModels: ollamaModels, models: endpointModels('ollama', ollamaModels, true) }),
         local('lmstudio', { error: 'Couldn’t reach LM Studio at localhost:1234. Start its server in LM Studio, then check again.' }),
@@ -202,6 +203,7 @@ function initial(fixture: DemoContext['fixture']): ProvidersState {
   }));
   return {
     inUse: null,
+    instead: null,
     engine: { installed: true, error: 'The model runtime exited with code 3221225477 (0xC0000005) while starting. Try again; if it keeps failing, copy the diagnostics in Settings → About.' },
     providers: [
       local('ollama', {
@@ -284,7 +286,9 @@ export function providersDemo(
       return { ...provider, defaults, slots: { ...defaults, ...choices[provider.id] } };
     });
     const inUse = providers.some((provider) => provider.id === inUseId && provider.connected) ? inUseId : null;
-    return structuredClone({ ...state, providers, inUse });
+    const next = providers.find((provider) => provider.connected && provider.models.length > 0 && !provider.error && provider.id !== inUse);
+    const instead = inUse && next ? { kind: 'provider' as const, id: next.id, name: next.name } : null;
+    return structuredClone({ ...state, providers, inUse, instead });
   };
 
   /** The engine's agent entry follows the providers: installed with the engine, its models the connected ones'. */

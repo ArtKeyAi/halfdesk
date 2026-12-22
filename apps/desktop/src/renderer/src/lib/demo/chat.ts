@@ -225,7 +225,7 @@ export function chatDemo(context: DemoContext): Record<string, Handler> {
     'chat.send': async ({ chatId, text }: { chatId: ChatId; text: string }) => {
       await sleep(120);
       const chat = get(chatId);
-      if (!chat.agentId) throw new Error('No agent is set up for this chat yet. Choose one on the Agents page.');
+      if (!chat.agentId) throw new Error('Nothing is set up to run this chat yet. Connect a model provider or sign in to an agent on the Agents page.');
       if (chat.busy) throw new Error('The agent is still answering. Stop it first, or wait for it to finish.');
       if (failNextSend) {
         failNextSend = false;

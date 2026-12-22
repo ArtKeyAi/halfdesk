@@ -55,8 +55,8 @@ describe('routing (M6b): the facade over the router', () => {
     const { routing } = routingWith([{ ...twoAgents(seen).claude, signedIn: false }]);
     await expect(routing.pick({ ...STEP, wanted: 'claude' })).rejects.toThrow("Claude subscription isn't signed in");
     await expect(routing.pick({ kind: 'chat', tier: 'standard', wanted: 'claude' })).rejects.toThrow("Claude subscription isn't signed in.");
-    await expect(routing.pick(STEP)).rejects.toThrow('No agent is ready. Install one and sign in on the Agents page.');
-    await expect(routing.pick({ kind: 'import', tier: 'strong' })).rejects.toThrow('No agent is ready to import. Install one and sign in on the Agents page.');
+    await expect(routing.pick(STEP)).rejects.toThrow('No agent is ready. Sign in to one or connect a model provider on the Agents page.');
+    await expect(routing.pick({ kind: 'import', tier: 'strong' })).rejects.toThrow('No agent is ready to import. Sign in to one or connect a model provider on the Agents page.');
   });
 
   it('uses a model you picked for the job as is, pinned', async () => {

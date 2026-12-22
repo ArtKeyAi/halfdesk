@@ -85,6 +85,10 @@ export const ProviderEngine = z.object({
 });
 export type ProviderEngine = z.infer<typeof ProviderEngine>;
 
+/** What takes over when the provider in use is removed: another connected provider, else another agent. */
+export const ProviderInstead = z.object({ kind: z.enum(['provider', 'agent']), id: z.string(), name: z.string() });
+export type ProviderInstead = z.infer<typeof ProviderInstead>;
+
 export const ProvidersState = z.object({
   engine: ProviderEngine,
   /** Local servers first, then presets (connected ones first), then custom providers. */
@@ -94,8 +98,17 @@ export const ProvidersState = z.object({
    * it's connected; null otherwise.
    */
   inUse: ProviderId.nullable(),
+  /** What would run instead if the provider in use were removed now; null when nothing could (or none is in use). */
+  instead: ProviderInstead.nullable(),
 });
 export type ProvidersState = z.infer<typeof ProvidersState>;
+
+/** What removing the provider in use means for the person's work, before they confirm it. */
+export function insteadText(instead: ProviderInstead | null): string {
+  if (!instead) return "Halfdesk runs on it now, and nothing else is ready to take over: your chats and suites can't run until you connect a model provider or sign in to an agent.";
+  const runs = instead.kind === 'provider' ? `Models from ${instead.name}` : `Your ${instead.name}`;
+  return `Halfdesk runs on it now. ${runs} will run your chats and suites instead.`;
+}
 
 /** What `providers.save` writes: a local server's settings, or a custom provider (new when `id` is absent). */
 export const EndpointProviderInput = z.object({
@@ -122,7 +135,10 @@ export const providersApi = {
   'providers.connect': { params: z.object({ providerId: ProviderId, keyName: KeyName.nullable() }), result: ProvidersState },
   /** Saves a local server (its URL and model strengths) or a custom provider, and connects it. */
   'providers.save': { params: z.object({ provider: EndpointProviderInput }), result: ProvidersState },
-  /** Disconnects a preset or local server, or deletes a custom provider. Its stored key stays in Keys. */
+  /**
+   * Disconnects a preset or local server, or deletes a custom provider. Its stored key stays in Keys. When it was the one
+   * in use, `ProvidersState.instead` takes over, for the chats and suites set to it too.
+   */
   'providers.remove': { params: provider, result: ProvidersState },
   /** Lists the models an OpenAI-compatible endpoint serves (`GET <baseUrl>/models`), for the provider form. */
   'providers.discover': {

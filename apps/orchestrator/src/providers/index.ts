@@ -1,13 +1,14 @@
 import { existsSync } from 'node:fs';
 import { presetOf, privateBinary, PROVIDER_PRESETS } from '@halfdesk/agents';
-import { BUNDLED_PROVIDER_DEFAULTS, type EndpointModel, type ProviderDefaults, type ProvidersState, type SlotModels } from '@halfdesk/types';
+import { AGENT_NAMES, BUNDLED_PROVIDER_DEFAULTS, type EndpointModel, type ProviderDefaults, type ProviderInstead, type ProvidersState, type SlotModels } from '@halfdesk/types';
 import type { ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
+import { readPins, savePin } from '../routing/pins';
 import type { SavedProvider } from '../settings';
 import type { DefaultsFeed } from './defaults-feed';
 import { discoverModels } from './discover';
 import { customId, endpointsOf, kindOf, migrateProviders, savedProviders } from './saved';
-import { ownChoices, ownOf, withoutProvider, withUse } from './slots';
+import { ownChoices, ownOf, pickOf, picksWithout, withoutProvider, withUse } from './slots';
 import { providersState } from './state';
 
 /**
@@ -57,6 +58,24 @@ export function createProviders(
   const hasEngine = () => registry.current().some((agent) => agent.id === 'opencode');
 
   function state(): ProvidersState {
+    const now = listed();
+    return { ...now, instead: (now.inUse && insteadOf(now.inUse)) || null };
+  }
+
+  /**
+   * What runs once a provider is removed: the next connected provider that works, in the page's order, else the first
+   * signed-in agent, else nothing (null). Undefined when it isn't what runs now, so nothing has to take over.
+   */
+  function insteadOf(providerId: string): ProviderInstead | null | undefined {
+    const others = listed().providers.filter((item) => item.id !== providerId && item.connected && item.models.length > 0 && !item.error);
+    const use = settings.get().providerUse?.providerId;
+    if (use ? use !== providerId : others.length > 0) return undefined;
+    if (others[0]) return { kind: 'provider', id: others[0].id, name: others[0].name };
+    const agent = registry.defaultWithout('opencode');
+    return agent && { kind: 'agent', id: agent, name: AGENT_NAMES[agent] };
+  }
+
+  function listed(): Omit<ProvidersState, 'instead'> {
     const engine = registry.current().find((agent) => agent.id === 'opencode') ?? null;
     return providersState({
       saved: saved(),
@@ -117,6 +136,35 @@ export function createProviders(
 
   async function update(change: (current: SavedProvider[]) => SavedProvider[]): Promise<void> {
     await settings.update((current) => ({ ...current, modelProviders: change(savedProviders(current)) }));
+  }
+
+  /**
+   * After a provider's removal: suites and subagents set to one of its models go back to Automatic, and with no
+   * provider left to run them (`engineLeft`), suites set to Model providers follow the default.
+   */
+  async function moveSuites(providerId: string, engineLeft: boolean): Promise<void> {
+    for (const { id: suiteId, settings: own } of await context.call('suites.list', {})) {
+      const models = own.models && picksWithout(own.models, providerId);
+      const picked = models && Object.keys(models).length < Object.keys(own.models!).length;
+      const follows = !engineLeft && own.agentId === 'opencode';
+      if (picked || follows) await context.call('suites.update', { suiteId, ...(picked ? { models } : {}), ...(follows ? { agentId: null } : {}) });
+      for (const { target, pick } of readPins(context.dataDir, suiteId)) if (pickOf(providerId, pick)) savePin(context.dataDir, suiteId, target, null);
+    }
+  }
+
+  async function remove(providerId: string): Promise<ProvidersState> {
+    if (!saved().some((item) => item.id === providerId)) return state();
+    // Which of the others answer now: what takes over has to work.
+    await probe();
+    const instead = insteadOf(providerId);
+    await update((current) => current.filter((item) => item.id !== providerId));
+    await settings.update((current) => withoutProvider(current, providerId, instead));
+    await moveSuites(providerId, instead === undefined || instead?.kind === 'provider');
+    const after = await afterChange();
+    // The default may be another agent now, and the chats' models with it.
+    registry.changed();
+    context.emit({ name: 'models.changed', payload: {} });
+    return after;
   }
 
   function checkKey(keyName: string | null): void {
@@ -191,8 +239,9 @@ export function createProviders(
       const preset = presetOf(providerId);
       if (!preset) throw new Error(`There's no model provider "${providerId}".`);
       if (preset.kind !== 'preset') throw new Error(`${preset.name} runs on this computer and needs no key: save it with its models instead.`);
+      if (!keyName) return remove(providerId);
       checkKey(keyName);
-      await update((current) => (keyName ? upsert(current, { id: providerId, keyName }) : current.filter((item) => item.id !== providerId)));
+      await update((current) => upsert(current, { id: providerId, keyName }));
       return afterChange();
     },
 
@@ -214,13 +263,7 @@ export function createProviders(
       return afterChange();
     },
 
-    'providers.remove': async ({ providerId }) => {
-      if (!saved().some((item) => item.id === providerId)) return state();
-      await update((current) => current.filter((item) => item.id !== providerId));
-      // Its choices go with it, and so does it as the provider in use: routing picks among the other providers' models.
-      await settings.update((current) => withoutProvider(current, providerId));
-      return afterChange();
-    },
+    'providers.remove': ({ providerId }) => remove(providerId),
 
     'providers.discover': async ({ baseUrl, keyName }) => {
       const key = keyName ? await keychain.get(keyName) : null;

@@ -1,4 +1,4 @@
-import type { ProviderInfo, ProvidersState } from '@halfdesk/types';
+import { insteadText, type ProviderInfo, type ProviderInstead, type ProvidersState } from '@halfdesk/types';
 import { ArrowUpRight, Ellipsis, KeyRound, Pencil, SlidersHorizontal, Trash2, Unplug } from 'lucide-react';
 import { Popover as PopoverPrimitive } from 'radix-ui';
 import { useRef, useState } from 'react';
@@ -40,6 +40,7 @@ export function ProviderRow({
   engineReady,
   disabled,
   inUse,
+  instead,
   primaryUse,
   onState,
   onEdit,
@@ -55,6 +56,8 @@ export function ProviderRow({
   onEdit: (trigger: HTMLElement | null, instant: boolean) => void;
   /** Its models run by default now. */
   inUse: boolean;
+  /** What takes over once the provider in use is gone; null: nothing can. */
+  instead: ProviderInstead | null;
   /** Nothing else on the page moves the person forward: this row's Use is the screen's primary. */
   primaryUse: boolean;
   /** Opens its Use dialog, from this trigger. */
@@ -224,9 +227,9 @@ export function ProviderRow({
                           Remove…
                         </DropdownMenuItem>
                       ) : (
-                        <DropdownMenuItem disabled={busy !== null} onSelect={() => void remove()}>
+                        <DropdownMenuItem disabled={busy !== null} onSelect={() => (inUse ? fromMenu('remove') : void remove())}>
                           <Unplug strokeWidth={1.75} />
-                          Disconnect
+                          {inUse ? 'Disconnect…' : 'Disconnect'}
                         </DropdownMenuItem>
                       )}
                     </>
@@ -255,20 +258,28 @@ export function ProviderRow({
         </div>
       )}
 
-      {custom && (
+      {(custom || provider.connected) && (
         <AlertDialog open={confirming} onOpenChange={setConfirming}>
           <AlertDialogContent instant={confirm.instant} onEscapeKeyDown={() => confirm.setInstant(true)}>
-            <AlertDialogTitle>Remove {provider.name}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {custom ? 'Remove' : 'Disconnect'} {provider.name}?
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {provider.endpointModels.length === 1 ? 'Its model leaves' : `Its ${plural(provider.endpointModels.length, 'model', 'models')} leave`} your
-              pickers. {provider.keyName ? `Its key, ${provider.keyName}, stays in Environment → Keys.` : 'Nothing else changes.'}
+              {inUse && `${insteadText(instead)} `}
+              {provider.models.length === 1 ? `${provider.name}’s model leaves` : `${provider.name}’s ${plural(provider.models.length, 'model', 'models')} leave`} your pickers.
+              {provider.keyName ? ` Its key, ${provider.keyName}, stays in Environment → Keys.` : inUse ? '' : ' Nothing else changes.'}
             </AlertDialogDescription>
+            {error && (
+              <Notice tone="failed" className="mt-3">
+                {error}
+              </Notice>
+            )}
             <div className="mt-6 flex justify-end gap-2">
               <AlertDialogCancel asChild>
                 <Button>Cancel</Button>
               </AlertDialogCancel>
               <LoadingButton className="text-status-failed" loading={busy === 'remove'} onClick={() => void remove()}>
-                Remove
+                {custom ? 'Remove' : 'Disconnect'}
               </LoadingButton>
             </div>
           </AlertDialogContent>

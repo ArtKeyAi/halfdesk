@@ -239,7 +239,7 @@ export function createRouting({ registry, settings, dataDir, emit, now = Date.no
   async function pick(work: Work): Promise<RouteInfo> {
     await registry.list();
     const preferred = work.wanted ?? registry.defaultAgent();
-    if (!preferred) throw new Error(`No agent is ready${work.kind === 'import' ? ' to import' : ''}. Install one and sign in on the Agents page.`);
+    if (!preferred) throw new Error(`No agent is ready${work.kind === 'import' ? ' to import' : ''}. Sign in to one or connect a model provider on the Agents page.`);
     // An agent not found yet is looked for again, as before M6b.
     if (!registry.detection(preferred)) await registry.rescan(preferred).catch(() => null);
     const result = route(request(work, await suiteFor(work), live()));

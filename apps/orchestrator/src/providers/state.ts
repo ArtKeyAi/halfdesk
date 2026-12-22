@@ -38,7 +38,7 @@ const missingKey = (keyName: string) => `The key ${keyName} isn't stored any mor
  * What the Model providers page and the chat see: local servers first, then presets (connected ones first, each group
  * in the table's order), then the user's custom providers in the order they were added.
  */
-export function providersState({ saved, installed, engine, downloadError, unreachable, storedKeys, defaults: table, use, own }: StateInput): ProvidersState {
+export function providersState({ saved, installed, engine, downloadError, unreachable, storedKeys, defaults: table, use, own }: StateInput): Omit<ProvidersState, 'instead'> {
   const find = (id: string) => saved.find((item) => item.id === id);
   const modelsOf = (id: string) => (engine?.models ?? []).filter((model) => model.provider === id);
   /** A provider's slots: its defaults, and the person's own choices for it over them, whether or not it's in use. */

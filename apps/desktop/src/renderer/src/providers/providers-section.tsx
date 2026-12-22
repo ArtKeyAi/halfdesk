@@ -238,6 +238,7 @@ export function ProvidersSection({
                       engineReady={engineReady}
                       disabled={downloading}
                       inUse={inUse === provider.id}
+                      instead={state?.instead ?? null}
                       primaryUse={primary && !inUse && !isDefault && provider.id === firstUsable}
                       onState={take}
                       onEdit={(trigger, instant) => openDialog(provider, trigger, instant)}

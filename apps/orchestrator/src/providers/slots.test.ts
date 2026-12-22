@@ -2,9 +2,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROVIDER_PRESETS } from '@halfdesk/agents';
-import { BUNDLED_PROVIDER_DEFAULTS, ProviderDefaults, type AgentInfo, type ModelInfo } from '@halfdesk/types';
+import { BUNDLED_PROVIDER_DEFAULTS, ProviderDefaults, type AgentId, type AgentInfo, type ModelInfo, type SuiteSettings } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import type { ServiceContext } from '../context';
+import { readPins, savePin } from '../routing/pins';
 import { defaultSettings, type Settings, type SettingsStore } from '../settings';
 import { openDefaultsFeed } from './defaults-feed';
 import { createProviders } from './index';
@@ -124,7 +125,7 @@ describe("the providers' defaults feed", () => {
 });
 
 describe('providers.use', () => {
-  function setup(initial: Partial<Settings> = {}) {
+  function setup(initial: Partial<Settings> = {}, { agent = null, suites = [], down = [] }: { agent?: AgentId | null; suites?: Array<{ id: string; settings: Partial<SuiteSettings> }>; down?: string[] } = {}) {
     let settings: Settings = {
       ...defaultSettings(),
       modelProviders: [
@@ -143,11 +144,19 @@ describe('providers.use', () => {
       keychain: { get: async () => null },
       emit: (event: { name: string }) => void events.push(event.name),
       on: () => () => {},
-      registry: { current: () => [engine()], changed: () => events.push('agents.changed'), rescan: async () => engine() },
-      call: async () => ({}),
+      registry: { current: () => [engine()], changed: () => events.push('agents.changed'), rescan: async () => engine(), defaultWithout: () => agent },
+      call: async (method: string, params: { suiteId: string }) => {
+        if (method === 'suites.list') return suites;
+        if (method === 'suites.update') Object.assign(suites.find((suite) => suite.id === params.suiteId)!.settings, { ...params, suiteId: undefined });
+        return {};
+      },
     } as unknown as ServiceContext;
-    const providers = createProviders(context, { fetch: (async () => new Response('{"data":[]}')) as unknown as typeof fetch });
-    return { providers, settings: () => settings, events, models };
+    const answer = async (url: string) => {
+      if (down.some((address) => url.startsWith(address))) throw new TypeError('fetch failed');
+      return new Response('{"data":[]}');
+    };
+    const providers = createProviders(context, { fetch: answer as unknown as typeof fetch });
+    return { providers, settings: () => settings, events, models, suites, dataDir: context.dataDir };
   }
   const slotsOf = (state: { providers: Array<{ id: string; slots: object }> }, id: string) => state.providers.find((item) => item.id === id)?.slots;
 
@@ -172,10 +181,48 @@ describe('providers.use', () => {
 
     await expect(providers['providers.use']({ providerId: 'custom-fake', models: { fast: 'other/model' } })).rejects.toThrow(/doesn't list the model "other\/model"/);
     await expect(providers['providers.use']({ providerId: 'openrouter', models: {} })).rejects.toThrow(/isn't connected/);
-    // Removing the provider in use forgets it.
-    await providers['providers.remove']({ providerId: 'custom-fake' });
-    expect(settings().providerUse).toBeUndefined();
+  });
+
+  it('hands over to the next connected provider when the one in use is removed, and moves the work set to it', async () => {
+    const pick = (id: string) => ({ agentId: 'opencode' as const, model: id });
+    const suite = { id: 'suite001', settings: { agentId: 'opencode' as const, models: { all: pick('custom-fake/big'), writing: pick('custom-other/one') } } };
+    const { providers, settings, events, suites, dataDir } = setup({ routing: { picks: { writing: pick('custom-fake/big'), code: pick('custom-other/two') } } as Settings['routing'] }, { agent: 'codex', suites: [suite] });
+    savePin(dataDir, suite.id, { kind: 'agent', agent: 'writer' }, pick('custom-fake/small'));
+    const used = await providers['providers.use']({ providerId: 'custom-fake', models: {} });
+    expect(used.instead).toEqual({ kind: 'provider', id: 'custom-other', name: 'Other' });
+
+    events.length = 0;
+    const after = await providers['providers.remove']({ providerId: 'custom-fake' });
+    expect(after).toMatchObject({ inUse: 'custom-other', instead: { kind: 'agent', id: 'codex' } });
+    expect(settings()).toMatchObject({ defaultAgent: 'opencode', providerUse: { providerId: 'custom-other' }, routing: { picks: { code: pick('custom-other/two') } } });
+    expect(settings().routing?.picks).not.toHaveProperty('writing');
     expect(settings().providerChoices).toEqual({});
+    expect(suites[0]!.settings).toMatchObject({ agentId: 'opencode', models: { writing: pick('custom-other/one') } });
+    expect(suites[0]!.settings.models).not.toHaveProperty('all');
+    expect(readPins(dataDir, suite.id)).toEqual([]);
+    expect(events).toEqual(expect.arrayContaining(['agents.changed', 'models.changed', 'providers.changed']));
+  });
+
+  it.each([
+    ['a signed-in agent', 'codex' as const],
+    ['nothing', null],
+  ])('leaves %s as the default when no other provider works, never the engine alone', async (_what, agent) => {
+    const { providers, settings, suites } = setup({}, { agent, suites: [{ id: 'suite001', settings: { agentId: 'opencode' } }], down: ['http://127.0.0.1:10/'] });
+    // The other provider doesn't answer, which the list only learns as it asks.
+    await providers['providers.use']({ providerId: 'custom-fake', models: {} });
+    expect((await providers['providers.list']({})).instead).toEqual(agent && { kind: 'agent', id: agent, name: 'OpenAI subscription' });
+    await providers['providers.remove']({ providerId: 'custom-fake' });
+    expect(settings()).toMatchObject({ defaultAgent: agent });
+    expect(settings().providerUse).toBeUndefined();
+    expect(suites[0]!.settings.agentId).toBeNull();
+  });
+
+  it('changes nothing else when the provider removed is not the one in use', async () => {
+    const { providers, settings } = setup({}, { agent: 'codex' });
+    await providers['providers.use']({ providerId: 'custom-fake', models: {} });
+    const after = await providers['providers.remove']({ providerId: 'custom-other' });
+    expect(after).toMatchObject({ inUse: 'custom-fake', instead: { kind: 'agent', id: 'codex' } });
+    expect(settings()).toMatchObject({ defaultAgent: 'opencode', providerUse: { providerId: 'custom-fake' } });
   });
 
   it("keeps each provider's own choices, so Using another and coming back restores them; only the one in use routes", async () => {

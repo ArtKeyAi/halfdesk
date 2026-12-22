@@ -1,4 +1,4 @@
-import { EndpointProviderInput, KeyName, ModelSlot, ProviderId, SLOT_ORDER, type KeyInfo, type ProviderInfo, type ProvidersState } from '@halfdesk/types';
+import { EndpointProviderInput, insteadText, KeyName, ModelSlot, ProviderId, SLOT_ORDER, type KeyInfo, type ProviderInfo, type ProvidersState } from '@halfdesk/types';
 import { z } from 'zod';
 import { inputSchema, type BridgeTool } from '../bridge';
 import { askFirst, type ChatToolHooks } from './tools';
@@ -85,11 +85,11 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'providers_list',
       description:
-        "Lists the model providers suites can run on besides the agent CLIs: local servers first (Ollama, LM Studio), then presets connected with a stored key (OpenCode Go, OpenRouter, Z.ai, OpenAI, Anthropic, Google Gemini, DeepSeek…), then the user's custom OpenAI-compatible providers. Each with connected, keyName, keyUrl (where to get a key), baseUrl, error, model ids (agent \"opencode\" in model picks; the UI reads them as \"model on Provider\") and, for local and custom ones, endpointModels with the strength the user gave each (null: used only where picked). A connected one with models has slots (the model each slot runs while it's in use) and defaults (each slot's default). inUse is the provider whose models run by default, if any (providers_use). engine says whether the app's model engine is downloaded.",
+        "Lists the model providers suites can run on besides the agent CLIs: local servers first (Ollama, LM Studio), then presets connected with a stored key (OpenCode Go, OpenRouter, Z.ai, OpenAI, Anthropic, Google Gemini, DeepSeek…), then the user's custom OpenAI-compatible providers. Each with connected, keyName, keyUrl (where to get a key), baseUrl, error, model ids (agent \"opencode\" in model picks; the UI reads them as \"model on Provider\") and, for local and custom ones, endpointModels with the strength the user gave each (null: used only where picked). A connected one with models has slots (the model each slot runs while it's in use) and defaults (each slot's default). inUse is the provider whose models run by default, if any (providers_use); instead is what would take over if it were removed (null: nothing could). engine says whether the app's model engine is downloaded.",
       inputSchema: inputSchema(z.object({})),
       async run() {
         const state = await list();
-        return { engine: state.engine, inUse: state.inUse, providers: state.providers.map(providerForChat) };
+        return { engine: state.engine, inUse: state.inUse, instead: state.instead, providers: state.providers.map(providerForChat) };
       },
     },
     {
@@ -158,16 +158,20 @@ export function providerTools(hooks: ChatToolHooks): BridgeTool[] {
     {
       name: 'providers_remove',
       description:
-        "Disconnects a preset or a local server, or deletes a custom provider, by id. Its stored key stays in Keys. Disconnecting runs at once, or on a confirm card, as the user's ask level decides; deleting a custom provider waits on a card unless they chose to be asked nothing.",
+        "Disconnects a preset or a local server, or deletes a custom provider, by id. Its stored key stays in Keys. Removing the one in use hands the chats and suites to instead (providers_list): tell the user which. Disconnecting runs at once, or on a confirm card, as the user's ask level decides; deleting a custom provider waits on a card unless they chose to be asked nothing.",
       inputSchema: inputSchema(RemoveParams),
       async run(args) {
         const params = parse(RemoveParams, 'providers_remove', args);
         yours();
-        const provider = (await list()).providers.find((item) => item.id === params.providerId);
+        const state = await list();
+        const provider = state.providers.find((item) => item.id === params.providerId);
         if (!provider?.connected) return `${provider?.name ?? params.providerId} isn't connected; nothing to remove.`;
         const ask = {
           title: provider.kind === 'custom' ? `Delete the model provider ${provider.name}` : `Disconnect ${provider.name}`,
-          detail: `Its models stop being used.${provider.keyName ? ` The key ${provider.keyName} stays in Keys.` : ''}`,
+          detail: [
+            ...(state.inUse === provider.id ? [insteadText(state.instead)] : ['Its models stop being used.']),
+            ...(provider.keyName ? [`The key ${provider.keyName} stays in Keys.`] : []),
+          ].join('\n'),
         };
         return askFirst(hooks, 'providers.remove', params, ask, undefined, provider.kind === 'custom' ? 'delete' : null);
       },

@@ -1,5 +1,5 @@
 import { pickModel, type Strength } from '@halfdesk/agents';
-import { ModelSlot, type ModelInfo, type ProviderDefaults, type SlotModels } from '@halfdesk/types';
+import { ModelSlot, type AgentId, type ModelInfo, type ModelPick, type ProviderDefaults, type ProviderInstead, type SlotModels } from '@halfdesk/types';
 import type { Settings } from '../settings';
 
 /**
@@ -88,11 +88,25 @@ export function withUse(settings: Settings, providerId: string, own: SlotModels)
   return { ...settings, defaultAgent: 'opencode', providerUse: { providerId }, providerChoices: { ...kept, ...settings.providerChoices, [providerId]: own } };
 }
 
-/** Settings after a provider is removed: its choices go, and so does it as the provider in use. */
-export function withoutProvider(settings: Settings, providerId: string): Settings {
-  const { [providerId]: _gone, ...choices } = settings.providerChoices ?? {};
+/** Whether a pick is one of this provider's models. */
+export const pickOf = (providerId: string, pick: ModelPick | undefined): boolean => pick?.agentId === 'opencode' && pick.model.startsWith(`${providerId}/`);
+
+/** The picks left once a provider's models are gone: work set to one goes back to Automatic. */
+export const picksWithout = <T extends Partial<Record<string, ModelPick>>>(picks: T, providerId: string): T =>
+  Object.fromEntries(Object.entries(picks).filter(([, pick]) => !pickOf(providerId, pick))) as T;
+
+/**
+ * Settings after a provider is removed: its choices and the picks of its models go. `instead`: what runs in its place
+ * when it was the one in use (null: nothing can); undefined when something else ran, which goes on.
+ */
+export function withoutProvider(settings: Settings, providerId: string, instead?: ProviderInstead | null): Settings {
+  const { [providerId]: _gone, ...providerChoices } = settings.providerChoices ?? {};
   const { providerUse, ...rest } = settings;
-  return { ...rest, ...(providerUse && providerUse.providerId !== providerId ? { providerUse } : {}), providerChoices: choices };
+  const kept: Settings = { ...rest, providerChoices, ...(rest.routing?.picks ? { routing: { ...rest.routing, picks: picksWithout(rest.routing.picks, providerId) } } : {}) };
+  if (instead === undefined) return providerUse ? { ...kept, providerUse } : kept;
+  if (instead?.kind === 'provider') return { ...kept, providerUse: { providerId: instead.id } };
+  // No provider is left to run the engine, so it can't stay the default.
+  return kept.defaultAgent === 'opencode' ? { ...kept, defaultAgent: (instead?.id as AgentId | undefined) ?? null } : kept;
 }
 
 /** The engine's model ids of one provider. */
