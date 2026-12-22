@@ -45,6 +45,10 @@ if (userData) app.setPath('userData', userData);
 // Suite dashboards load from the dashboard: scheme (M5). Schemes must be registered before the app is ready.
 registerDashboardScheme();
 
+// Linux: each session downloads a spellcheck dictionary from Google at start, although no window spellchecks
+// (`spellcheck: false`) and even with the session's spellchecker turned off. With no languages there's none to download.
+if (process.platform === 'linux') app.on('session-created', (created) => created.setSpellCheckerLanguages([]));
+
 // M6e: a suite's shortcuts and icons, and the app's windows (the main one, and one per suite opened on its own).
 const shortcuts = createShortcuts({ dataDir: app.getPath('userData') });
 const suiteLook = async (suiteId: SuiteId) => {
