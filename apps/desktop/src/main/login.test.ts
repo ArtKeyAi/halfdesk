@@ -1,3 +1,5 @@
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,10 +20,12 @@ const fs = vi.hoisted(() => ({
 vi.mock('electron', () => electron);
 vi.mock('node:fs/promises', () => fs);
 
-const { desktopExecArg, setStartAtLogin, startsHidden } = await import('./login');
+const { autostartEntry, desktopExecArg, followProgram, launchTarget, setStartAtLogin, startsHidden } = await import('./login');
+const { suiteDesktopEntry } = await import('./shortcut-files');
 
 const realPlatform = process.platform;
 const setPlatform = (platform: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: platform });
+const realExecPath = process.execPath;
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -29,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setPlatform(realPlatform);
+  process.execPath = realExecPath;
   electron.app.isPackaged = true;
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -84,6 +89,23 @@ describe('start at login', () => {
     expect(fs.writeFile).toHaveBeenCalledWith(join('/home/me/.config', 'test-autostart', 'halfdesk.desktop'), expect.any(String));
   });
 
+  it("starts the AppImage file, but not another AppImage whose terminal started this one", () => {
+    setPlatform('linux');
+    const mount = realpathSync(mkdtempSync(join(tmpdir(), 'halfdesk-mount-')));
+    try {
+      vi.stubEnv('APPIMAGE', '/home/me/Apps/Halfdesk-0.1.5-x86_64.AppImage');
+      vi.stubEnv('APPDIR', mount);
+      process.execPath = `${mount}/halfdesk`;
+      expect(launchTarget()).toBe('/home/me/Apps/Halfdesk-0.1.5-x86_64.AppImage');
+
+      vi.stubEnv('APPIMAGE', '/home/me/Apps/Editor.AppImage');
+      process.execPath = '/opt/Halfdesk/halfdesk';
+      expect(launchTarget()).toBe('/opt/Halfdesk/halfdesk');
+    } finally {
+      rmSync(mount, { recursive: true, force: true });
+    }
+  });
+
   it('quotes the Exec path as the desktop entry spec asks', () => {
     expect(desktopExecArg(String.raw`/opt/a "b"/$x\y%`)).toBe(String.raw`"/opt/a \\"b\\"/\\$x\\\\y%%"`);
   });
@@ -92,5 +114,38 @@ describe('start at login', () => {
     setPlatform('win32');
     expect(startsHidden(['--allow-file-access-from-files', '--hidden', 'C:\\app'])).toBe(true);
     expect(startsHidden(['C:\\app'])).toBe(false);
+  });
+});
+
+describe('an AppImage at a new path', () => {
+  const before = String.raw`/home/me/My "Apps"/$x\y%/Halfdesk-0.1.5-x86_64.AppImage`;
+  const after = before.replace('0.1.5', '0.1.6');
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'halfdesk-entries-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('is what start at login and a suite shortcut start, with everything else as it was', () => {
+    // The user turned start at login off in their desktop's own settings: that stays.
+    const login = (path: string) => autostartEntry(path).replace('enabled=true', 'enabled=false');
+    const suite = (path: string) => suiteDesktopEntry({ suiteId: 'abcd1234', name: 'Blog', exec: desktopExecArg(path), icon: '/home/me/icon.png' });
+    // Written by a version whose entries had no TryExec.
+    const older = (path: string) => autostartEntry(path).replace(/^TryExec=.*\n/m, '');
+    const files = [login, suite, older].map((text, index) => {
+      const file = join(dir, `${index}.desktop`);
+      writeFileSync(file, text(before));
+      return { file, expected: text(after) };
+    });
+
+    followProgram(files.map(({ file }) => file), after);
+    for (const { file, expected } of files) expect(readFileSync(file, 'utf8')).toBe(expected);
+  });
+
+  it('never brings back an entry that is gone: start at login turned off, a shortcut deleted', () => {
+    const file = join(dir, 'gone.desktop');
+    followProgram([file], after);
+    expect(existsSync(file)).toBe(false);
+    expect(console.warn).not.toHaveBeenCalled();
   });
 });

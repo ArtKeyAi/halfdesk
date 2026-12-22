@@ -12,7 +12,7 @@ import { createIconImages } from './icon-render';
 import { appUserModelId, isTestInstance } from './identity';
 import { forwardHandlers, registerApi } from './ipc';
 import { installAppImageEntry } from './linux-desktop';
-import { HIDDEN_ARG, setStartAtLogin, startsHidden } from './login';
+import { autostartFile, followProgram, HIDDEN_ARG, launchTarget, setStartAtLogin, startsHidden } from './login';
 import { offerMoveToApplications } from './mac-move';
 import { setAppMenu } from './menu';
 import { openSignInUrl } from './open-url';
@@ -56,6 +56,10 @@ const windows = createWindows({ look: suiteLook, known: shortcuts.known, relaunc
 /** Only a successful list that lacks the suite counts: a failed request never deletes its shortcuts. */
 const suiteGone = async (suiteId: SuiteId) => !(await orchestrator.request('suites.list', {})).some((suite) => suite.id === suiteId);
 const createSuiteShortcuts = async (suiteId: SuiteId) => shortcuts.create(await orchestrator.request('suites.get', { suiteId }));
+/** Linux: start at login and the suites' shortcuts keep starting this copy after its path changed (an AppImage's does). */
+const followPath = (program: string) => {
+  if (process.platform === 'linux' && app.isPackaged) followProgram([autostartFile(), ...shortcuts.files()], program);
+};
 /** The chat's way in (M6e): the orchestrator asks with `suites.desktop`, and gets the outcome back to tell the user. */
 const answerDesktop = async ({ requestId, suiteId, action }: SuiteDesktopRequest) => {
   let answer: { error: string | null; shortcuts: SuiteShortcuts | null };
@@ -152,6 +156,7 @@ if (updateSelfTest) {
       orchestratorStopped = false;
       void orchestrator.start();
     },
+    appImageMoved: followPath,
   });
   const updates = updater;
   // Before any window exists: a window reads its colours as it's made, and follows `nativeTheme` after that. The theme
@@ -255,6 +260,8 @@ if (updateSelfTest) {
     else void hasTray().then((shown) => !shown && windows.all().length === 0 && windows.showMain());
     void orchestrator.start();
     updates.start();
+    // An AppImage updated by an older version, or moved by hand, since the last start.
+    followPath(launchTarget());
 
     // Halfdesk starts with the computer unless the user turned that off (the user's answer, 2026-12-04): the first
     // start registers it once, on a new install or over an older one where they never chose. `setStartAtLogin` leaves

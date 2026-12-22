@@ -7,7 +7,7 @@ import type { SuiteId } from '@halfdesk/types';
 import { app, shell } from 'electron';
 import { iconSource, renderSuiteIcon, type SuiteIconFiles, type SuiteIconSource } from './icon-render';
 import { isTestInstance, suiteAppUserModelId } from './identity';
-import { desktopExecArg } from './login';
+import { desktopExecArg, launchTarget } from './login';
 import {
   displayName,
   freeName,
@@ -42,8 +42,7 @@ const REGISTRY_FILE = 'shortcuts.json';
 
 /** The app's start command for a suite: the installed executable (or AppImage), or Electron with the app in development. */
 export function launchCommand(suiteId: SuiteId): { target: string; args: string[] } {
-  const target = process.platform === 'linux' && process.env['APPIMAGE'] ? process.env['APPIMAGE'] : process.execPath;
-  return { target, args: [...(app.isPackaged ? [] : [app.getAppPath()]), suiteArg(suiteId)] };
+  return { target: launchTarget(), args: [...(app.isPackaged ? [] : [app.getAppPath()]), suiteArg(suiteId)] };
 }
 
 const winQuote = (arg: string) => (/[\s"]/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg);
@@ -220,6 +219,8 @@ export function createShortcuts(options: { dataDir: string }) {
     known,
     linuxAppId,
     icon: (suite: SuiteIconSource) => serial(() => icon(suite)),
+    /** Every shortcut file Halfdesk wrote, whether or not it's still there. */
+    files: (): string[] => Object.values(readRegistry()).flatMap((record) => record.files),
     /** "Create desktop shortcut": both places, again, even where the user deleted one before. */
     create: (suite: SuiteIconSource) => serial(() => write(suite, ['desktop', 'menu'])),
     /**

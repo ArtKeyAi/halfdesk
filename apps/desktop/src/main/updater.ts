@@ -53,6 +53,11 @@ export interface UpdaterDeps {
   prepareQuit: () => Promise<void>;
   /** The installer couldn't start after `prepareQuit`: carry on as before. */
   cancelQuit: () => void;
+  /**
+   * Linux: the update put the new AppImage at another path (its file name holds the version). Called before the app
+   * quits, or as it does, so it must finish at once.
+   */
+  appImageMoved: (path: string) => void;
 }
 
 /** Linux: how this copy was installed. Only an AppImage and the deb update themselves. */
@@ -161,6 +166,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       if (status.phase !== 'downloading' || Math.floor(progress.percent) !== status.percent) apply({ type: 'progress', percent: progress.percent });
     });
     made.on('update-downloaded', () => apply({ type: 'downloaded' }));
+    made.on('appimage-filename-updated', deps.appImageMoved);
     made.on('error', (error: Error) => apply({ type: 'error', message: errorText(error) }));
     updater = made;
     return made;
