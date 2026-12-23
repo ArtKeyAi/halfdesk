@@ -415,7 +415,7 @@ export type DevHost = ReturnType<typeof createDevHost>;
  * M11: the setup a first open shows, with no progress yet and a service connected when keys.env has all its keys. M12:
  * the browser shows as not connected yet (the dev server doesn't drive one).
  */
-function devSetup(loaded: Suite, real: ReadonlySet<string>): SetupState {
+export function devSetup(loaded: Suite, real: ReadonlySet<string>): SetupState {
   const onboarding = loaded.declares.onboarding;
   const services = (onboarding?.services ?? []).map((service) => {
     const entry = catalogService(BUNDLED_CATALOG, service.id);

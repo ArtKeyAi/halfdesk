@@ -19,7 +19,7 @@ describe('writeDocs', () => {
     await writeDocs(dist);
 
     const examples = readFileSync(join(dist, 'docs', 'examples.md'), 'utf8');
-    for (const name of ['## Blog studio', '## Sales desk', '## Sample suite', '## SEO studio', '`--example sample-coordinator`', '`publish` (gated: publish)', '- **Dashboard:** yes']) {
+    for (const name of ['## Blog studio', '## Sales desk', '## Sample suite', '## SEO studio', '`--example sample-coordinator`', '`publish` (gated: publish)', '- **Dashboard:** yes', '## Release notes', '- **Services:** `github` (its command-line tool)', '- **Browser:** optional']) {
       expect(examples).toContain(name);
     }
 

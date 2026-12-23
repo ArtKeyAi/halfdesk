@@ -8,7 +8,7 @@ People set a suite up in one short chat that the app runs. A suite never draws i
 
 1. **"Drop your website link, or tell me about your business."** The app reads the site and fills in the parts of the shared profile the suite names in `profile:` (business, voice, audience, brand). It keeps them once, in Environment → About you, and every suite reuses them.
 2. **"What do you want me to do?"** One chip per entry under `features:`, with the recommended ones already on.
-3. **Connect what they picked.** One connect card per service the picked features need (`services:`). A service whose command-line tool the agents run shows **Install**, then **Sign in** (the tool's own sign-in, in the browser); a service with an official MCP server signs in with one click; otherwise **Get your key** opens the exact page, shows short steps, and the key is checked as soon as it's pasted.
+3. **Connect what they picked.** One connect card per service the picked features need (`services:`). A service whose command-line tool the agents run shows **Install**, then **Sign in** (the tool's own sign-in, in the browser); a service with an official MCP server signs in with one click; otherwise **Get your key** opens the exact page, shows short steps, and the key is checked as soon as it's pasted. If they picked a feature that works in their browser, **Your browser** is here too: one extension to add, once, and a test.
 4. **A few preferences** from `setup.questions`, as buttons with the recommended answer selected.
 5. **A first result**, when the suite offers one in `setup.firstWin`. It is optional.
 
@@ -41,6 +41,7 @@ setup:
 - **Your own service** (any other id) gives `title`, `link` (the exact page where people make the key; it may start with `{{NAME}}` of a site address key) and `steps`, and declares its keys under `keys:` with their titles.
 - **`mcp: official`** offers the catalog's MCP sign-in first, and the key stays the fallback. Agents call its tools as `mcp__<id>__<tool>`; give a tool a gate under `mcp:` with the same id.
 - **`cli: official`** (`github: { cli: official }`) means your agents run the catalog's command-line tool (the CLI column below, such as `gh`). Setup installs it with its official installer, with no window, and starts the tool's own sign-in; it's connected once the tool's own status says it's signed in. The app never sees the token. An import adds it when the instructions run the tool (`gh pr create` in a code block).
+- **The person's browser is optional**, and most suites don't use it. A suite whose agents work on sites where the person is signed in adds `browser:` and lists `browser` in the `needs` of the features that use it. Only someone who picks one is asked to connect their browser; with `recommended: false`, nobody is asked at the start. `validate` never asks for it.
 - **A question's `saves`** names a parameter (the answer sets it, and people change it later from the dashboard) or a name of your own (the answer joins the setup answers every agent sees under "Setup").
 - **An action's `needs`** may name a service: the action waits until it's connected, either way.
 

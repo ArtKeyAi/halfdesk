@@ -22,7 +22,7 @@ import type { BuildProblem, DevLogInput } from '@halfdesk/types';
 import { assets, findTsc } from '../assets';
 import { CliError, EXIT } from '../output';
 import { devPaths, type Project } from '../project';
-import { createDevHost, type DevHost } from './host';
+import { createDevHost, devSetup, type DevHost } from './host';
 import { keysReader } from './keys';
 import { frameHtml, pageHtml } from './page/html';
 import { setupHtml } from './page/setup';
@@ -512,12 +512,14 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     const loaded = await loadSuite(work);
     if (!loaded.ok) {
       const problems = loaded.problems.map((problem) => ({ severity: 'error' as const, line: problem.line, message: `${problem.file}: ${problem.message}`, fix: 'Run halfdesk validate for the fix.' }));
-      return setupHtml({ name: loaded.name, onboarding: null, problems });
+      return setupHtml({ name: loaded.name, onboarding: null, setup: null, browser: false, problems });
     }
     const text = await readOptional(join(work, MANIFEST_FILE));
     const parsed = text === null ? null : parseManifest(text);
     const problems = parsed?.ok ? setupProblems(parsed.manifest, parsed.lineOf) : [];
-    return setupHtml({ name: loaded.suite.name, onboarding: loaded.suite.declares.onboarding ?? null, problems });
+    const { onboarding, browser } = loaded.suite.declares;
+    // Nothing connected, whatever keys.env holds: the preview shows everything people are asked.
+    return setupHtml({ name: loaded.suite.name, onboarding: onboarding ?? null, setup: onboarding ? devSetup(loaded.suite, new Set()) : null, browser: !!browser, problems });
   }
 
   function sendAsset(response: ServerResponse, file: string, type: string, headers: Record<string, string> = {}): void {

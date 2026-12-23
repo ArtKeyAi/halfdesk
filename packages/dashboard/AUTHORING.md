@@ -857,12 +857,12 @@ dashboard proposes one; the app asks the user, and it runs only after they accep
 
 ## The person's own browser
 
-Some work only happens in a browser where the person is signed in: posting a listing, filling a supplier's portal,
-reading a dashboard with no API. Declare it in `suite.yaml`:
+Optional: most suites don't need it. Some work only happens in a browser where the person is signed in: posting a
+listing, filling a supplier's portal, reading a dashboard with no API. Declare it in `suite.yaml`:
 
 ```yaml
 browser: true
-# or, with why (shown at setup, in the import review and on the Marketplace) and clicks by position:
+# or, with why (shown in the import review and on the Marketplace) and clicks by position:
 browser:
   why: Posts your listings on the marketplaces you're signed in to.
   vision: true
@@ -889,8 +889,8 @@ browser:
   asks there, with a Done button. Write "if the site asks you to sign in, ask the person with `browser_ask_person`" at
   the step that may hit it.
 - **Optional unless a picked feature needs it.** A feature that needs the browser lists `browser` in its `needs`; the
-  browser counts as needed only while such a feature is on. Keep browser features `recommended: false` with an
-  `unlocks` line that says what they add: while one is off, the setup chat and the checklist show that line as a hint,
+  browser counts as needed only while such a feature is on. It's usually best to leave browser features
+  `recommended: false`, with an `unlocks` line that says what they add: while one is off, the setup chat and the checklist show that line as a hint,
   never as something to do first. With a setup (`setup.questions`, `features` or `services`), the setup chat's connect
   step shows the browser card next to the service cards when it's wanted, and `<SetupChecklist/>` lists "Connect your
   browser" until it's connected.

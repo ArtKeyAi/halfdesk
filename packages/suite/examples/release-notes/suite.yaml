@@ -1,0 +1,40 @@
+# Two things a suite may use, both optional: a catalog service's own command-line tool (`cli: official`), and the person's
+# browser (`browser:`). The browser feature starts off, so nobody has to connect a browser to use this suite.
+name: Release notes
+description: Drafts release notes from a GitHub repo's merged pull requests. If you turn it on, it also reads pages you name in your own browser.
+features:
+  - id: pull-requests
+    title: Draft from pull requests
+    unlocks: Reads a repo's merged pull requests with the GitHub CLI.
+    needs: [github]
+  - id: private-pages
+    title: Read pages in my browser
+    unlocks: Adds pages only you can open, such as a private roadmap. Reading only.
+    needs: [browser]
+    recommended: false
+services:
+  # Setup installs `gh` and starts its own sign-in. The agents run it in the terminal; no key passes through the suite.
+  github: { cli: official }
+# Optional. Without this line and the feature above, the suite works the same and never asks for a browser.
+browser:
+  why: Reads the pages you name, as you see them, to add context to the notes. It never clicks, posts or changes anything.
+setup:
+  questions:
+    - { ask: Who reads your release notes?, choices: [customers, developers], default: customers, saves: audience }
+parameters:
+  audience: { type: choice, title: Readers, options: [customers, developers], default: customers }
+workflows:
+  draft-notes:
+    title: Draft release notes
+    description: Groups what was merged since a date into notes your readers understand.
+    inputs:
+      repo: { type: text, title: Repo, description: "owner/name", required: true }
+      since: { type: text, title: Since, description: "A date, such as 2026-12-01", required: true }
+    instructions: Follow "Drafting" in AGENTS.md for the repo and date in the inputs.
+  read-page:
+    title: Add a page
+    description: Reads one page in your browser and adds what matters to the latest draft.
+    inputs:
+      url: { type: text, title: Page address, required: true }
+    instructions: Follow "Reading a page" in AGENTS.md for the address in the inputs.
+outputs: [notes/**]

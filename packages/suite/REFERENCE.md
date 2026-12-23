@@ -527,14 +527,14 @@ notes: Renders video locally.
 
 Used in [`browser`](#browser).
 
-Lets the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with its browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.
+Optional; most suites don't need it. Lets the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with Halfdesk's own browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.
 
 One of:
 
 - true or false
 - an object with:
   - **`why`** · optional · text, up to 300 characters  
-    What the agents do in the browser, shown at setup, in the import review and on the Marketplace.
+    What the agents do in the browser, shown in the import review and on the Marketplace.
   - **`vision`** · optional · true or false · default `false`  
     Also give the agents the tools that click, drag and scroll at a position on the page, for what the page's structure doesn't show (a canvas, a map, a custom control).
 

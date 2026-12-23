@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseManifest, type Manifest } from '@halfdesk/suite';
+import { BROWSER_NEED } from '@halfdesk/types';
 import { DOC_TOPICS, type DocTopic } from '../assets';
 import { APP_NAME, CLI_NAME } from '../names';
 
@@ -55,6 +56,12 @@ function gatedTools(tools: NonNullable<Manifest['mcp']>[string]['tools']): strin
   return gated.length > 0 ? ` (${gated.join(', ')})` : '';
 }
 
+/** Whether no recommended feature needs the browser, so nobody is asked for it at the start. */
+const browserStartsOff = (manifest: Manifest) => {
+  const features = (manifest.features ?? []).filter((feature) => (feature.needs ?? []).flat().includes(BROWSER_NEED));
+  return features.length > 0 && features.every((feature) => feature.recommended === false);
+};
+
 /** What an example shows, one line per part it has. */
 function shows(example: Example): string[] {
   const { manifest } = example;
@@ -71,6 +78,8 @@ function shows(example: Example): string[] {
     ['Collections', names(manifest?.collections)],
     ['Bundles', Object.entries(manifest?.bundles ?? {}).map(([name, bundle]) => `\`${name}\` (\`${bundle.path}\`)`)],
     ['MCP servers', Object.entries(manifest?.mcp ?? {}).map(([name, need]) => `\`${name}\`${gatedTools(need.tools)}`)],
+    ['Services', Object.entries(manifest?.services ?? {}).map(([name, service]) => `\`${name}\`${service.cli ? ' (its command-line tool)' : ''}`)],
+    ['Browser', manifest?.browser ? [`optional${browserStartsOff(manifest) ? ', for a feature that starts off' : ''}`] : []],
     ['Keys', names(manifest?.keys)],
     ['Inputs', names(manifest?.inputs)],
     ['Setup', names(manifest?.setup)],

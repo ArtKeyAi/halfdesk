@@ -16,7 +16,7 @@ describe('suite.schema.json', () => {
   it('accepts the worked examples and the minimal one', () => {
     // sample-coordinator is a folder suite (AGENTS.md and agents/) with no suite.yaml.
     const folders = readdirSync(examples).filter((name) => existsSync(join(examples, name, 'suite.yaml')));
-    expect(folders).toEqual(['blog', 'sales', 'sample', 'seo']);
+    expect(folders).toEqual(['blog', 'release-notes', 'sales', 'sample', 'seo']);
     for (const text of [...folders.map((name) => readFileSync(join(examples, name, 'suite.yaml'), 'utf8')), MINIMAL_EXAMPLE]) {
       expect(validate(parse(text)), JSON.stringify(validate.errors)).toBe(true);
     }

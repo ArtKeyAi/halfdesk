@@ -33,8 +33,9 @@ Exit codes: 0 ok, 1 problems found, 2 wrong usage, 3 environment, 4 waiting for 
   `services` (`mcp: official` first when the catalog has it, `key` as the fallback) and `setup.questions`. The app runs
   the setup chat; a suite has no onboarding screen of its own. Text the setup shows stays one short line.
 - Money, publish, send and delete get a gate. Never approve a gate yourself; a person clicks.
-- Work that needs the person's signed-in browser declares `browser: true` (or `{ why, vision }`); the agents get the
-  `browser` MCP server. A step that sends, buys, publishes or deletes in the browser still goes through a gate.
+- The person's browser is optional: add it only when the work needs sites they're signed in to. Declare `browser: true`
+  (or `{ why, vision }`) and list `browser` in the `needs` of the features that use it; the agents get the `browser` MCP
+  server. A step that sends, buys, publishes or deletes in the browser still goes through a gate.
 - Never run `halfdesk publish --yes`: the author does.
 - Sample data is synthetic.
 

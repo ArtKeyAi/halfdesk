@@ -195,14 +195,14 @@ const ManifestMcpNeed = z
     examples: [{ title: 'Mail', why: 'Reading threads and sending email.', tools: { send_email: { gate: { kind: 'send', label: 'Send an email' } } } }],
   });
 
-/** M10: the person's own browser, driven through Playwright MCP's extension (`browser:`). */
+/** M10: the person's own browser, driven through Halfdesk's extension, a fork of Playwright MCP's (`browser:`). */
 export const BROWSER_SERVER = 'browser';
 
 const ManifestBrowser = z
   .union([
     z.boolean(),
     z.strictObject({
-      why: z.string().max(300).optional().meta({ description: 'What the agents do in the browser, shown at setup, in the import review and on the Marketplace.' }),
+      why: z.string().max(300).optional().meta({ description: 'What the agents do in the browser, shown in the import review and on the Marketplace.' }),
       vision: z
         .boolean()
         .optional()
@@ -216,7 +216,7 @@ const ManifestBrowser = z
   .meta({
     title: 'Browser access',
     description:
-      "Lets the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with its browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.",
+      "Optional; most suites don't need it. Lets the agents drive the person's own browser (Chrome, Edge or Brave), signed in as them, with their cookies and extensions: open pages, click, type, fill forms, upload files and use tabs. Halfdesk runs Playwright MCP with Halfdesk's own browser extension, and the agents reach it as the MCP server `browser` (`mcp__browser__browser_navigate`…). The person installs the extension and connects it once; after that nothing asks per click. The agents work in one tab group named after the suite. `true` turns it on; `{ why, vision }` says why and adds clicks by position.",
     'x-rules': [
       'A suite with `browser:` can\'t name an MCP server `browser`: that name is the browser\'s.',
       'Sending, buying, publishing and deleting in the browser still go through the suite\'s gated actions or `ask_approval`: the agents are told so.',
