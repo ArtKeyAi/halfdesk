@@ -36,8 +36,9 @@ it("writes each agent's native files with rulesync, without touching the canonic
   // Claude Code's MCP file is the canonical one: rulesync never rewrites it.
   const mcp = JSON.parse(await readFile(join(stage, '.mcp.json'), 'utf8'));
   expect(mcp.mcpServers.notes.args).toEqual(['${CLAUDE_PLUGIN_ROOT}/scripts/notes-server.mjs']);
-  // No hooks for any agent (the runner passes them), no rules copy, and no rulesync source left behind.
-  for (const path of ['.codex/hooks.json', '.claude/settings.json', '.agents/hooks.json', '.opencode/plugins/rulesync-hooks.js']) {
+  // No hooks for any agent (the runner passes them), no servers for Codex (the session's own would clash with them),
+  // no rules copy, and no rulesync source left behind.
+  for (const path of ['.codex/config.toml', '.codex/hooks.json', '.claude/settings.json', '.agents/hooks.json', '.opencode/plugins/rulesync-hooks.js']) {
     expect(files).not.toContain(path);
   }
   expect(files.some((path) => path.startsWith('.rulesync/'))).toBe(false);

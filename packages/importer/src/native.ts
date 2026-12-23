@@ -12,12 +12,13 @@ import { CLAUDE_MODELS, CODEX_EFFORT } from './names';
  * The importer writes the `.rulesync/` source tree itself into a folder it owns (never the stage, which holds source
  * files and could carry a `rulesync.jsonc`), then calls `generate` once per target with absolute paths.
  * No rules (we write `CLAUDE.md` ourselves), no hooks for any target (the runner passes hooks), no MCP for Claude Code
- * (the canonical `.mcp.json` is already Claude's file).
+ * (the canonical `.mcp.json` is already Claude's file) or Codex (it merges a `.codex/config.toml` server with the
+ * session's own of the same name, and then refuses to start: `mcpConfig` in the Codex adapter).
  */
 
 const TARGETS: Array<[ToolTarget, Feature[]]> = [
   ['claudecode', ['subagents', 'skills', 'commands']],
-  ['codexcli', ['subagents', 'skills', 'mcp']],
+  ['codexcli', ['subagents', 'skills']],
   ['opencode', ['subagents', 'skills', 'mcp', 'commands']],
   ['antigravity-cli', ['subagents', 'skills', 'mcp', 'commands']],
 ];
