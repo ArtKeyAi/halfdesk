@@ -1,6 +1,6 @@
 {
   "name": "@halfdesk/cli",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "private": true,
   "description": "Build AI Suites for Halfdesk with your own coding agent: new, validate, dev, screenshot, pack and publish.",
   "license": "Apache-2.0",
