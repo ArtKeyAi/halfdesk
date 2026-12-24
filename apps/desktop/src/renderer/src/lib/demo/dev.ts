@@ -2,7 +2,8 @@ import type { DevLogEntry, DevLogInput, DevStatus } from '@halfdesk/types';
 import type { DemoContext, Handler } from './backend';
 
 /**
- * Development only: developer mode (M8b), in memory. Demo: the newsletter suite is on, with a short, realistic log.
+ * Development only: developer mode (M8b), in memory. Demo: the newsletter suite is on, with a short, realistic log and a
+ * save waiting for a run's approval.
  * Worst: two suites on, one with a save waiting in the review for a very long reason, and a log of 400 entries with
  * long URLs, huge errors, non-Latin text and unbroken strings. Empty: available everywhere, on nowhere, no entries.
  * Turning it on pulls a save in, builds and reloads, as the orchestrator would.
@@ -16,7 +17,7 @@ const entry = (offset: number, input: DevLogInput): DevLogEntry => ({ v: 1, t: s
 
 function demoLog(): DevLogEntry[] {
   return [
-    entry(9 * 60_000, { type: 'pull', files: ['dashboard/pages/issues.tsx'], applied: true, waiting: null, error: null }),
+    entry(9 * 60_000, { type: 'pull', files: ['dashboard/pages/issues.tsx'], applied: true, waiting: null, run: null, error: null }),
     entry(9 * 60_000 - 900, { type: 'build', ok: true, ms: 840, problems: [], warnings: [] }),
     entry(9 * 60_000 - 1_000, { type: 'reload', reason: 'save', files: ['dashboard/pages/issues.tsx'] }),
     entry(8 * 60_000, { type: 'call', method: 'records.list', params: '{"collection":"issues","limit":50}', ok: true, result: '{"rows":[{"id":"2026-11-28","fields":{"title":"Cold brew at the office","status":"sent"}}],"next":null}', error: null, ms: 14 }),
@@ -26,7 +27,8 @@ function demoLog(): DevLogEntry[] {
     entry(6 * 60_000 - 40_000, { type: 'gate', target: 'send', kind: 'send', label: 'Send the issue to 1,204 subscribers', state: 'waiting', runId: 'run00042' }),
     entry(4 * 60_000, { type: 'call', method: 'actions.run', params: '{"name":"check-links","inputs":{"issue":"2026-11-28"}}', ok: false, result: null, error: 'check-links exited with code 1: 2 links answer 404.', ms: 2_310 }),
     entry(4 * 60_000 - 10, { type: 'action', name: 'check-links', inputs: '{"issue":"2026-11-28"}', ok: false, exitCode: 1, ms: 2_300, summary: '2 of 14 links are broken', stderr: 'https://example.com/old-post → 404\nhttps://example.com/gone → 404', records: 0 }),
-    entry(3 * 60_000, { type: 'pull', files: ['suite.yaml'], applied: false, waiting: 'Key headers to api.mailer.example (allowed)', error: null }),
+    entry(3 * 60_000, { type: 'pull', files: ['suite.yaml'], applied: false, waiting: 'Key headers to api.mailer.example (allowed)', run: null, error: null }),
+    entry(2 * 60_000 + 5_000, { type: 'pull', files: ['agents/writer.md'], applied: false, waiting: 'Run 42 waits for your approval', run: 'run00042', error: null }),
     entry(2 * 60_000, { type: 'error', where: 'frame', message: "TypeError: Cannot read properties of undefined (reading 'title')", stack: "TypeError: Cannot read properties of undefined (reading 'title')\n    at IssueRow (pages/issues.tsx:42:18)\n    at renderWithHooks", file: null, line: null }),
     entry(60_000, { type: 'console', level: 'warn', message: 'A row without an id: skipped' }),
   ];
@@ -41,7 +43,7 @@ function worstLog(): DevLogEntry[] {
     (i) => ({ type: 'gate', target: `send-localized-pitches-to-every-market-and-device-${i}`, kind: 'money', label: i % 2 ? null : 'Bezahle die Übersetzung aller Pitches in 14 Sprachen · ¥ 1,234,567', state: (['waiting', 'approved', 'rejected'] as const)[i % 3]!, runId: 'run99999' }),
     (i) => ({ type: 'action', name: 'send-localized-pitches-with-tracking-and-attachments', inputs: `{"markets":[${'"de-at",'.repeat(30)}"ja-jp"]}`.slice(0, 501), ok: i % 2 === 0, exitCode: i % 2 === 0 ? 0 : 137, ms: 600_000, summary: i % 2 === 0 ? '日本語のピッチを 14 件送信しました' : null, stderr: i % 2 === 0 ? null : `Killed\n${'Error: socket hang up at TLSSocket.onConnectEnd (node:_tls_wrap:1727:19)\n'.repeat(20)}`, records: 9_999 }),
     () => ({ type: 'run', runId: 'run99999', kind: 'suite', workflow: 'refresh-every-market-and-device-in-every-language-and-check-rankings', status: 'failed', simulated: false }),
-    (i) => ({ type: 'pull', files: Array.from({ length: 60 }, (_, n) => `dashboard/pages/very/deep/folder/structure/component-${n}-${i}.tsx`), applied: i % 2 === 0, waiting: null, error: i % 2 === 0 ? null : `suite.yaml doesn't load as a Halfdesk suite, so the save wasn't pulled in and no agent was started. ${long}` }),
+    (i) => ({ type: 'pull', files: Array.from({ length: 60 }, (_, n) => `dashboard/pages/very/deep/folder/structure/component-${n}-${i}.tsx`), applied: i % 2 === 0, waiting: null, run: null, error: i % 2 === 0 ? null : `suite.yaml doesn't load as a Halfdesk suite, so the save wasn't pulled in and no agent was started. ${long}` }),
     () => ({ type: 'build', ok: false, ms: 59_999, problems: Array.from({ length: 40 }, (_, n) => ({ file: `dashboard/pages/${long.slice(0, 40)}-${n}.tsx`, line: n * 10, message: `Type 'string | undefined' is not assignable to type 'string'. ${'Very long explanation. '.repeat(6)}` })), warnings: [{ file: 'dashboard/app.tsx', line: null, message: 'Unknown class: bg-purple-500' }] }),
     () => ({ type: 'error', where: 'frame', message: `RangeError: Maximum call stack size exceeded ${long}`, stack: Array.from({ length: 200 }, (_, n) => `    at recurse (pages/rankings.tsx:${n}:1)`).join('\n'), file: 'dashboard/pages/rankings.tsx', line: 99_999 }),
     (i) => ({ type: 'console', level: (['debug', 'log', 'info', 'warn', 'error'] as const)[i % 5]!, message: `${'مرحبا بالعالم '.repeat(10)} ${long}`.slice(0, 501) }),
@@ -73,6 +75,7 @@ export function devDemo(context: DemoContext, _handlers: Record<string, Handler>
             reason: `Gate on the action send-localized-pitches-with-tracking-and-attachments (money (Bezahle alles), 1234567 JPY); The new key FITZGERALD_MONTGOMERY_PARTNER_CRM_PRODUCTION_TOKEN; Key headers to api.fitzgerald-montgomery-logistik-und-praezisionstechnik.example (allowed); The new MCP server fitzgerald-montgomery-partner-crm-production`,
           }
         : null,
+    held: on.has(suiteId) && !worst ? { runId: 'run00042', reason: 'Run 42 waits for your approval' } : null,
     pulling: false,
   });
   // No `halfdesk://` link reaches a browser: `halfdeskDemoDevLink(folder)` in the console shows the link's confirm.
@@ -93,7 +96,7 @@ export function devDemo(context: DemoContext, _handlers: Record<string, Handler>
       // As the orchestrator does: what was saved meanwhile comes in, builds and reloads.
       void (async () => {
         await sleep(600);
-        add(suiteId, { type: 'pull', files: ['dashboard/pages/home.tsx'], applied: true, waiting: null, error: null });
+        add(suiteId, { type: 'pull', files: ['dashboard/pages/home.tsx'], applied: true, waiting: null, run: null, error: null });
         await sleep(700);
         add(suiteId, { type: 'build', ok: true, ms: 690, problems: [], warnings: [] });
         add(suiteId, { type: 'reload', reason: 'save', files: ['dashboard/pages/home.tsx'] });

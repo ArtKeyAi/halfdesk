@@ -306,7 +306,7 @@ export function DashboardPage({
               icon={SquareTerminal}
               label="Developer"
               active={panel === 'dev'}
-              waiting={dev.status?.waiting != null}
+              waiting={dev.status?.waiting != null || dev.status?.held != null}
               onClick={(kb) => toggle('dev', kb)}
             />
           )}
@@ -534,7 +534,7 @@ function PanelButton({
   label: string;
   shortcut?: string;
   active: boolean;
-  /** Something in it waits for the user (Developer: a save in the review): the waiting dot. */
+  /** Something in it waits for the user (Developer: a save in the review, or held by a run): the waiting dot. */
   waiting?: boolean;
   onClick: (fromKeyboard: boolean) => void;
 }) {

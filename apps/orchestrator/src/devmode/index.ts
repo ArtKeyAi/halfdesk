@@ -16,7 +16,8 @@ import { watchSource } from './watch';
  * each save in (`pullIn`: the update job, no agent; a save that needs the user's click waits in the import review),
  * and writes the developer log into the developer's project. It's kept on in `<data>/suites/<id>/dev.json` until
  * turned off, so it comes back on at the next start. Pulls of a suite go one at a time; saves made meanwhile, or while
- * a run is going or an update waits in the review, are pulled in together once it ends.
+ * a run is going or an update waits in the review, are pulled in together once it ends. The status and the log say what
+ * they wait for.
  */
 
 export type DevMethods = 'dev.status' | 'dev.start' | 'dev.stop' | 'dev.log' | 'dev.show' | 'dev.frameLog' | 'dev.openFolder';
@@ -27,6 +28,8 @@ const NOT_A_FOLDER = 'Developer mode needs a suite imported from a folder on thi
 const RELOAD_WINDOW_MS = 60_000;
 /** How soon a pull that found another one still on its way tries again (that one ends without telling anyone). */
 const RETRY_MS = 1_000;
+/** How soon a pull that found a run just ending tries again. */
+const WIND_DOWN_MS = 100;
 
 interface Watching {
   suiteId: string;
@@ -38,6 +41,8 @@ interface Watching {
   again: boolean;
   blocked: 'run' | 'open' | null;
   waiting: DevStatus['waiting'];
+  /** The run its saves wait for (`blocked` is 'run'), and why. */
+  held: DevStatus['held'];
   /** The last applied pull, for the build that follows it. */
   applied: { at: number; files: string[] } | null;
   /** A build that ended during the pull, logged once the pull is. */
@@ -53,6 +58,14 @@ const real = (path: string) => {
     return resolve(path);
   }
 };
+
+const isGoing = (run: Pick<RunInfo, 'status'>) => run.status === 'running' || run.status === 'waiting';
+
+/** Why a run holds the saves back. */
+function whyHeld(run: RunInfo): string {
+  if (run.gates.some((gate) => gate.state === 'pending') || run.requests.length > 0) return `Run ${run.number} waits for your approval`;
+  return run.status === 'waiting' ? `Run ${run.number} waits for you` : `Run ${run.number} is still going`;
+}
 
 export function createDevMode({
   context,
@@ -92,6 +105,7 @@ export function createDevMode({
       folder,
       logPath: folder ? appLogPath(folder, suitesDir) : null,
       waiting: on?.waiting ?? null,
+      held: on?.held ?? null,
       pulling: on?.pulling ?? false,
     };
   }
@@ -108,6 +122,13 @@ export function createDevMode({
   async function readyUpdate(suiteId: string): Promise<DevStatus['waiting']> {
     const ready = (await context.call('imports.list', {})).find((info) => info.updateOf === suiteId && info.status === 'ready');
     return ready ? { importId: ready.id, reason: 'An update of this suite waits in the review' } : null;
+  }
+
+  /** The run a suite's saves wait for, in words: the one that waits for the user first. Null when none is going any more. */
+  async function goingRun(suiteId: string): Promise<DevStatus['held']> {
+    const going = (await context.call('runs.list', { suiteId })).filter(isGoing);
+    const run = going.find((item) => item.status === 'waiting') ?? going[0];
+    return run ? { runId: run.id, reason: whyHeld(run) } : null;
   }
 
   function pull(entry: Watching): void {
@@ -139,6 +160,14 @@ export function createDevMode({
           entry.waiting = await readyUpdate(entry.suiteId).catch(() => null);
           // No update waits for a click: one is still on its way (a pull from before a quick off and on). Look again soon.
           if (!entry.waiting) setTimeout(() => unblock(entry.suiteId, 'open'), RETRY_MS).unref?.();
+        } else {
+          const before = entry.held?.runId;
+          entry.held = await goingRun(entry.suiteId).catch(() => null);
+          if (entry.held && files.length > 0 && entry.held.runId !== before) {
+            logs.write(entry.suiteId, { type: 'pull', files, applied: false, waiting: entry.held.reason, run: entry.held.runId, error: null });
+          }
+          // It ended, but was still winding down, and its last event may be past: look again at once.
+          if (!entry.held) setTimeout(() => unblock(entry.suiteId, 'run'), WIND_DOWN_MS).unref?.();
         }
         break;
       case 'applied':
@@ -150,6 +179,7 @@ export function createDevMode({
           files: entry.applied.files,
           applied: true,
           waiting: null,
+          run: null,
           error:
             outcome.clashes.length > 0
               ? `Kept the app's own version of ${outcome.clashes.join(', ')}: ${outcome.clashes.length === 1 ? 'it' : 'they'} changed in the app too (a run or an edit there), so your save of ${outcome.clashes.length === 1 ? 'it' : 'them'} wasn't pulled in. Merge by hand, or undo the app's change in History, then save again.`
@@ -159,10 +189,10 @@ export function createDevMode({
       case 'waiting':
         entry.waiting = { importId: outcome.importId, reason: outcome.reason };
         entry.blocked = 'open';
-        logs.write(entry.suiteId, { type: 'pull', files, applied: false, waiting: outcome.reason, error: null });
+        logs.write(entry.suiteId, { type: 'pull', files, applied: false, waiting: outcome.reason, run: null, error: null });
         break;
       case 'failed':
-        logs.write(entry.suiteId, { type: 'pull', files, applied: false, waiting: null, error: outcome.error });
+        logs.write(entry.suiteId, { type: 'pull', files, applied: false, waiting: null, run: null, error: outcome.error });
         break;
       case 'unchanged':
         break;
@@ -182,12 +212,21 @@ export function createDevMode({
     else pull(entry);
   }
 
+  /** The run saves wait for came to its gate, or went on: the status says so. */
+  function sayHeld(run: RunInfo): void {
+    const held = watching.get(run.suiteId)?.held;
+    if (held?.runId !== run.id || held.reason === whyHeld(run)) return;
+    held.reason = whyHeld(run);
+    changed(run.suiteId);
+  }
+
   /** What stopped a pull has ended: pull what was saved meanwhile. */
   function unblock(suiteId: string, why: 'run' | 'open'): void {
     const entry = watching.get(suiteId);
     if (!entry || entry.blocked !== why) return;
     entry.blocked = null;
     if (why === 'open') entry.waiting = null;
+    else entry.held = null;
     if (entry.again || entry.saved.size > 0) pull(entry);
     else changed(suiteId);
   }
@@ -206,7 +245,7 @@ export function createDevMode({
         stop(suiteId, false);
       },
     );
-    const entry: Watching = { suiteId, close: () => watcher?.close(), pulling: false, saved: new Set(), again: false, blocked: null, waiting: null, applied: null, after: null };
+    const entry: Watching = { suiteId, close: () => watcher?.close(), pulling: false, saved: new Set(), again: false, blocked: null, waiting: null, held: null, applied: null, after: null };
     watching.set(suiteId, entry);
     if (!watcher) logs.write(suiteId, { type: 'error', where: 'host', message: `Couldn't watch ${folder}: saves aren't pulled in.`, stack: null, file: null, line: null });
     // Saves made while it was off (or the app was closed) come in at once.
@@ -309,7 +348,8 @@ export function createDevMode({
       case 'runs.event':
         if (event.payload.event.type !== 'run') return;
         onRun(event.payload.event.run);
-        if (!['running', 'waiting'].includes(event.payload.event.run.status)) unblock(event.payload.suiteId, 'run');
+        if (isGoing(event.payload.event.run)) sayHeld(event.payload.event.run);
+        else unblock(event.payload.suiteId, 'run');
         return;
       case 'dashboards.changed':
         onBuild(event.payload);

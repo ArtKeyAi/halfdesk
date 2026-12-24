@@ -6,7 +6,7 @@ import type { AgentAdapter, AgentSession, McpLaunch } from '@halfdesk/agents';
 import { IMPORTER_VERSION } from '@halfdesk/importer';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { AgentEvent, ImportInfo, McpServer, SuiteDetail, SuiteSetup, RequestAnswer } from '@halfdesk/types';
+import type { ActionResult, AgentEvent, ImportInfo, McpServer, RunInfo, SuiteDetail, SuiteSetup, RequestAnswer } from '@halfdesk/types';
 import { DevLogEntry, type DashboardInfo, type DevStatus } from '@halfdesk/types';
 import { exec } from 'dugite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1039,6 +1039,38 @@ describe('developer mode (M8b)', () => {
       await idle();
       expect((await call<DevStatus>('dev.status', { suiteId: suite.id })).waiting, what).toBeNull();
     }
+    await service.closeAll();
+  });
+
+  it('says a save waits for a run that is going, then pulls it in as soon as the run ends', { timeout: 120_000 }, async () => {
+    const { call, service, suite, source, installed, pulls, idle } = await setUp();
+    await idle();
+    const result = await call<ActionResult>('actions.run', { suiteId: suite.id, name: 'publish', inputs: {} });
+    if (result.kind !== 'run') throw new Error('Expected a tracked run.');
+    const runId = result.run.id;
+    const until = async (check: () => Promise<boolean> | boolean, what: string) => {
+      for (let i = 0; i < 250; i++) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error(`Never happened within 5 s: ${what}`);
+    };
+    await until(async () => (await call<RunInfo>('runs.get', { runId })).status === 'waiting', 'the run waits at its gate');
+    const before = (await pulls()).length;
+    writeFileSync(join(source, 'notes', 'readme.md'), 'Saved while the run waits.\n');
+    await until(async () => (await pulls()).length > before, 'the log says the save waits');
+    expect((await pulls()).at(-1)).toMatchObject({ files: ['notes/readme.md'], applied: false, waiting: 'Run 1 waits for your approval', run: runId, error: null });
+    expect(await call<DevStatus>('dev.status', { suiteId: suite.id })).toMatchObject({ waiting: null, held: { runId, reason: 'Run 1 waits for your approval' } });
+    expect(installed('notes/readme.md')).toBe('Notes go here.\n');
+    // Another save meanwhile isn't said again.
+    writeFileSync(join(source, 'notes', 'readme.md'), 'Saved twice while the run waits.\n');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(await pulls()).toHaveLength(before + 1);
+
+    await call('runs.stop', { runId });
+    await until(() => installed('notes/readme.md') === 'Saved twice while the run waits.\n', 'the save arrives');
+    await until(async () => (await pulls()).at(-1)!.applied, 'the log says it was pulled in');
+    expect((await call<DevStatus>('dev.status', { suiteId: suite.id })).held).toBeNull();
     await service.closeAll();
   });
 

@@ -162,13 +162,15 @@ A line the dashboard wrote to its console.
 
 ### `pull`
 
-The app's developer mode pulled a save in: applied, or waiting in the import review for a person's click. Only the app writes it.
+The app's developer mode pulled a save in: applied, waiting in the import review for a person's click, or waiting for a run to end. Only the app writes it.
 
 - **`files`** · list of text  
   The saved files, relative to the suite folder.
 - **`applied`** · true or false  
   Whether it applied by itself.
 - **`waiting`** · text or null  
-  Why it waits for a click, such as "It adds the key MAIL_TOKEN". Null once applied.
+  Why it waits, such as "It adds the key MAIL_TOKEN" (for a click) or "Run 4 waits for your approval" (`run`). Null once applied.
+- **`run`** · text or null  
+  The run it waits for: the save comes in by itself when that run ends. Null when it waits for a click.
 - **`error`** · text or null  
   Why it failed, when it did.

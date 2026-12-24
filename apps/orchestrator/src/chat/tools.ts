@@ -433,7 +433,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   },
   { method: 'dev.stop', description: 'Turns developer mode off for a suite: the app stops watching its folder and writing its log. The suite stays as it is.' },
   { method: 'dev.show', description: "Opens the Developer panel on the suite's dashboard in the app, where the user sees the log live. Developer mode must be on." },
-  { method: 'dev.status', description: "Says whether a suite can use developer mode, whether it's on, the folder it watches, its log file, and a save waiting in the review." },
+  { method: 'dev.status', description: "Says whether a suite can use developer mode, whether it's on, the folder it watches, its log file, and what a save waits for: the review, or a run that is going (held; it comes in when that run ends)." },
   {
     method: 'dev.log',
     description:

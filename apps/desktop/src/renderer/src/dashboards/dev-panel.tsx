@@ -96,7 +96,7 @@ function describe(entry: DevLogEntry): Described {
     case 'pull': {
       const files = entry.files.length === 1 ? '1 file' : `${entry.files.length} files`;
       return {
-        what: entry.applied ? 'Save pulled in' : entry.waiting ? 'Save waits for your review' : 'Save not pulled in',
+        what: entry.applied ? 'Save pulled in' : entry.waiting ? (entry.run ? 'Save waits for a run' : 'Save waits for your review') : 'Save not pulled in',
         meta: entry.files.length > 0 ? files : null,
         line: entry.waiting ?? entry.error ?? (entry.files.length > 0 ? entry.files.join(', ') : null),
         detail: entry.files.length > 0 ? entry.files.join('\n') : null,
@@ -193,6 +193,7 @@ export function DevPanel({
         </div>
       )}
       {status?.waiting && <WaitingNotice waiting={status.waiting} />}
+      {status?.held && <HeldNotice held={status.held} />}
 
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4">
         <Select value={filter} onValueChange={(value) => choose(value as Filter)}>
@@ -324,6 +325,19 @@ function EntryRow({ entry, described, live, open, onToggle }: { entry: DevLogEnt
         </pre>
       )}
     </li>
+  );
+}
+
+/** Saves that wait for a run to end, and which run: nothing to click here, they come in by themselves. */
+function HeldNotice({ held }: { held: NonNullable<DevStatus['held']> }) {
+  return (
+    <div role="status" className="flex shrink-0 items-start gap-2 border-b border-border px-4 py-3">
+      <StatusDot tone="waiting" className="mt-1.5" />
+      <div className="min-w-0 flex-1">
+        <p className="text-body font-medium text-fg">Your saves wait for a run</p>
+        <p className="mt-0.5 text-caption text-fg-secondary">{held.reason}. Saves are pulled in as soon as it ends.</p>
+      </div>
+    </div>
   );
 }
 

@@ -108,11 +108,12 @@ export const DevConsoleEntry = entry('console', 'A line the dashboard wrote to i
 
 export const DevPullEntry = entry(
   'pull',
-  "The app's developer mode pulled a save in: applied, or waiting in the import review for a person's click. Only the app writes it.",
+  "The app's developer mode pulled a save in: applied, waiting in the import review for a person's click, or waiting for a run to end. Only the app writes it.",
   {
     files: z.array(z.string()).meta({ description: 'The saved files, relative to the suite folder.' }),
     applied: z.boolean().meta({ description: 'Whether it applied by itself.' }),
-    waiting: z.string().nullable().meta({ description: 'Why it waits for a click, such as "It adds the key MAIL_TOKEN". Null once applied.' }),
+    waiting: z.string().nullable().meta({ description: 'Why it waits, such as "It adds the key MAIL_TOKEN" (for a click) or "Run 4 waits for your approval" (`run`). Null once applied.' }),
+    run: z.string().nullable().default(null).meta({ description: 'The run it waits for: the save comes in by itself when that run ends. Null when it waits for a click.' }),
     error: z.string().nullable().meta({ description: 'Why it failed, when it did.' }),
   },
 );

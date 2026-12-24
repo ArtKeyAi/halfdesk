@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DEV_LOG_TYPES, DevConsoleEntry, DevLogEntry, type DevLogType } from './devlog';
 import { ImportId, ImportInfo } from './imports';
-import { SuiteId } from './suites';
+import { RunId, SuiteId } from './suites';
 import type { Contract } from './rpc';
 
 /**
@@ -24,6 +24,8 @@ export const DevStatus = z.object({
   logPath: z.string().nullable(),
   /** A save waiting in the import review for the user's click, and why. */
   waiting: z.object({ importId: ImportId, reason: z.string() }).nullable(),
+  /** Saves waiting for a run that is going (a suite never changes under its own run), and why: they come in when it ends. */
+  held: z.object({ runId: RunId, reason: z.string() }).nullable(),
   /** A save is being pulled in now. */
   pulling: z.boolean(),
 });
