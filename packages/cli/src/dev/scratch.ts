@@ -1,4 +1,4 @@
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { editsLogPath, listBundle, loadSuite, logLine, type Suite } from '@halfdesk/suite';
 import type { RecordAuthor } from '@halfdesk/types';
@@ -99,26 +99,63 @@ function writeWorst(work: string, suite: Suite): void {
   }
 }
 
+/** The suite folder's files and folders, each file with its time and size: what a save changed is the difference. */
+export type SuiteTree = ReadonlyMap<string, string>;
+const FOLDER = 'folder';
+
+export function treeOf(suiteDir: string): SuiteTree {
+  const tree = new Map<string, string>();
+  const walk = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (SKIPPED.has(entry.name)) continue;
+      const path = `${prefix}${entry.name}`;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        tree.set(path, FOLDER);
+        walk(full, `${path}/`);
+      } else if (entry.isFile()) {
+        const found = lstatSync(full, { throwIfNoEntry: false });
+        if (found) tree.set(path, `${found.mtimeMs}:${found.size}`);
+      }
+    }
+  };
+  walk(suiteDir, '');
+  return tree;
+}
+
+/** The files saved or removed between two trees, sorted, and the folders removed. */
+export function savedBetween(before: SuiteTree, after: SuiteTree): { files: string[]; removedFolders: string[] } {
+  const saved = [...after].filter(([path, mark]) => mark !== FOLDER && before.get(path) !== mark).map(([path]) => path);
+  const gone = [...before].filter(([path]) => !after.has(path));
+  return {
+    files: [...saved, ...gone.filter(([, mark]) => mark !== FOLDER).map(([path]) => path)].sort(),
+    removedFolders: gone.filter(([, mark]) => mark === FOLDER).map(([path]) => path),
+  };
+}
+
+/** The longest the server stops for copies before it answers what came in. */
+const SLICE_MS = 40;
+
 /**
- * Mirrors one saved path (relative to the suite folder) into the scratch copy: copied when it exists, removed when it's
- * gone. `empty` and `worst` keep their own data, so saves under `data/` aren't mirrored there.
+ * Mirrors saves into the scratch copy: a file is copied when it exists and removed when it's gone. `empty` and `worst`
+ * keep their own data, so saves under `data/` aren't mirrored there. In slices, so a big change (a branch switched,
+ * thousands of files) doesn't freeze the server.
  */
-export function mirrorSave(suiteDir: string, work: string, data: DataChoice, path: string): void {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  if (parts.length === 0 || isSkipped(path)) return;
-  if (data !== 'demo' && parts[0] === 'data') return;
-  const from = join(suiteDir, ...parts);
-  const to = join(work, ...parts);
-  const found = lstatSync(from, { throwIfNoEntry: false });
-  if (!found) {
-    rmSync(to, { recursive: true, force: true });
-    return;
-  }
-  if (found.isSymbolicLink()) return;
-  mkdirSync(dirname(to), { recursive: true });
-  if (found.isDirectory()) {
-    copyTree(from, to);
-  } else if (found.isFile()) {
-    copyFileSync(from, to);
+export async function mirrorSaves(suiteDir: string, work: string, data: DataChoice, { files, removedFolders }: ReturnType<typeof savedBetween>): Promise<void> {
+  let since = Date.now();
+  for (const path of [...files, ...removedFolders]) {
+    const parts = path.split('/');
+    if (data !== 'demo' && parts[0] === 'data') continue;
+    const from = join(suiteDir, ...parts);
+    const to = join(work, ...parts);
+    if (lstatSync(from, { throwIfNoEntry: false })?.isFile()) {
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(from, to);
+    } else if (!existsSync(from)) {
+      rmSync(to, { recursive: true, force: true });
+    }
+    if (Date.now() - since < SLICE_MS) continue;
+    await new Promise((resolve) => setImmediate(resolve));
+    since = Date.now();
   }
 }

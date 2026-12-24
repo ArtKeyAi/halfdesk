@@ -11,7 +11,6 @@ describe('the folder watcher', () => {
     expect(changedPath('.git\\index')).toBeNull();
     expect(changedPath('node_modules/x/y.js')).toBeNull();
     expect(changedPath('.halfdesk/context/notes.md')).toBeNull();
-    expect(changedPath(null)).toBeNull();
     expect(changedPath('\\\\?\\C:\\suites\\blog')).toBe('gone');
   });
 
@@ -27,5 +26,16 @@ describe('the folder watcher', () => {
     expect(flushed).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(flushed).toEqual([['a.md', 'b.md']]);
+  });
+
+  it('says when names were lost, once', () => {
+    vi.useFakeTimers();
+    const flushed: Array<[string[], boolean]> = [];
+    const batch = createBatcher((paths, lost) => flushed.push([paths, lost]));
+    batch.add(null);
+    vi.advanceTimersByTime(300);
+    batch.add('a.md');
+    vi.advanceTimersByTime(300);
+    expect(flushed).toEqual([[[], true], [['a.md'], false]]);
   });
 });

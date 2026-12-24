@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pathProblem } from '@halfdesk/dashboard/check';
@@ -14,7 +14,9 @@ import {
   stopCompiler,
   summarize,
   typeCheckDashboard,
+  watchFolder,
   type TypeChecker,
+  type Watched,
 } from '@halfdesk/host';
 import { loadSuite, MANIFEST_FILE, parseManifest, readOptional } from '@halfdesk/suite';
 import { setupProblems } from '../validate/setup';
@@ -27,7 +29,7 @@ import { keysReader } from './keys';
 import { frameHtml, pageHtml } from './page/html';
 import { setupHtml } from './page/setup';
 import type { PendingGate } from './runs';
-import { isDataChoice, isSkipped, makeScratch, mirrorSave, type DataChoice } from './scratch';
+import { isDataChoice, isSkipped, makeScratch, mirrorSaves, savedBetween, treeOf, type DataChoice, type SuiteTree } from './scratch';
 
 /**
  * `halfdesk dev`'s server: `node:http` on 127.0.0.1 only. Routes:
@@ -47,6 +49,8 @@ export const FIRST_PORT = 5170;
 const PORT_TRIES = 50;
 const BODY_LIMIT = 6_000_000;
 const SAVE_DEBOUNCE_MS = 150;
+/** The most saved files a log entry names. */
+const SAVES_NAMED = 200;
 const HEARTBEAT_MS = 25_000;
 const RECENT_PROBLEMS = 50;
 const TOKEN_HEADER = 'x-halfdesk-token';
@@ -285,6 +289,10 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   let data = options.data;
   let host: DevHost | null = null;
   let work = '';
+  /** Watches the scratch copy, where actions write. */
+  let workWatcher: Watched | null = null;
+  /** The suite folder as last copied. */
+  let tree: SuiteTree = new Map();
   let name = project.suite;
   let script: string | null = null;
   let build: BuildState | null = null;
@@ -386,7 +394,11 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
   /** A fresh scratch copy for the data choice, a new host on it, and a build. */
   async function useData(next: DataChoice, reason: 'start' | 'data'): Promise<void> {
     host?.dispose();
+    // Its folder is about to go: Windows can't remove a watched one.
+    workWatcher?.close();
+    await mirroring;
     data = next;
+    tree = treeOf(project.suite);
     work = await makeScratch(project.suite, paths.work, data);
     host = createDevHost({
       folder: work,
@@ -398,6 +410,8 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       showSheet: (gate) => push({ kind: 'sheet', ...gate }),
       pace: options.pace,
     });
+    // As the app does: what an action or a run writes tells the dashboard, so its documents and lists read again.
+    if (options.watch !== false) workWatcher = watchFolder(work, (paths) => push({ kind: 'event', event: { type: 'files', paths } }), () => {});
     const loaded = await loadSuite(work);
     name = loaded.ok ? loaded.suite.name : loaded.name;
     if (!loaded.ok) {
@@ -412,30 +426,42 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
 
   // ---- Saves in the suite folder --------------------------------------------------------------------------------
   let watcher: FSWatcher | null = null;
-  let saved = new Set<string>();
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let mirroring: Promise<void> | null = null;
+
+  /**
+   * What was saved is read from the folder itself, not from the watcher's names: when many files change at once (a
+   * branch switched), Windows drops most of them.
+   */
+  async function mirrorChanges(): Promise<void> {
+    const after = treeOf(project.suite);
+    const changes = savedBetween(tree, after);
+    tree = after;
+    const { files } = changes;
+    if (files.length === 0 && changes.removedFolders.length === 0) return;
+    await mirrorSaves(project.suite, work, data, changes);
+    if (files.length === 0) return;
+    const named = files.length > SAVES_NAMED ? [...files.slice(0, SAVES_NAMED), `and ${files.length - SAVES_NAMED} more`] : files;
+    if (files.some((path) => path.startsWith('dashboard/'))) void rebuild('save', named);
+    else reload('save', named);
+  }
+
   const onSaves = () => {
     saveTimer = null;
-    const paths = [...saved].map((path) => path.replaceAll('\\', '/')).sort();
-    saved = new Set();
-    // The log names files: saved ones, and removed ones the scratch copy had. Folders and editors' temp files aren't named.
-    const isFile = (root: string, path: string) => lstatSync(join(root, ...path.split('/')), { throwIfNoEntry: false })?.isFile() ?? false;
-    const files = paths.filter((path) => isFile(project.suite, path) || isFile(work, path));
-    try {
-      for (const path of paths) mirrorSave(project.suite, work, data, path);
-    } catch (error) {
-      log({ type: 'error', where: 'host', message: `Couldn't copy a save into the scratch copy: ${(error as Error).message}`, stack: null, file: null, line: null });
-    }
-    if (files.length === 0) return;
-    if (files.some((path) => path === 'dashboard' || path.startsWith('dashboard/'))) void rebuild('save', files);
-    else reload('save', files);
+    // Saves made during a big copy come after it.
+    if (mirroring) return void mirroring.then(queueSaves);
+    mirroring = mirrorChanges()
+      .catch((error: unknown) => log({ type: 'error', where: 'host', message: `Couldn't copy a save into the scratch copy: ${(error as Error).message}`, stack: null, file: null, line: null }))
+      .finally(() => (mirroring = null));
+  };
+  const queueSaves = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(onSaves, SAVE_DEBOUNCE_MS);
   };
   if (options.watch !== false) {
     watcher = watch(project.suite, { recursive: true }, (_event, filename) => {
-      if (!filename || isSkipped(filename)) return;
-      saved.add(filename);
-      if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(onSaves, SAVE_DEBOUNCE_MS);
+      // No name: names were dropped, so anything may have changed.
+      if (!filename || !isSkipped(filename)) queueSaves();
     });
     watcher.on('error', (error) => log({ type: 'error', where: 'host', message: `Watching the suite folder stopped: ${error.message}`, stack: null, file: null, line: null }));
   }
@@ -622,6 +648,7 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
     // A start that fails (the scratch folder in use, say) closes what it opened, so the command can exit.
     clearInterval(heartbeat);
     watcher?.close();
+    (workWatcher as Watched | null)?.close();
     // useData may have made a host before it failed; TypeScript can't see that assignment from here.
     (host as DevHost | null)?.dispose();
     await new Promise<void>((resolve) => {
@@ -643,7 +670,9 @@ export async function startDevServer(options: DevServerOptions): Promise<DevServ
       if (closed) return;
       closed = true;
       watcher?.close();
+      workWatcher?.close();
       if (saveTimer) clearTimeout(saveTimer);
+      await mirroring;
       clearInterval(heartbeat);
       for (const client of clients) client.end();
       clients.clear();

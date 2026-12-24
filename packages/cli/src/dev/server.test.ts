@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,6 +22,9 @@ function call(port: number, method: string, path: string, headers: Record<string
   });
 }
 
+/** The token in the page the server answers. */
+const tokenOf = (html: string) => (JSON.parse(/<script type="application\/json" id="dev-config">(.*?)<\/script>/s.exec(html)![1]!) as { token: string }).token;
+
 describe('the dev server', () => {
   let folder: string;
   let server: DevServer;
@@ -33,7 +37,7 @@ describe('the dev server', () => {
     server = await startDevServer({ project: project(), data: 'demo', watch: false, announce: true, pace: 1 });
     own = `127.0.0.1:${server.port}`;
     const page = await call(server.port, 'GET', '/', { Host: own });
-    token = (JSON.parse(/<script type="application\/json" id="dev-config">(.*?)<\/script>/s.exec(page.text)![1]!) as { token: string }).token;
+    token = tokenOf(page.text);
   });
 
   afterAll(async () => {
@@ -106,5 +110,41 @@ describe('the dev server', () => {
     expect(await runningServer(project())).toMatchObject({ port: server.port, pid: process.pid, data: 'empty' });
     await server.close();
     expect(existsSync(file)).toBe(false);
+  });
+});
+
+describe('the dev server, watching', () => {
+  it("tells the page when an action writes a file, and copies every file of a big change", { timeout: 60_000 }, async () => {
+    const folder = fixtureSuite();
+    writeFileSync(join(folder, 'scripts', 'tally.mjs'), "import { mkdirSync, writeFileSync } from 'node:fs';\nmkdirSync('notes/made', { recursive: true });\nwriteFileSync('notes/made/note.md', 'By the action');\n");
+    const many = Array.from({ length: 1000 }, (_, i) => `notes/hello/part-${i}.md`);
+    for (const path of many) writeFileSync(join(folder, path), 'old');
+    const dev = join(folder, '.halfdesk-dev');
+    const server = await startDevServer({ project: { root: folder, suite: folder, dev }, data: 'demo', pace: 1 });
+    try {
+      const own = `127.0.0.1:${server.port}`;
+      const token = tokenOf((await call(server.port, 'GET', '/', { Host: own })).text);
+      let events = '';
+      const stream = request({ host: '127.0.0.1', port: server.port, path: `/events?token=${token}`, headers: { Host: own } }, (response) => response.on('data', (chunk: Buffer) => (events += chunk.toString('utf8'))));
+      stream.on('error', () => {});
+      stream.end();
+      await until(() => events.includes('"kind":"state"'));
+
+      await call(server.port, 'POST', '/call', { Host: own, 'X-Halfdesk-Token': token }, { method: 'actions.run', params: { name: 'tally', inputs: { name: 'x' } } });
+      await until(() => /"type":"files","paths":\[[^\]]*"notes\/made\/note\.md"/.test(events));
+
+      // Another program changes them all at once, as switching a branch does.
+      execFileSync(process.execPath, ['-e', `for (const path of ${JSON.stringify(many)}) require('node:fs').writeFileSync(path, 'new text')`], { cwd: folder });
+      const copied = () => many.filter((path) => readFileSync(join(dev, 'work', 'demo', path), 'utf8') === 'new text').length;
+      await until(() => events.includes('"kind":"reload","reason":"save"')).catch(() => {});
+      await until(() => copied() === many.length).catch(() => {});
+      expect(copied()).toBe(many.length);
+      // What the action wrote in the scratch copy stays.
+      expect(readFileSync(join(dev, 'work', 'demo', 'notes', 'made', 'note.md'), 'utf8')).toBe('By the action');
+      stream.destroy();
+    } finally {
+      await server.close();
+      removeFolder(folder);
+    }
   });
 });

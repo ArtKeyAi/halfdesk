@@ -13,3 +13,4 @@ export { argsProblem } from './long-args';
 export * from './bash';
 export * from './parameters';
 export * from './devlog';
+export * from './watch';

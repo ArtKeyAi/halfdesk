@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
+import { watchFolder } from '@halfdesk/host';
 import { ignoredOnDisk, skipReason } from '@halfdesk/importer';
-import { watchFolder } from '../files/watch';
 
 /**
  * M8b: a suite's source folder, watched for developer mode with the suite folders' own watcher (recursive, 300 ms
@@ -12,9 +12,10 @@ export function watchSource(folder: string, root: string, saved: (paths: string[
   let closed = false;
   const watched = watchFolder(
     folder,
-    (paths) => {
+    (paths, lost) => {
       void kept(folder, root, paths).then((files) => {
-        if (!closed && files.length > 0) saved(files);
+        // With names lost, the pull finds what changed itself, if anything did.
+        if (!closed && (files.length > 0 || lost)) saved(files);
       });
     },
     gone,
