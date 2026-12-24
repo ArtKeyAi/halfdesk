@@ -49,6 +49,13 @@ export function checkFields(spec: CollectionSpec, given: Record<string, unknown>
   return problems.length > 0 ? { ok: false, problems } : { ok: true, fields };
 }
 
+/** The given fields the collection has, and the names of the ones it doesn't. */
+export function knownFields(spec: CollectionSpec, given: Record<string, unknown>): { known: Record<string, unknown>; unknown: string[] } {
+  const names = new Set(spec.fields.map((field) => field.id));
+  const unknown = Object.keys(given).filter((name) => !names.has(name));
+  return { known: unknown.length === 0 ? given : Object.fromEntries(Object.entries(given).filter(([name]) => names.has(name))), unknown };
+}
+
 function isRequired(spec: CollectionSpec, field: InputField): boolean {
   return field.required || field.id === spec.key;
 }

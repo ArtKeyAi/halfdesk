@@ -7,7 +7,7 @@ import { delimiter, dirname, extname, join } from 'node:path';
 import { finished, type Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { childEnv, findOnPath, killTree } from '@halfdesk/agents';
-import { actionPathProblem, BIN_DIR, parseActionOutput, parseRecordsOut, parseResultLine, type CollectionSpec, type RecordChange } from '@halfdesk/suite';
+import { actionPathProblem, BIN_DIR, parseActionOutput, parseRecordsOut, parseResultLine, type CollectionSpec, type RecordChange, type UnknownField } from '@halfdesk/suite';
 import { findBash } from './bash';
 import { isInside } from './files';
 import { argsProblem, tooLong, withArgsFile } from './long-args';
@@ -27,6 +27,7 @@ const RESULT_LINE = /^\s*\**RESULT\**\s*:/i;
 const STDOUT_LIMIT = 1_000_000;
 /** The most of a `HALFDESK_OUTPUT` file read. */
 const OUTPUT_FILE_LIMIT = 5_000_000;
+const RECORDS_TOO_BIG = 'The script wrote more than 5 MB of record changes, so none were saved. Save fewer at a time.';
 
 /** An action's file (its real path), after checking that it's a file of the suite that stays inside the folder. */
 export function actionFile(folder: string, path: string): string {
@@ -325,6 +326,8 @@ export interface ActionExecResult {
   changes: RecordChange[];
   /** Records lines it wrote that couldn't be read. */
   problems: string[];
+  /** Fields it gave that its collections don't declare: left out of the changes. */
+  unknown: UnknownField[];
 }
 
 function readCapped(file: string, limit: number): string | null {
@@ -401,7 +404,7 @@ export async function executeScript(exec: ActionExec): Promise<ActionExecResult>
     const parsed = parseActionOutput(cut ? '' : stdout, readCapped(outputFile, OUTPUT_FILE_LIMIT));
     const summary = scrub(cut ? result.summary : parsed.summary, secrets);
     const output = scrub(parsed.output, secrets);
-    const none = { changes: [], problems: [] };
+    const none = { changes: [], problems: [], unknown: [] };
     if (timedOut) return { status: 'failed', summary, output, error: `The action took longer than ${timeoutSeconds} s and was stopped.`, ...none };
     if (result.stopped || signal.aborted) return { status: 'stopped', summary, output, error: null, ...none };
     if (!result.ok) {
@@ -410,8 +413,11 @@ export async function executeScript(exec: ActionExec): Promise<ActionExecResult>
       return { status: 'failed', summary, output, error, code: result.code, ...none };
     }
     if (parsed.ok === false) return { status: 'failed', summary, output, error: summary ?? 'The action reported that it failed.', ...none };
-    const read = files && records ? parseRecordsOut(readCapped(files.out, OUTPUT_FILE_LIMIT) ?? '', records.specs) : { changes: [], problems: [] };
-    return { status: 'ok', summary, output, error: null, changes: read.changes, problems: read.problems.map((problem) => `line ${problem.line}: ${problem.message}`) };
+    if (!files || !records) return { status: 'ok', summary, output, error: null, ...none };
+    const text = readCapped(files.out, OUTPUT_FILE_LIMIT);
+    if (text === null && existsSync(files.out)) return { status: 'failed', summary, output, error: RECORDS_TOO_BIG, ...none };
+    const { changes, problems, unknown } = parseRecordsOut(text ?? '', records.specs);
+    return { status: 'ok', summary, output, error: null, changes, problems: problems.map((problem) => `line ${problem.line}: ${problem.message}`), unknown };
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);

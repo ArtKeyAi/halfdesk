@@ -6,14 +6,15 @@ import {
   type RecordProblem,
   type RecordRow,
 } from '@halfdesk/types';
-import { checkFields, fieldValue, type CollectionSpec } from './fields';
+import { checkFields, fieldValue, knownFields, type CollectionSpec } from './fields';
 import { issueText, textLines } from './lines';
 
 /**
  * A collection's rows are the fold of its logs, and its history is their replay. Every line is checked on its own
  * (fields with `creating: false`: the writer filled defaults when it wrote the line), so removing one run's log never
  * invalidates another's lines. A line that fails is skipped and reported, never folded in; that includes old lines
- * that set a field since removed or retyped, or cleared one since made required.
+ * that set a field since retyped, or cleared one since made required. A field the collection doesn't have (any more)
+ * is left out and reported, and the rest of its line stays: removing a field never hides the rows that had it.
  */
 
 export interface LogFile {
@@ -39,7 +40,7 @@ export function logLine(
   return `${JSON.stringify(RecordLogLine.parse({ v: 1, at, op, id, fields, by }))}\n`;
 }
 
-/** The current rows, newest change first, and the lines that were skipped. */
+/** The current rows, newest change first, and the lines skipped and fields left out. */
 export function foldLogs(spec: CollectionSpec, files: LogFile[]): { rows: RecordRow[]; problems: RecordProblem[] } {
   const { entries, problems } = readLogs(spec, files);
   const rows = [...replay(entries).rows.values()].sort(
@@ -80,6 +81,8 @@ function readLogs(spec: CollectionSpec, files: LogFile[]): { entries: LogEntry[]
   const problems: RecordProblem[] = [];
 
   for (const file of files) {
+    /** Each field left out of this file: its first line, and how many. */
+    const left = new Map<string, { line: number; count: number }>();
     for (const { line, text } of textLines(file.text)) {
       const skip = (message: string) => problems.push({ file: file.path, line, message });
       let json: unknown;
@@ -96,14 +99,20 @@ function readLogs(spec: CollectionSpec, files: LogFile[]): { entries: LogEntry[]
       }
       const log = parsed.data;
       if (log.op === 'upsert') {
-        const check = checkFields(spec, log.fields ?? {}, { creating: false });
+        const { known, unknown } = knownFields(spec, log.fields ?? {});
+        const check = checkFields(spec, known, { creating: false });
         if (!check.ok) {
           skip(check.problems.join(' '));
           continue;
         }
+        for (const field of unknown) left.set(field, { line: left.get(field)?.line ?? line, count: (left.get(field)?.count ?? 0) + 1 });
         log.fields = check.fields;
       }
       entries.push({ path: file.path, line, log });
+    }
+    // Once per field, not per line: a field removed from the suite may be on thousands.
+    for (const [field, { line, count }] of left) {
+      problems.push({ file: file.path, line, message: `"${field}" isn't a field of ${spec.title}, so it was left out${count > 1 ? ` of this line and ${count - 1} more` : ''}. The rest of the row is kept.` });
     }
   }
 

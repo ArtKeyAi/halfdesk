@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { actionFile, argsProblem, executeScript, readCollectionFiles, scrub, type Secrets } from '@halfdesk/host';
 import {
+  changesNote,
   checkInputs,
   foldLogs,
   loadSuite,
@@ -55,13 +56,15 @@ export interface ActionCall {
 export const ACTION_CHANGED = 'This action changed since you reviewed it; confirm the change in the app first.';
 export const QUICK_TOOL_GATED = "This tool needs approval, so it can't be a quick action.";
 
-/** What `callAction` needs from the runner to start a tracked action's run. `createRuns` provides it. */
+/** What `callAction` needs from the runner: a tracked action's run, and a quick one's record changes. `createRuns` provides it. */
 export interface ActionRunner {
   /** Begins a run of kind `action` and returns its record as soon as it's begun, before its loop reaches the action. */
   start(
     params: { suiteId: string; name: string; inputs: InputValues; record: RecordLink | null; skipApproval?: boolean; approveAll?: boolean },
     caller: CallOrigin,
   ): Promise<RunRecord>;
+  /** A quick action's record changes, as the caller's own edits. */
+  applyEdits(suiteId: string, changes: RecordChange[], caller: CallOrigin): Promise<{ applied: number; skipped: string[] }>;
 }
 
 const runners = new WeakMap<ServiceContext, ActionRunner>();
@@ -71,6 +74,12 @@ const origins = new Map<string, ActionOrigin>();
 
 export function provideActionRunner(ctx: ServiceContext, runner: ActionRunner): void {
   runners.set(ctx, runner);
+}
+
+function runnerOf(ctx: ServiceContext): ActionRunner {
+  const runner = runners.get(ctx);
+  if (!runner) throw new Error("Actions can't start yet.");
+  return runner;
 }
 
 /** Whether a tracked action's run was started by an agent (or is unknown, after a restart): Manual's card asks then. */
@@ -151,8 +160,8 @@ export function toolOutput(result: unknown): { output: unknown; error: string | 
 export type Quick = Extract<ActionResult, { kind: 'quick' }>;
 const failed = (error: string, summary: string | null = null, output: unknown = null): Quick => ({ kind: 'quick', ok: false, summary, output, records: 0, error });
 
-/** Applies a quick action's record changes; returns why any were skipped. */
-export type ApplyChanges = (changes: RecordChange[]) => Promise<string[]>;
+/** Applies a quick action's record changes; returns how many went in and why any were skipped. */
+export type ApplyChanges = (changes: RecordChange[]) => Promise<{ applied: number; skipped: string[] }>;
 
 /** A quick script action: run inline with no run. Its record changes go where `apply` puts them. */
 async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, action: SuiteAction, effective: EffectiveSafety, args: string[], apply: ApplyChanges, suiteId: string, secrets: Secrets): Promise<Quick> {
@@ -186,9 +195,8 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
       ...(helper ? { clock: helper.setClock } : {}),
     });
     if (result.status !== 'ok') return failed(result.error ?? 'The action was stopped.', result.summary, result.output);
-    const skipped = [...result.problems, ...(await apply(result.changes))];
-    const applied = result.changes.length - (skipped.length - result.problems.length);
-    const note = skipped.length > 0 ? `${skipped.length} record ${skipped.length === 1 ? 'change was' : 'changes were'} skipped: ${skipped.join('; ')}` : null;
+    const { applied, skipped } = await apply(result.changes);
+    const note = changesNote(result.unknown, [...result.problems, ...skipped]);
     const summary = note && result.summary ? `${result.summary} (${note})` : (note ?? result.summary);
     return { kind: 'quick', ok: true, summary, output: result.output, records: applied, error: null };
   } finally {
@@ -196,20 +204,6 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
     helper?.revoke();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-}
-
-/** Quick record changes go to the day's edits log, as the caller's, with no change record and no undo (your answer 4). */
-async function applyToEditsLog(ctx: ServiceContext, suiteId: string, changes: RecordChange[], caller: CallOrigin): Promise<string[]> {
-  const problems: string[] = [];
-  for (const change of changes) {
-    try {
-      if (change.op === 'delete') await ctx.call('records.delete', { suiteId, collection: change.collection, id: change.id as string }, caller);
-      else await ctx.call('records.upsert', { suiteId, collection: change.collection, ...(change.id ? { id: change.id } : {}), fields: (change.fields ?? {}) as RecordFields }, caller);
-    } catch (error) {
-      problems.push(`${change.collection}${change.id ? ` ${change.id}` : ''}: ${(error as Error).message}`);
-    }
-  }
-  return problems;
 }
 
 /** A quick MCP action: one call of the tool, refused when the tool turns out gated. */
@@ -288,7 +282,9 @@ export async function runQuick(ctx: ServiceContext, suiteId: string, prepared: P
     // No run: the proxy refuses a tool that its hints gate, rather than asking for it.
     return quickTool(ctx, suiteId, action.mcp, renderValue(action.mcp.args, inputs, row) as Record<string, unknown>, secrets);
   }
-  return quickScript(ctx, folder, suite, action, effective, renderArgs(action.args, inputs, row), apply ?? ((changes) => applyToEditsLog(ctx, suiteId, changes, caller)), suiteId, secrets);
+  // By default they go to the day's edits log, as the caller's, with no change record and no undo (your answer 4).
+  const edits: ApplyChanges = (changes) => runnerOf(ctx).applyEdits(suiteId, changes, caller);
+  return quickScript(ctx, folder, suite, action, effective, renderArgs(action.args, inputs, row), apply ?? edits, suiteId, secrets);
 }
 
 /**
@@ -299,10 +295,8 @@ export async function runQuick(ctx: ServiceContext, suiteId: string, prepared: P
 export async function callAction(ctx: ServiceContext, call: ActionCall): Promise<ActionResult> {
   const prepared = await prepareAction(ctx, call);
   if (prepared.quick) return runQuick(ctx, call.suiteId, prepared);
-  const runner = runners.get(ctx);
-  if (!runner) throw new Error("Tracked actions can't start yet.");
   const { skipApproval, approveAll } = call;
-  const record = await runner.start({ suiteId: call.suiteId, name: call.name, inputs: prepared.inputs, record: call.record, skipApproval, approveAll }, prepared.caller);
+  const record = await runnerOf(ctx).start({ suiteId: call.suiteId, name: call.name, inputs: prepared.inputs, record: call.record, skipApproval, approveAll }, prepared.caller);
   origins.set(record.id, call.origin);
   return { kind: 'run', run: await ctx.call('runs.get', { runId: record.id }) };
 }

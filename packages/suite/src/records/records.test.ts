@@ -7,6 +7,7 @@ import {
   foldLogs,
   historyOf,
   logLine,
+  changesNote,
   parseRecordsOut,
   queryRows,
   recordsInText,
@@ -90,7 +91,11 @@ describe('records', () => {
 
     const { rows, problems } = foldLogs(keywords, [{ path, text }]);
 
-    expect(rows.map((row) => [row.id, row.fields])).toEqual([['a', { term: 'seo', rank: 7 }]]);
+    // Line 6 sets a field the collection doesn't have: it's reported, and the rest of the row stays.
+    expect(rows.map((row) => [row.id, row.fields])).toEqual([
+      ['a', { term: 'seo', rank: 7 }],
+      ['b', { term: 'ads' }],
+    ]);
     expect(problems.map((problem) => [problem.file, problem.line])).toEqual([
       [path, 2],
       [path, 4],
@@ -215,16 +220,35 @@ describe('records', () => {
       '{"collection":"keywords","op":"upsert","id":"a","fields":{"rank":"x"}}',
       'oops',
       '{"collection":"keywords","op":"delete","id":"b"}',
+      '{"collection":"keywords","op":"upsert","fields":{"term":"tea","colour":"green"}}',
+      '{"collection":"keywords","op":"upsert","fields":{"term":"mint","colour":"green"}}',
     ].join('\n');
 
-    const { changes, problems } = parseRecordsOut(out, [keywords]);
+    const { changes, problems, unknown } = parseRecordsOut(out, [keywords]);
 
     expect(changes).toEqual([
       { collection: 'keywords', op: 'upsert', fields: { term: 'new' } },
       { collection: 'keywords', op: 'upsert', id: 'a', fields: { rank: 2 } },
       { collection: 'keywords', op: 'delete', id: 'b' },
+      // A field suite.yaml doesn't declare is left out and named; its row stays.
+      { collection: 'keywords', op: 'upsert', fields: { term: 'tea' } },
+      { collection: 'keywords', op: 'upsert', fields: { term: 'mint' } },
     ]);
     expect(problems.map((problem) => problem.line)).toEqual([3, 4, 5, 6]);
+    expect(unknown).toEqual([{ collection: 'keywords', field: 'colour', rows: 2 }]);
+    expect(changesNote(unknown, ['a', 'b', 'c', 'd', 'e', 'f'])).toBe(
+      'Left out, because suite.yaml doesn\'t declare it: the field "colour" of keywords (2 rows). 6 record changes skipped: a; b; c; d; e; and 1 more',
+    );
+    expect(changesNote([], [])).toBeNull();
+  });
+
+  it('keeps the rows of a field removed from the suite, and reports the field once', () => {
+    const before = { ...keywords, fields: [...keywords.fields, { ...keywords.fields[0]!, id: 'colour', title: 'Colour', required: false }] };
+    const log = edits(upsert(1, 'a', { term: 'seo', colour: 'red' }), upsert(2, 'b', { term: 'ads', colour: 'blue' }));
+    expect(foldLogs(before, [log]).problems).toEqual([]);
+    const { rows, problems } = foldLogs(keywords, [log]);
+    expect(rows.map((row) => [row.id, row.fields])).toEqual([['b', { term: 'ads' }], ['a', { term: 'seo' }]]);
+    expect(problems).toEqual([{ file: log.path, line: 1, message: expect.stringContaining('"colour" isn\'t a field of') }]);
   });
 
   it('filters rows and pages through them with a cursor', () => {

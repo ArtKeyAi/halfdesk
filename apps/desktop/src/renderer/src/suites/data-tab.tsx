@@ -285,7 +285,7 @@ function Problems({ problems }: { problems: Array<{ file: string; line: number |
         </button>
       }
     >
-      {problems.length === 1 ? 'One line in the logs couldn’t be read and was skipped.' : `${formatCount(problems.length)} lines in the logs couldn’t be read and were skipped.`}
+      {problems.length === 1 ? 'Part of the logs couldn’t be used.' : `${formatCount(problems.length)} parts of the logs couldn’t be used.`}
       {open && (
         <ul className="mt-2 flex flex-col gap-2">
           {problems.map((problem, index) => (

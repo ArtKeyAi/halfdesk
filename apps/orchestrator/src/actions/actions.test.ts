@@ -15,7 +15,7 @@ import { openCheckpoints } from '../suites/checkpoints';
 import { saveSetup } from '../suites/setup';
 import { createService } from '../service';
 import { defaultSettings, type SettingsStore } from '../settings';
-import { ACTION_CHANGED, QUICK_TOOL_GATED } from './index';
+import { ACTION_CHANGED, provideActionRunner, QUICK_TOOL_GATED } from './index';
 import { actionToolName, actionTools } from './tools';
 
 /** Actions through `actions.run`, on a small suite and the blog example, with no live agent. */
@@ -152,12 +152,16 @@ function memorySettings(): SettingsStore {
 }
 
 async function open(source?: string) {
+  /** The collections `records.changed` named, in order. */
+  const recordEvents: string[] = [];
   const stored: Record<string, string> = { STORED_OPEN: 'open-value-123', STORED_TOKEN: 'token-value-456' };
   const keychain: Keychain = { get: async (name) => stored[name] ?? null, set: async (name, value) => void (stored[name] = value), delete: async () => {} };
   const settings = memorySettings();
   const service = createService({
     onShutdown: () => {},
-    emit: () => {},
+    emit: (event) => {
+      if (event.name === 'records.changed') recordEvents.push(event.payload.collection);
+    },
     dataDir: join(base, 'data'),
     suitesDir: join(base, 'suites'),
     settings,
@@ -186,7 +190,14 @@ async function open(source?: string) {
   const get = (runId: string) => call<RunInfo>('runs.get', { runId });
   // What an agent session's bridge tools get, over the same service.
   const ctx = { dataDir: join(base, 'data'), keychain, settings, call: service.call, on: () => () => {} } as unknown as ServiceContext;
-  return { service, call, suite, run, get, ctx };
+  provideActionRunner(ctx, {
+    start: () => Promise.reject(new Error('Not in this test.')),
+    async applyEdits(suiteId, changes, caller) {
+      for (const { collection, id, fields } of changes) await service.call('records.upsert', { suiteId, collection, id, fields: fields ?? {} }, caller);
+      return { applied: changes.length, skipped: [] };
+    },
+  });
+  return { service, call, suite, run, get, ctx, recordEvents };
 }
 
 /** Reads until `done` holds, for about 10 s. */
@@ -234,6 +245,58 @@ describe('actions', () => {
       ['publish', false, 'publish'],
       ['lookup', true, null],
     ]);
+    await service.closeAll();
+  }, 60_000);
+
+  it("saves a script's many rows in one go, keeps each row's history and the run's undo, and names a field the suite doesn't declare", async () => {
+    const source = join(base, 'bulk');
+    const files: Record<string, string> = {
+      'AGENTS.md': '# SOP\n\nNothing to do.\n',
+      'suite.yaml': [
+        'name: Bulk',
+        'collections:',
+        '  notes:',
+        '    key: slug',
+        '    fields: { slug: { type: text, required: true }, stars: { type: number } }',
+        'actions:',
+        '  fill: { run: helpers/fill.mjs }',
+        '  fill-now: { run: helpers/fill.mjs, quick: true }',
+        '',
+      ].join('\n'),
+      'helpers/fill.mjs': [
+        "import { writeFileSync } from 'node:fs';",
+        "const line = (slug, fields) => JSON.stringify({ collection: 'notes', op: 'upsert', fields: { slug, ...fields } });",
+        "const lines = Array.from({ length: 300 }, (_, i) => line('n' + i, { stars: i, colour: 'red' }));",
+        "writeFileSync(process.env.HALFDESK_RECORDS_OUT, [...lines, line('n0', { stars: 5 }), line('bad', { stars: 'many' })].join('\\n'));",
+        "console.log('RESULT: ok - filled');",
+      ].join('\n'),
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(source, path)), { recursive: true });
+      writeFileSync(join(source, path), text);
+    }
+    const { service, call, suite, run, get, recordEvents } = await open(source);
+    const notes = { suiteId: suite.id, collection: 'notes' };
+    const said = `filled (Left out, because suite.yaml doesn't declare it: the field "colour" of notes (300 rows). 1 record change skipped: line 302: stars must be a number.)`;
+
+    const started = await run('fill');
+    if (started.kind !== 'run') throw new Error('Expected a tracked run.');
+    const done = await waitFor(() => get(started.run.id), (info) => info.canUndo);
+    expect(done.steps[0]?.summary).toBe(said);
+    expect(await call('records.list', notes)).toMatchObject({ total: 300 });
+    expect(recordEvents).toEqual(['notes']);
+    // The row changed twice in the batch has both changes.
+    const history = await call<Array<{ op: string; by: { runId: string } }>>('records.history', { ...notes, id: 'n0' });
+    expect(history.map(({ op, by }) => [op, by.runId])).toEqual([['create', started.run.id], ['update', started.run.id]]);
+    await call('runs.undo', { suiteId: suite.id });
+    expect(await call('records.list', notes)).toMatchObject({ total: 0 });
+
+    recordEvents.length = 0;
+    expect(await run('fill-now')).toMatchObject({ kind: 'quick', ok: true, records: 301, summary: said });
+    expect(await call('records.list', notes)).toMatchObject({ total: 300 });
+    expect(recordEvents).toEqual(['notes']);
+    // A single write still says no, so whoever makes it can fix it.
+    await expect(call('records.upsert', { ...notes, fields: { slug: 'x', colour: 'red' } })).rejects.toThrow('Unknown field "colour".');
     await service.closeAll();
   }, 60_000);
 

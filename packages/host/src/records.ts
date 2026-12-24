@@ -1,6 +1,6 @@
 import { appendFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { isLogPath, snapshotLines, type CollectionSpec, type LogFile } from '@halfdesk/suite';
+import { isLogPath, snapshotLines, type ChangeBatch, type CollectionSpec, type LogFile } from '@halfdesk/suite';
 import type { RecordProblem } from '@halfdesk/types';
 import { isInside } from './files';
 
@@ -128,4 +128,19 @@ export function appendLog(folder: string, collection: string, path: string, text
   const found = stat(file);
   if (found && (found.isSymbolicLink() || !found.isFile())) throw new Error(`${path} is a link or not a file. The app doesn't follow links for records.`);
   appendFileSync(file, text, 'utf8');
+}
+
+/** Writes a batch of changes, each log once. What went in, and why the rest didn't. */
+export function appendBatch(folder: string, batch: ChangeBatch): Pick<ChangeBatch, 'applied' | 'skipped'> {
+  const skipped = [...batch.skipped];
+  const unwritten = new Set<string>();
+  for (const [path, { collection, text }] of batch.logs) {
+    try {
+      appendLog(folder, collection, path, text);
+    } catch (error) {
+      unwritten.add(collection);
+      skipped.push(`${collection}: ${(error as Error).message}`);
+    }
+  }
+  return { applied: batch.applied.filter((change) => !unwritten.has(change.collection)), skipped };
 }

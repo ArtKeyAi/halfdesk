@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { actionFile, executeScript, scrub, type Secrets } from '@halfdesk/host';
-import { loadSuite, ONE_STEP_ID, renderArgs, renderValue, withheldFor, type RunRecord, type StepResult, type Suite, type SuiteAction } from '@halfdesk/suite';
+import { changesNote, loadSuite, ONE_STEP_ID, renderArgs, renderValue, withheldFor, type RunRecord, type StepResult, type Suite, type SuiteAction } from '@halfdesk/suite';
 import type { InputValues, RecordFields } from '@halfdesk/types';
 import { callUpstreamTool } from '../mcp-proxy';
 import type { SuiteEntry } from '../suites/store';
@@ -207,13 +207,9 @@ async function runTrackedScript(
     return { status: 'failed', summary, output, error: result.error, ...(needsKey ? { needsKey } : {}) };
   }
   // Its record changes go to the run's own log, so undo takes them away.
-  const skipped = [
-    ...result.problems,
-    ...(await kit.records.applyChanges(record.suiteId, result.changes, { kind: 'script', runId: record.id, stepId }, { id: record.id, number: record.number })),
-  ];
-  if (skipped.length === 0) return { status: 'ok', summary, output, error: null };
-  const note = `${skipped.length} record ${skipped.length === 1 ? 'change' : 'changes'} skipped: ${skipped.join('; ')}`;
-  return { status: 'ok', summary: summary ? `${summary} (${note})` : note, output, error: null };
+  const { skipped } = await kit.records.applyChanges(record.suiteId, result.changes, { kind: 'script', runId: record.id, stepId }, { id: record.id, number: record.number });
+  const note = changesNote(result.unknown, [...result.problems, ...skipped]);
+  return { status: 'ok', summary: note && summary ? `${summary} (${note})` : (note ?? summary), output, error: null };
 }
 
 /**

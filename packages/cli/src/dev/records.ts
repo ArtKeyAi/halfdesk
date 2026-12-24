@@ -1,20 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { appendLog, readCollectionFiles, runLogFiles } from '@halfdesk/host';
+import { appendBatch, appendLog, readCollectionFiles, runLogFiles } from '@halfdesk/host';
 import {
-  checkFields,
+  changeBatch,
+  changeLine,
   editsLogPath,
   foldLogs,
   historyOf,
-  logLine,
   OUTCOMES_COLLECTION,
   queryRows,
   recordsInText,
-  rowId,
   runLogPath,
+  type ChangeBatch,
   type CollectionSpec,
   type LogFile,
+  type RecordChange,
+  type RecordWrite,
 } from '@halfdesk/suite';
 import type { CollectionInfo, InputField, RecordAuthor, RecordFields, RecordProblem, RecordRow } from '@halfdesk/types';
 
@@ -28,8 +30,6 @@ export interface RunRef {
   id: string;
   number: number;
 }
-
-export type RecordWrite = { op: 'upsert'; id?: string; fields: Record<string, unknown> } | { op: 'delete'; id: string };
 
 /** The reserved `outcomes` collection (M6), as the app declares it: the outcome fields, all optional, and two meta fields. */
 export function outcomesSpec(outcomes: readonly InputField[]): CollectionSpec {
@@ -58,11 +58,16 @@ export interface DevRecords {
   get(collection: string, id: string): RecordRow;
   history(params: { collection: string; id?: string; field?: string; since?: number; limit?: number }): ReturnType<typeof historyOf>;
   write(collection: string, change: RecordWrite, by: RecordAuthor, run: RunRef | null, outcome?: boolean): Promise<RecordRow | null>;
+  /** A script's changes: one write per log and one event per collection. What went in, and why the rest didn't. */
+  apply(changes: RecordChange[], by: RecordAuthor, run: RunRef | null): Promise<Pick<ChangeBatch, 'applied' | 'skipped'>>;
   /** `HALFDESK_RECORDS_IN`, or null when the suite has no collections. */
   scriptInput(): { text: string; specs: CollectionSpec[] } | null;
   /** Removes a run's own logs (its undo); returns the collections they belonged to. */
   removeRunLogs(run: RunRef): string[];
 }
+
+const makeId = () => randomUUID().replaceAll('-', '').slice(0, 12);
+const logPathFor = (run: RunRef | null) => (collection: string, at: number) => (run ? runLogPath(collection, run.number, run.id) : editsLogPath(collection, at));
 
 export function createDevRecords({
   folder,
@@ -105,31 +110,31 @@ export function createDevRecords({
     if (collection === OUTCOMES_COLLECTION && !outcome) return Promise.reject(new Error(OUTCOMES_READ_ONLY));
     return serialized(async () => {
       const spec = specOf(collection);
-      const rows = read(spec).rows;
       const at = now();
-      const path = run ? runLogPath(collection, run.number, run.id) : editsLogPath(collection, at);
-      let id: string;
-      let line: string;
-      if (change.op === 'delete') {
-        if (!rows.some((row) => row.id === change.id)) throw new Error(`There is no row "${change.id}" in ${collection}.`);
-        id = change.id;
-        line = logLine('delete', id, undefined, by, at);
-      } else {
-        const typed = checkFields(spec, change.fields, { creating: false });
-        if (!typed.ok) throw new Error(typed.problems.join(' '));
-        const named = rowId(spec, change.id, typed.fields, () => randomUUID().replaceAll('-', '').slice(0, 12));
-        if (!named.ok) throw new Error(named.problem);
-        id = named.id;
-        const exists = rows.some((row) => row.id === id);
-        const checked = exists ? typed : checkFields(spec, change.fields, { creating: true });
-        if (!checked.ok) throw new Error(checked.problems.join(' '));
-        line = logLine('upsert', id, checked.fields, by, at);
-      }
-      appendLog(folder, collection, path, line);
+      const { id, line } = changeLine(spec, new Set(read(spec).rows.map((row) => row.id)), change, by, at, makeId);
+      appendLog(folder, collection, logPathFor(run)(collection, at), line);
       changed(collection);
       return change.op === 'delete' ? null : (read(spec).rows.find((row) => row.id === id) ?? null);
     });
   };
+
+  const apply: DevRecords['apply'] = (changes, by, run) =>
+    serialized(async () => {
+      const batch = changeBatch(changes, {
+        specOf(collection) {
+          if (collection === OUTCOMES_COLLECTION) throw new Error(OUTCOMES_READ_ONLY);
+          return specOf(collection);
+        },
+        rowIds: (spec) => read(spec).rows.map((row) => row.id),
+        logPath: logPathFor(run),
+        by,
+        at: now(),
+        makeId,
+      });
+      const { applied, skipped } = appendBatch(folder, batch);
+      for (const collection of new Set(applied.map((change) => change.collection))) changed(collection);
+      return { applied, skipped };
+    });
 
   return {
     collections: () =>
@@ -149,6 +154,7 @@ export function createDevRecords({
       return historyOf(spec, read(spec).files, { id, field, since, limit });
     },
     write,
+    apply,
     scriptInput() {
       const all = specs();
       if (all.length === 0) return null;

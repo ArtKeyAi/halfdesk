@@ -801,7 +801,9 @@ collections:
 - **An action's script** reads rows from the JSON file named by `HALFDESK_RECORDS_IN` (`{ "keywords": [ { "id": …,
   … } ] }`) and appends changes to the JSONL file named by `HALFDESK_RECORDS_OUT`, one per line:
   `{"collection": "keywords", "op": "upsert", "id": "seo-tools", "fields": {"rank": 3}}` or `{"collection": …, "op":
-  "delete", "id": …}`. It prints its result as JSON (or writes it to `HALFDESK_OUTPUT`) and a `RESULT:` line.
+  "delete", "id": …}`. It prints its result as JSON (or writes it to `HALFDESK_OUTPUT`) and a `RESULT:` line. A field
+  the collection doesn't declare is left out and the row still goes in; a wrong value, or a new row without a required
+  field, skips the row. The run's result names both, so declare every field a script saves.
 - **Plain data files** (`useJsonFile`, `writeJsonFile`) still work for data that isn't a collection. Prefer a
   collection.
 

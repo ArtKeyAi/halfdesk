@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { actionFile, executeScript, summarize } from '@halfdesk/host';
-import { checkInputs, effectiveSafety, renderArgs, safetySettings, withheldFor, type Suite, type SuiteAction } from '@halfdesk/suite';
+import { changesNote, checkInputs, effectiveSafety, renderArgs, safetySettings, withheldFor, type Suite, type SuiteAction } from '@halfdesk/suite';
 import type { DevLogInput, GateSpec, InputValues, RecordAuthor, RecordFields, RecordLink } from '@halfdesk/types';
 import type { DevKeys } from './keys';
 import type { DevRecords, RunRef } from './records';
@@ -106,21 +106,9 @@ export async function executeAction({
       secrets: keys.secrets,
     });
     if (result.status === 'ok') {
-      // Applied only on success, each checked again, as the app does; one that doesn't fit is skipped and said.
-      const applied: ActionOutcome['changes'] = [];
-      const skipped = [...result.problems];
-      for (const change of result.changes) {
-        try {
-          const row =
-            change.op === 'delete'
-              ? await records.write(change.collection, { op: 'delete', id: change.id as string }, by, run)
-              : await records.write(change.collection, { op: 'upsert', id: change.id, fields: change.fields ?? {} }, by, run);
-          applied.push({ collection: change.collection, op: change.op, id: row?.id ?? change.id ?? null });
-        } catch (cause) {
-          skipped.push(`${change.collection}${change.id ? ` ${change.id}` : ''}: ${(cause as Error).message}`);
-        }
-      }
-      const note = skipped.length > 0 ? `${skipped.length} record ${skipped.length === 1 ? 'change was' : 'changes were'} skipped: ${skipped.join('; ')}` : null;
+      // Applied only on success, each checked again, as the app does; what doesn't fit is left out or skipped, and said.
+      const { applied, skipped } = await records.apply(result.changes, by, run);
+      const note = changesNote(result.unknown, [...result.problems, ...skipped]);
       const summary = note && result.summary ? `${result.summary} (${note})` : (note ?? result.summary);
       outcome = { ok: true, summary, output: result.output, error: null, exitCode: 0, ms: Date.now() - started, changes: applied };
     } else {

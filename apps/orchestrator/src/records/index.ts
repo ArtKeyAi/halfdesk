@@ -1,22 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import { appendLog, readCollectionFiles, runLogFiles } from '@halfdesk/host';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { appendBatch, appendLog, readCollectionFiles, runLogFiles } from '@halfdesk/host';
 import {
-  checkFields,
+  changeBatch,
+  changeLine,
   editedRows,
   editsLogPath,
   foldLogs,
   historyOf,
   loadSuite,
-  logLine,
+  MANIFEST_FILE,
   OUTCOMES_COLLECTION,
   queryRows,
   recordsInText,
-  rowId,
   runLogPath,
   undoneRunLog,
   type CollectionSpec,
   type LogFile,
   type RecordChange,
+  type RecordWrite,
 } from '@halfdesk/suite';
 import {
   CollectionName,
@@ -45,8 +48,6 @@ export interface RunRef {
   id: string;
   number: number;
 }
-
-export type RecordWrite = { op: 'upsert'; id?: string; fields: Record<string, unknown> } | { op: 'delete'; id: string };
 
 /** How many rows a tool returns by default: big tool results break agents (M3). */
 const TOOL_ROWS = 50;
@@ -102,8 +103,12 @@ export function authorOf(origin: CallOrigin | undefined): RecordAuthor {
   return { kind, runId: null, stepId: null };
 }
 
+const makeId = () => randomUUID().replaceAll('-', '').slice(0, 12);
+
 export function createRecords({ context, entry, now = Date.now }: { context: ServiceContext; entry: (suiteId: string) => SuiteEntry; now?: () => number }) {
   const folds = new Map<string, Fold>();
+  /** Each suite folder's collections, until its suite.yaml changes: every records call needs them, and loading a suite reads all of it. */
+  const declared = new Map<string, { signature: string; specs: CollectionSpec[] }>();
   const queues = new Map<string, Promise<unknown>>();
 
   /** One write at a time per suite: an upsert reads the rows to know whether it creates one. */
@@ -115,17 +120,27 @@ export function createRecords({ context, entry, now = Date.now }: { context: Ser
 
   async function collectionsOf(suiteId: string): Promise<{ folder: string; specs: CollectionSpec[] }> {
     const { folder } = entry(suiteId);
+    const manifest = statSync(join(folder, MANIFEST_FILE), { throwIfNoEntry: false });
+    const signature = manifest ? `${manifest.mtimeMs}:${manifest.size}` : 'none';
+    const known = declared.get(folder);
+    if (known?.signature === signature) return { folder, specs: known.specs };
     const loaded = await loadSuite(folder);
     if (!loaded.ok) throw new Error(`This suite doesn't load: ${loaded.problems.map((problem) => `${problem.file}: ${problem.message}`).join(' ')}`);
     const outcomes = loaded.suite.declares.outcomes ?? [];
-    return { folder, specs: outcomes.length > 0 ? [...loaded.suite.collections, outcomesSpec(outcomes)] : loaded.suite.collections };
+    const specs = outcomes.length > 0 ? [...loaded.suite.collections, outcomesSpec(outcomes)] : loaded.suite.collections;
+    declared.set(folder, { signature, specs });
+    return { folder, specs };
   }
 
   async function collectionOf(suiteId: string, collection: string): Promise<{ folder: string; spec: CollectionSpec }> {
     const { folder, specs } = await collectionsOf(suiteId);
+    return { folder, spec: specNamed(specs, collection) };
+  }
+
+  function specNamed(specs: CollectionSpec[], collection: string): CollectionSpec {
     const spec = specs.find((candidate) => candidate.name === collection);
     if (!spec) throw new Error(`This suite has no collection "${collection}".`);
-    return { folder, spec };
+    return spec;
   }
 
   /** The fold, cached until a file or the collection's fields change. */
@@ -154,45 +169,45 @@ export function createRecords({ context, entry, now = Date.now }: { context: Ser
     if (collection === OUTCOMES_COLLECTION && !outcome) return Promise.reject(new Error(OUTCOMES_READ_ONLY));
     return serialized(suiteId, async () => {
       const { folder, spec } = await collectionOf(suiteId, collection);
-      const rows = read(folder, spec).rows;
+      const ids = new Set(read(folder, spec).rows.map((row) => row.id));
       const at = now();
-      const path = run ? runLogPath(collection, run.number, run.id) : editsLogPath(collection, at);
-      let id: string;
-      let line: string;
-      if (change.op === 'delete') {
-        if (!rows.some((row) => row.id === change.id)) throw new Error(`There is no row "${change.id}" in ${collection}.`);
-        id = change.id;
-        line = logLine('delete', id, undefined, by, at);
-      } else {
-        const typed = checkFields(spec, change.fields, { creating: false });
-        if (!typed.ok) throw new Error(typed.problems.join(' '));
-        const named = rowId(spec, change.id, typed.fields, () => randomUUID().replaceAll('-', '').slice(0, 12));
-        if (!named.ok) throw new Error(named.problem);
-        id = named.id;
-        // A new row gets the defaults and must have its required fields.
-        const exists = rows.some((row) => row.id === id);
-        const checked = exists ? typed : checkFields(spec, change.fields, { creating: true });
-        if (!checked.ok) throw new Error(checked.problems.join(' '));
-        line = logLine('upsert', id, checked.fields, by, at);
-      }
-      appendLog(folder, collection, path, line);
+      const { id, line } = changeLine(spec, ids, change, by, at, makeId);
+      appendLog(folder, collection, run ? runLogPath(collection, run.number, run.id) : editsLogPath(collection, at), line);
       emitChanged(suiteId, collection);
       return change.op === 'delete' ? null : (read(folder, spec).rows.find((row) => row.id === id) ?? null);
     });
   }
 
-  /** A script's changes (`HALFDESK_RECORDS_OUT`), each checked again. Returns why any were skipped. */
-  async function applyChanges(suiteId: string, changes: RecordChange[], by: RecordAuthor, run: RunRef | null): Promise<string[]> {
-    const problems: string[] = [];
-    for (const change of changes) {
-      try {
-        if (change.op === 'delete') await write(suiteId, change.collection, { op: 'delete', id: change.id as string }, by, run);
-        else await write(suiteId, change.collection, { op: 'upsert', id: change.id, fields: change.fields ?? {} }, by, run);
-      } catch (error) {
-        problems.push(`${change.collection}${change.id ? ` ${change.id}` : ''}: ${(error as Error).message}`);
-      }
-    }
-    return problems;
+  /**
+   * A script's changes (`HALFDESK_RECORDS_OUT`), each checked again: one write per log and one event per collection,
+   * however many rows. Returns how many went in and why the others were skipped.
+   */
+  function applyChanges(suiteId: string, changes: RecordChange[], by: RecordAuthor, run: RunRef | null): Promise<{ applied: number; skipped: string[] }> {
+    return serialized(suiteId, async () => {
+      if (changes.length === 0) return { applied: 0, skipped: [] };
+      const { folder, specs } = await collectionsOf(suiteId);
+      const batch = changeBatch(changes, {
+        specOf(collection) {
+          if (collection === OUTCOMES_COLLECTION) throw new Error(OUTCOMES_READ_ONLY);
+          return specNamed(specs, collection);
+        },
+        rowIds: (spec) => read(folder, spec).rows.map((row) => row.id),
+        logPath: (collection, at) => (run ? runLogPath(collection, run.number, run.id) : editsLogPath(collection, at)),
+        by,
+        at: now(),
+        makeId,
+      });
+      const { applied, skipped } = appendBatch(folder, batch);
+      for (const collection of new Set(applied.map((change) => change.collection))) emitChanged(suiteId, collection);
+      return { applied: applied.length, skipped };
+    });
+  }
+
+  /** A quick action's changes: the caller's own edits, so another agent's deletes wait for the user's click here too. */
+  async function applyEdits(suiteId: string, changes: RecordChange[], origin: CallOrigin): Promise<{ applied: number; skipped: string[] }> {
+    const refused = origin.by === 'agent' ? changes.filter((change) => change.op === 'delete') : [];
+    const { applied, skipped } = await applyChanges(suiteId, changes.filter((change) => !refused.includes(change)), authorOf(origin), null);
+    return { applied, skipped: [...skipped, ...refused.map((change) => `${change.collection} ${change.id}: ${DELETE_IN_HALFDESK}`)] };
   }
 
   async function collections(suiteId: string): Promise<CollectionInfo[]> {
@@ -326,6 +341,7 @@ export function createRecords({ context, entry, now = Date.now }: { context: Ser
     writeOutcome: (suiteId: string, runId: string, fields: RecordFields, by: RecordAuthor) =>
       write(suiteId, OUTCOMES_COLLECTION, { op: 'upsert', id: runId, fields }, by, null, true),
     applyChanges,
+    applyEdits,
     undoPlan,
     /** Runs `task` with no record write in between, so none lands halfway through an undo. */
     hold: serialized,

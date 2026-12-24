@@ -1,6 +1,7 @@
 import { RecordId, type RecordFields, type RecordRow } from '@halfdesk/types';
 import { z } from 'zod';
-import { checkFields, type CollectionSpec } from './fields';
+import type { UnknownField } from './changes';
+import { checkFields, knownFields, type CollectionSpec } from './fields';
 import { issueText, textLines } from './lines';
 
 /**
@@ -16,8 +17,9 @@ import { issueText, textLines } from './lines';
  *     {"collection": "keywords", "op": "delete", "id": "old-term"}
  *
  * An upsert merges `fields` into the row, creating it when it's new; `null` clears a field. Its `id` is optional: a
- * keyed collection takes it from the key field, and otherwise the app makes one. A delete needs its `id`. Lines that
- * can't be used are skipped and reported with their line number.
+ * keyed collection takes it from the key field, and otherwise the app makes one. A delete needs its `id`. A field the
+ * collection doesn't declare is left out, and the rest of the line goes in; the run's note names it. Lines that can't
+ * be used are skipped and reported with their line number.
  */
 
 export function recordsInText(collections: Array<{ name: string; rows: RecordRow[] }>): string {
@@ -46,9 +48,10 @@ const OutLine = z.object({
   fields: z.record(z.string(), z.unknown()).optional(),
 });
 
-export function parseRecordsOut(text: string, specs: CollectionSpec[]): { changes: RecordChange[]; problems: LineProblem[] } {
+export function parseRecordsOut(text: string, specs: CollectionSpec[]): { changes: RecordChange[]; problems: LineProblem[]; unknown: UnknownField[] } {
   const changes: RecordChange[] = [];
   const problems: LineProblem[] = [];
+  const unknown = new Map<string, UnknownField>();
 
   for (const { line, text: lineText } of textLines(text)) {
     const skip = (message: string) => problems.push({ line, message });
@@ -76,13 +79,18 @@ export function parseRecordsOut(text: string, specs: CollectionSpec[]): { change
       else changes.push({ collection, op, id });
       continue;
     }
-    const check = checkFields(spec, fields ?? {}, { creating: false });
+    const given = knownFields(spec, fields ?? {});
+    const check = checkFields(spec, given.known, { creating: false });
     if (!check.ok) {
       skip(check.problems.join(' '));
       continue;
     }
+    for (const field of given.unknown) {
+      const name = `${collection}\u0000${field}`;
+      unknown.set(name, { collection, field, rows: (unknown.get(name)?.rows ?? 0) + 1 });
+    }
     changes.push(id === undefined ? { collection, op, fields: check.fields } : { collection, op, id, fields: check.fields });
   }
 
-  return { changes, problems };
+  return { changes, problems, unknown: [...unknown.values()] };
 }

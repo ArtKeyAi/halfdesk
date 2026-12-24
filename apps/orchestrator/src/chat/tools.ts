@@ -372,7 +372,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   },
   { method: 'records.delete', description: `Deletes a row; its history stays. ${MAY_ASK}` },
   { method: 'records.history', description: "A collection's changes, oldest first, by row (id), field or time (since): 100 unless limit says otherwise." },
-  { method: 'records.problems', description: "Lines the app skipped while reading a collection's logs." },
+  { method: 'records.problems', description: "Lines the app skipped, and fields it left out, while reading a collection's logs." },
   {
     method: 'suites.safety',
     description:
