@@ -1,13 +1,15 @@
-import type { BundleItem, InputField, InputValue, InputValues, RecordFields, SkillInfo } from '@halfdesk/types';
+import type { BundleItem, CompanyBasics, InputField, InputValue, InputValues, RecordFields, SkillInfo } from '@halfdesk/types';
 import type { AgentFile, Suite } from '../load';
 import { appFileSections, type AppFiles } from './app-files';
 import { contextSections, type PromptContext } from './context';
 import { filesSection, progressSection, toolLines, type SessionTools } from './facts';
 import { browserLines } from './browser';
+import { profileSection } from './profile';
 
 export * from './app-files';
 export * from './facts';
 export * from './item';
+export * from './profile';
 
 /**
  * The prompts the runner sends. They carry the suite's rules, the instructions, the inputs and the earlier
@@ -133,6 +135,8 @@ export function taskPrompt(options: {
   appFiles?: AppFiles;
   /** M6c: the app-wide, suite and step context (`readPromptContext`). */
   context?: PromptContext | null;
+  /** M11: the user's shared "About you" profile; a prompt carries the parts the suite names in `profile:`. */
+  profile?: CompanyBasics | null;
   /** M5b: the task's free inputs and the data row it was started from. M6d: `fields` label a workflow's inputs. */
   inputs?: InputValues;
   fields?: InputField[];
@@ -143,13 +147,13 @@ export function taskPrompt(options: {
   tools?: SessionTools;
   item?: BundleItem | null;
 }): string {
-  const { suite, task, setup = {}, skipped, appFiles, context, inputs = {}, fields = [], row, otherRuns, tools, item } = options;
+  const { suite, task, setup = {}, skipped, appFiles, context, profile, inputs = {}, fields = [], row, otherRuns, tools, item } = options;
   const sections = [`You are doing a one-off task for the suite "${suite.name}". Work only inside the current folder.`, ...othersSection(otherRuns)];
   if (suite.rules) sections.push(`${RULES_HEADING}\n\n${suite.rules.trim()}`);
   sections.push(...appFileSections(appFiles, suite.declares.parameters));
   sections.push(...contextSections(context, null));
   sections.push(...factSections(suite, tools, item, tools ? GATED_RULES : []));
-  sections.push(...suiteSections(suite, setup, skipped));
+  sections.push(...suiteSections(suite, setup, skipped, profile));
   if (Object.keys(inputs).length > 0) sections.push(`## Inputs\n\n${formatInputs(fields, inputs)}`);
   if (row) sections.push(rowSection(row));
   const progress = progressSection(item);
@@ -193,13 +197,15 @@ export function orchestratorPrompt(options: {
   appFiles?: AppFiles;
   /** M6c: the app-wide, suite and step context (`readPromptContext`). */
   context?: PromptContext | null;
+  /** M11: the user's shared "About you" profile; a prompt carries the parts the suite names in `profile:`. */
+  profile?: CompanyBasics | null;
   /** The suite's other active runs, right now. */
   otherRuns?: OtherRun[];
   /** M6d: whether the session has the suite's action tools, and the run's bundle item. */
   actions?: boolean;
   item?: BundleItem | null;
 }): string {
-  const { suite, title, instruction, agents, inputs, fields, row, turns, resume, setup = {}, skipped, appFiles, context, otherRuns, actions = false, item } = options;
+  const { suite, title, instruction, agents, inputs, fields, row, turns, resume, setup = {}, skipped, appFiles, context, profile, otherRuns, actions = false, item } = options;
   const sections = [`You are the orchestrator of a task for the suite "${suite.name}". Work only inside the current folder.`, ...othersSection(otherRuns)];
   if (suite.rules) sections.push(`${RULES_HEADING}\n\n${suite.rules.trim()}`);
   sections.push(...appFileSections(appFiles, suite.declares.parameters));
@@ -220,7 +226,7 @@ export function orchestratorPrompt(options: {
   ];
   sections.push(how.join('\n'));
   sections.push(...factSections(suite, { records: true, actions }, item));
-  sections.push(...suiteSections(suite, setup, skipped));
+  sections.push(...suiteSections(suite, setup, skipped, profile));
   sections.push(`## Inputs\n\n${formatInputs(fields, inputs)}`);
   if (row) sections.push(rowSection(row));
   const progress = progressSection(item);
@@ -258,10 +264,12 @@ export function subagentPrompt(options: {
   appFiles?: AppFiles;
   /** M6c: the app-wide, suite and step context (`readPromptContext`). */
   context?: PromptContext | null;
+  /** M11: the user's shared "About you" profile; a prompt carries the parts the suite names in `profile:`. */
+  profile?: CompanyBasics | null;
   /** The suite's other active runs, right now. */
   otherRuns?: OtherRun[];
 }): string {
-  const { suite, agent, inputs, fields, row, thread, message, tools, item, setup = {}, skipped, appFiles, context, otherRuns } = options;
+  const { suite, agent, inputs, fields, row, thread, message, tools, item, setup = {}, skipped, appFiles, context, profile, otherRuns } = options;
   const sections = [
     `You are the subagent "${agent.name}" in a task of the suite "${suite.name}". Work only inside the current folder. An orchestrator sends you messages, and your reply goes back to it.`,
     'Do the work with your own tools. When a command or a file edit needs approval, run it anyway: the app shows it to the user and your turn waits for the answer. Only a declined request means you can\'t do it.',
@@ -273,7 +281,7 @@ export function subagentPrompt(options: {
   sections.push(`## Your instructions\n\n${agent.body}`);
   const files = filesSection(suite, { item, agent: agent.name });
   if (files) sections.push(files);
-  sections.push(...suiteSections(suite, setup, skipped));
+  sections.push(...suiteSections(suite, setup, skipped, profile));
   sections.push(`## Inputs\n\n${formatInputs(fields, inputs)}`);
   if (row) sections.push(rowSection(row));
   const hints = tools ? toolLines(suite, tools) : [];
@@ -331,12 +339,15 @@ export function setupSection(fields: InputField[], values: InputValues, skipped:
   return lines.length > 0 ? `## Setup\n\n${lines.join('\n')}` : null;
 }
 
-function suiteSections(suite: Suite, setup: InputValues, skipped?: string[]): string[] {
+function suiteSections(suite: Suite, setup: InputValues, skipped: string[] | undefined, profile: CompanyBasics | null | undefined): string[] {
   // M10: the person's own browser, for a suite with `browser:`.
   const browser = browserLines(suite.declares.browser);
-  return [skillsSection(suite.declares.skills), setupSection(suite.declares.setup, setup, skipped), browser.length > 0 ? `## Your browser\n\n${browser.join('\n')}` : null].filter(
-    (section): section is string => section !== null,
-  );
+  return [
+    profileSection(suite.declares.onboarding?.profile, profile),
+    skillsSection(suite.declares.skills),
+    setupSection(suite.declares.setup, setup, skipped),
+    browser.length > 0 ? `## Your browser\n\n${browser.join('\n')}` : null,
+  ].filter((section): section is string => section !== null);
 }
 
 function formatInputs(fields: InputField[], inputs: InputValues): string {

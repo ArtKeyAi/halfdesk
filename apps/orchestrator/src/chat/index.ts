@@ -582,7 +582,7 @@ export function createChatService(
         chat.meta.sessionId = null;
         void saveMeta(chat);
       }
-      const intro = resumed ? null : preamble(suite, setup, promptContextFor(context.dataDir, suite ? cwd : null));
+      const intro = resumed ? null : preamble(suite, setup, promptContextFor(context.dataDir, suite ? cwd : null), context.settings.get().company);
       return attach(chat, { agentId, session, access, proxy, tools, mode, intro, model: modelKey(route) });
     } catch (error) {
       access.close();

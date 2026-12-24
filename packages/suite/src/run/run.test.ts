@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Usage } from '@halfdesk/types';
+import type { CompanyBasics, ProfilePart, Usage } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
 import { defaultTurns, loadSuite } from '../load';
 import { averageRuns, lastRuns, runSample, stepVersion } from './estimate';
@@ -199,6 +199,27 @@ describe('prompts', () => {
     expect(prompt).toContain('Read `notes/ideas.md`');
     expect(prompt).toContain('## The new message from the orchestrator\n\nDraft the note.');
     expect(prompt).toContain('RESULT: ok - ');
+  });
+
+  it('gives every session the parts of About you the suite names, as the user\'s own information, and nothing when they are empty', async () => {
+    const loaded = await loadSuite(join(examples, 'sample'));
+    if (!loaded.ok) throw new Error('example failed to load');
+    const plain = loaded.suite;
+    const naming = (profile: ProfilePart[]) => ({ ...plain, declares: { ...plain.declares, onboarding: { profile, features: [], services: [], questions: [], firstWin: null } } });
+    const profile: CompanyBasics = { name: 'Acme Tea', website: 'https://acme.test', description: 'Loose-leaf tea.\nSold online.', country: '', currency: 'EUR', language: '', voice: 'Warm and plain.', colors: ['#0e7c66'] };
+    const prompts = (suite: typeof plain, about: CompanyBasics) => [
+      taskPrompt({ suite, task: { title: 'Notes', prompt: 'Write notes.' }, profile: about }),
+      orchestratorPrompt({ suite, title: 'Notes', instruction: 'Write notes.', agents: [], inputs: {}, fields: [], turns: { used: 0, limit: 20 }, profile: about }),
+      subagentPrompt({ suite, agent: suite.agents[0]!, inputs: {}, fields: [], thread: [], message: 'Go.', profile: about }),
+    ];
+    for (const prompt of prompts(naming(['voice', 'business']), profile)) {
+      expect(prompt).toContain("## About you\n\nThe user's own information");
+      expect(prompt).toContain('- Name: Acme Tea\n- Website: https://acme.test\n- What they do:\n  Loose-leaf tea.\n  Sold online.\n- Currency: EUR\n- Voice (how they sound, words to use and avoid): Warm and plain.');
+      // Not a part this suite names.
+      expect(prompt).not.toContain('#0e7c66');
+    }
+    const empty: CompanyBasics = { name: ' ', website: '', description: '', country: '', currency: '', language: '' };
+    for (const prompt of [...prompts(naming(['business', 'voice', 'audience', 'brand']), empty), ...prompts(plain, profile)]) expect(prompt).not.toContain('About you');
   });
 
   it('lists the skills and the setup answers, and leaves both out when there are none', async () => {

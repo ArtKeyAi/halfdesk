@@ -169,6 +169,7 @@ export async function driveOrchestrator(
   const setup = readSetup(kit.dataDir, record.suiteId);
   const appFiles = readAppFiles(item.folder);
   const promptContext = promptContextFor(kit.dataDir, item.folder);
+  const profile = kit.context.settings.get().company;
   const row = record.record ? { ...record.record, fields: await kit.records.rowOf(record.suiteId, record.record) } : null;
   record.turns ??= { used: 0, limit: spec.maxTurns };
   const turns = record.turns;
@@ -229,6 +230,7 @@ export async function driveOrchestrator(
       skipped: skippedNames(suite.declares, setup),
       appFiles,
       context: promptContext,
+      profile,
       otherRuns: otherRunsOf(kit, record, suite),
     });
     const run = runStep(kit, { record, state, suite, item, step: turnSpec(suite, agent, stepId), turn: { pass, prompt } });
@@ -318,6 +320,7 @@ export async function driveOrchestrator(
       skipped: skippedNames(suite.declares, setup),
       appFiles,
       context: promptContext,
+      profile,
       otherRuns: otherRunsOf(kit, record, suite),
       actions,
       item: bundled,

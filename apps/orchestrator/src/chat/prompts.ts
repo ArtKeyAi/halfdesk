@@ -1,17 +1,19 @@
-import { appFileSections, browserLines, contextSections, NO_APP_FILES, readAppFiles, setupSection, skillsSection, type PromptContext } from '@halfdesk/suite';
-import type { InputValues, SuiteDetail } from '@halfdesk/types';
+import { appFileSections, browserLines, contextSections, NO_APP_FILES, profileSection, readAppFiles, setupSection, skillsSection, type PromptContext } from '@halfdesk/suite';
+import type { CompanyBasics, InputValues, SuiteDetail } from '@halfdesk/types';
 
 /** What the chat tells its agent besides the user's words. */
 
 /**
  * The first prompt of a fresh session starts with this; a suite's chat also gets its learned rules and preferences
  * (`rules.md`, `preferences.md`, read now), skills and setup. Both chats get the context (M6c): the app-wide one, and a
- * suite's chat its suite's too (never a step's). It isn't stored as the user's text.
+ * suite's chat its suite's too (never a step's). A suite's chat also gets the parts of About you the suite names (the app
+ * chat reads it with `company_get`). It isn't stored as the user's text.
  */
 export function preamble(
   suite: Pick<SuiteDetail, 'id' | 'name' | 'folder' | 'declares'> | null,
   setup: InputValues = {},
   context: PromptContext | null = null,
+  profile: CompanyBasics | null = null,
 ): string {
   const where = suite
     ? `You are the chat of the suite "${suite.name}" (id ${suite.id}) inside Halfdesk, a desktop app that runs suites on the user's own agents. Your working folder is the suite's folder: ${suite.folder}`
@@ -51,7 +53,14 @@ export function preamble(
   const declares = suite?.declares;
   const appFiles = suite ? readAppFiles(suite.folder) : NO_APP_FILES;
   const sections = declares
-    ? [...appFileSections(appFiles, declares.parameters), ...contextSections(context, null), skillsSection(declares.skills), setupSection(declares.setup, setup), browserSection(declares)]
+    ? [
+        ...appFileSections(appFiles, declares.parameters),
+        ...contextSections(context, null),
+        profileSection(declares.onboarding?.profile, profile),
+        skillsSection(declares.skills),
+        setupSection(declares.setup, setup),
+        browserSection(declares),
+      ]
     : contextSections(context, null);
   return [lines.join('\n'), GLOSSARY, ...sections.filter((section): section is string => section !== null)].join('\n\n');
 }

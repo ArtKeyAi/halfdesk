@@ -56,3 +56,12 @@ it('gives both chats the app-wide context, and a suite chat its suite context bu
   expect(suiteChat).toContain('SUITE note.');
   expect(suiteChat).not.toContain('STEP note.');
 });
+
+it("gives a suite's chat the parts of About you the suite names", () => {
+  const onboarding = { profile: ['business' as const], features: [], services: [], questions: [], firstWin: null };
+  const suite = { id: 'pipe0001', name: 'Blog', folder: tmpdir(), declares: { ...NO_DECLARES, onboarding } };
+  const profile = { name: 'Acme Tea', website: '', description: 'Loose-leaf tea.', country: '', currency: '', language: '', voice: 'Warm.' };
+  expect(preamble(suite, {}, null, profile)).toContain('- Name: Acme Tea\n- What they do: Loose-leaf tea.');
+  expect(preamble(suite, {}, null, profile)).not.toContain('Warm.');
+  expect(preamble({ ...suite, declares: NO_DECLARES }, {}, null, profile)).not.toContain('Acme Tea');
+});

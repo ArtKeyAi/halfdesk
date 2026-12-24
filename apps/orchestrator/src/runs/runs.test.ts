@@ -207,7 +207,7 @@ function source(files: Record<string, string>): string {
 }
 
 /** A suite with no subagents: the orchestrator runs its SOP alone (M6d). */
-const SOLO = { 'suite.yaml': 'name: Solo\ninputs: { topic: { type: text, title: Topic } }\n', 'AGENTS.md': '# Solo\n\nWrite a short note about the topic to `notes/solo.md`.\n' };
+const SOLO = { 'suite.yaml': 'name: Solo\nprofile: [business]\ninputs: { topic: { type: text, title: Topic } }\n', 'AGENTS.md': '# Solo\n\nWrite a short note about the topic to `notes/solo.md`.\n' };
 
 describe('the run dispatch (M6d)', () => {
   it('runs the SOP with the orchestrator over the subagents: the gated one waits once, then it completes, lists its outputs and undoes', async () => {
@@ -254,6 +254,7 @@ describe('the run dispatch (M6d)', () => {
     const script: Script = { prompts: [], hang: new Set(), sessions: [], tools: [] };
     const { service, call, until } = open(script);
     const suite = await call<SuiteDetail>('suites.add', { path: source(SOLO) });
+    await call('company.set', { name: 'Acme Tea', website: '', description: '', country: '', currency: '', language: '' });
     const started = await call<RunInfo>('runs.start', { suiteId: suite.id, inputs: { topic: 'Tea' } });
     expect(started).toMatchObject({ kind: 'suite', turns: null, steps: [{ id: 'task', title: 'Run the SOP' }] });
     const done = await until(started.id, (run) => run.canUndo);
@@ -263,6 +264,8 @@ describe('the run dispatch (M6d)', () => {
     expect(text).toContain(`## Your task: Run the SOP\n\n${SOP_INSTRUCTION}`);
     expect(text).toContain('## Suite rules (AGENTS.md)\n\n# Solo');
     expect(text).toContain('- Topic: Tea');
+    // What the user wrote in About you, for a suite that names it.
+    expect(text).toMatch(/## About you\n\n.*\n\n- Name: Acme Tea\n/);
     expect(text).not.toContain('message_agent');
     expect(options.mcpServers?.map((server) => server.name)).toEqual(['halfdesk']);
     expect(script.tools).toEqual([['ask_approval', 'schedule_propose']]);

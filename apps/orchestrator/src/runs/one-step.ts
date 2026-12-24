@@ -79,6 +79,7 @@ export async function driveSolo(kit: RunKit, record: RunRecord, state: Live, sui
         skipped: skippedNames(suite.declares, setup),
         appFiles: readAppFiles(item.folder),
         context: promptContextFor(kit.dataDir, item.folder),
+        profile: kit.context.settings.get().company,
         inputs: record.inputs,
         fields: spec.fields,
         row,
