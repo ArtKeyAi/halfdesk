@@ -132,6 +132,10 @@ export async function launchBrowser(executable: string): Promise<Browser> {
       '--disable-sync',
       '--disable-background-networking',
       '--disable-component-update',
+      // Edge signs a new profile in to the Windows account, even with sync off: never for a screenshot.
+      '--disable-features=msForceBrowserSignIn,msImplicitSignin',
+      // Edge starts itself again when Windows gave it a compatibility layer, which a terminal inside another app inherits.
+      '--edge-skip-compat-layer-relaunch',
       '--hide-scrollbars',
       '--mute-audio',
       'about:blank',
@@ -155,7 +159,7 @@ export async function launchBrowser(executable: string): Promise<Browser> {
     const port = await new Promise<string>((resolve, reject) => {
       const end = Date.now() + START_TIMEOUT_MS;
       const poll = () => {
-        // On Windows, Edge may start itself again and end with code 0, before the real browser writes its port.
+        // Edge may still start itself again and end with code 0, before the real browser writes its port.
         if (child.exitCode || child.signalCode) return reject(new Error(`The browser stopped as it started (${child.signalCode ?? `exit code ${child.exitCode}`}).`));
         try {
           const text = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/);
