@@ -12,7 +12,9 @@ import type { InputField, InputValue, InputValues } from '@halfdesk/types';
  * Conservative on purpose: a false match costs an agent run, a missed one only leaves old wording that each run's
  * "Current settings" still corrects. A line matches when it holds the old value and names the parameter right next to
  * it: its id, or every word of its title that says something ("Posts a week": posts and week), each within a few words
- * of the value ("write two posts a week", "Tone: plain-spoken").
+ * of the value ("write two posts a week", "Tone: plain-spoken"). A line that only quotes the value (an example, sample
+ * code, what to do when the setting has it) doesn't match: rewording it would change what the suite says about something
+ * else.
  */
 
 /** A line of the suite that still states an old parameter value. */
@@ -67,19 +69,70 @@ export function valuePattern(value: InputValue | null | undefined): RegExp | nul
   return new RegExp(`(?<![\\w-])${escape(text)}(?![\\w-])`, 'gi');
 }
 
+/** "… unless the user sets otherwise": the line already gives way to the setting. */
+const LEFT_TO_USER = /\bunless\b[^.;]*\b(?:otherwise|user|settings?|preferences?)\b/i;
+/** What comes right before a value that is an example or a condition, not what the suite does. */
+const EXAMPLE_BEFORE = /(?:\be\.g\.|\bfor (?:example|instance)\b)[^.;]*$/i;
+const CONDITION_BEFORE = /\b(?:if|when|whenever|unless)\b[^.,;:]*$/i;
+/** "On cash basis, …": a sentence that opens with the value and goes on after a comma. */
+const ON_BEFORE = /(?:^|[.:;]\s+)(?:on|under)\b[^.,;:]*$/i;
+
+/** Whether the value from `from` to `to` only quotes: in backticks or its own quotation marks, an example, or a condition. */
+function onlyQuotes(text: string, from: number, to: number): boolean {
+  const before = text.slice(0, from);
+  const after = text.slice(to);
+  if ((before.match(/`/g)?.length ?? 0) % 2 === 1 && after.includes('`')) return true;
+  if (/["'“‘]$/.test(before) && /^["'”’]/.test(after)) return true;
+  return EXAMPLE_BEFORE.test(before) || CONDITION_BEFORE.test(before) || (ON_BEFORE.test(before) && /^[^.;:]*,/.test(after));
+}
+
+/**
+ * Markdown's lines without those that only illustrate: fenced code, everything under an "Example" heading, and the list
+ * after an "Examples:" line.
+ */
+function withoutExamples<T extends { text: string }>(lines: T[]): T[] {
+  let fence: string | null = null;
+  let heading: number | null = null;
+  let list = false;
+  return lines.filter(({ text }) => {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(text)?.[1];
+    if (fence) {
+      if (mark?.startsWith(fence)) fence = null;
+      return false;
+    }
+    if (mark) {
+      fence = mark;
+      return false;
+    }
+    const title = /^(#{1,6})\s+(.*)/.exec(text);
+    if (title) {
+      const level = title[1]!.length;
+      if (heading === null || level <= heading) heading = /\bexamples?\b/i.test(title[2]!) ? level : null;
+      list = false;
+    } else if (text.trim() && !/^\s*(?:[-*+]|\d+[.)])\s|^\s{2,}/.test(text)) {
+      list = /\bexamples?\b[^.]*:\W*$/i.test(text);
+    }
+    return heading === null && !list;
+  });
+}
+
 /**
  * Whether a line states the parameter's old value. The value must have the parameter's name next to it, and it doesn't
  * count:
  * - as a list's number ("2. Write the outline");
  * - as a default, which a saved value doesn't change ("the `stalled_days` parameter (default 14)");
  * - in a line that names another of a choice's options, which describes the choices ("short about 900 words, standard
- *   about 1,500").
+ *   about 1,500");
+ * - quoted ("with report detail `summary`"), as an example ("e.g. two posts a week"), or as a condition ("when the tone is
+ *   playful", "On cash basis, skip accruals");
+ * - in a line that already leaves it to the user ("about 2,500 words, unless the user sets otherwise").
  */
 export function statesValue(line: string, field: Pick<InputField, 'id' | 'title' | 'options'>, old: InputValue | null | undefined): boolean {
   const pattern = valuePattern(old);
   if (!pattern || line.length > MAX_LINE) return false;
   const text = line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
   if (field.options.some((option) => option !== String(old) && valuePattern(option)?.test(text))) return false;
+  if (LEFT_TO_USER.test(text)) return false;
   const words = tokens(text);
   // The words a match covers: from the first that starts in it to the last.
   const span = (from: number, to: number): [number, number] => {
@@ -89,6 +142,7 @@ export function statesValue(line: string, field: Pick<InputField, 'id' | 'title'
   };
   const near = ([start, end]: [number, number], at: number) => (at < start ? start - at : at - end) <= NEAR;
   const values = [...text.matchAll(pattern)]
+    .filter((match) => !onlyQuotes(text, match.index, match.index + match[0].length))
     .map((match) => span(match.index, match.index + match[0].length))
     .filter(([start]) => start >= 0 && !words.slice(Math.max(0, start - 2), start).some((word) => word.word === 'default'));
   if (values.length === 0) return false;
@@ -123,16 +177,16 @@ function proseLines(folder: string): Array<{ file: string; lines: Array<{ line: 
       if (text.includes(GENERATED_END)) generated = false;
       return keep;
     });
-    out.push({ file: RULES_FILE, lines });
+    out.push({ file: RULES_FILE, lines: withoutExamples(lines) });
   }
   const preferences = read(PREFERENCES_FILE)?.replace(/^\uFEFF/, '');
   if (preferences !== undefined) {
     // Its body only: the front matter holds the values code writes.
     const { yaml, body } = splitFrontMatter(preferences);
     const skipped = yaml === null ? 0 : preferences.slice(0, preferences.length - body.length).split(/\r?\n/).length - 1;
-    out.push({ file: PREFERENCES_FILE, lines: numbered(preferences).filter(({ line }) => line > skipped) });
+    out.push({ file: PREFERENCES_FILE, lines: withoutExamples(numbered(preferences).filter(({ line }) => line > skipped)) });
   }
-  // suite.yaml: only what its workflows and actions say, never `parameters:` and their defaults.
+  // suite.yaml: only what its workflows and actions say, never `parameters:` and their defaults, or a gate and its price.
   const manifest = read(MANIFEST_FILE);
   if (manifest !== null) {
     let key: string | null = null;
@@ -142,7 +196,7 @@ function proseLines(folder: string): Array<{ file: string; lines: Array<{ line: 
         key = top[1]!;
         return false;
       }
-      return key === 'workflows' || key === 'actions';
+      return (key === 'workflows' || key === 'actions') && !/^\s*(?:gate|cost|amount|currency)\s*:/.test(text);
     });
     out.push({ file: MANIFEST_FILE, lines });
   }
@@ -154,7 +208,7 @@ function proseLines(folder: string): Array<{ file: string; lines: Array<{ line: 
   }
   for (const file of files) {
     const text = read(file);
-    if (text !== null) out.push({ file, lines: numbered(text) });
+    if (text !== null) out.push({ file, lines: withoutExamples(numbered(text)) });
   }
   return out;
 }

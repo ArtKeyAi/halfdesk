@@ -62,6 +62,39 @@ describe('which saved parameters need an agent', () => {
     expect(staleLines(folder, FIELDS, SAVED, { ...SAVED, postsPerWeek: 3, tone: 'expert' })).toEqual([]);
   });
 
+  it("doesn't count a line that only quotes the value: an example, sample code, a condition, or one that gives way to the user", () => {
+    const length = field('length', 'Post length', 'choice', ['short', 'standard', 'long']);
+    suite({
+      'agents/planner.md': [
+        '# Planner',
+        '',
+        '**Examples:**',
+        '- Two posts a week when standard is three posts a week (fewer but fine)',
+        '',
+        'Write two posts a week, for example on Monday and Thursday.',
+        '',
+        '```json',
+        '{ "title": "Two posts a week" }',
+        '```',
+        '',
+        '## Example',
+        '',
+        'Their plan says two posts a week.',
+        '### What to say',
+        'Two posts a week is a good start.',
+        '## Style',
+        'With a tone of `plain-spoken`, skip the jokes. When the tone is plain-spoken, use short words.',
+        'A plan can be small, e.g. two posts a week.',
+        'On two posts a week, skip the calendar.',
+        '| Word count | The long post length (about 2,500 words), unless the user sets otherwise |',
+        'Keep the tone plain-spoken, even in tables.',
+      ].join('\n'),
+      'suite.yaml': 'name: Blog\nactions:\n  buy:\n    description: Buys two posts a week.\n    gate: { kind: money, label: Two posts a week }\n',
+    });
+    const stale = staleLines(folder, [...FIELDS, length], { ...SAVED, length: 'long' }, { postsPerWeek: 3, tone: 'expert', length: 'short' });
+    expect(stale.map(({ file, line }) => `${file}:${line}`)).toEqual(['suite.yaml:4', 'agents/planner.md:6', 'agents/planner.md:22']);
+  });
+
   it('never needs an agent for a parameter that had no value', () => {
     suite({ 'AGENTS.md': 'Audit your site: not set yet.\n' });
     expect(staleLines(folder, FIELDS, SAVED, { ...SAVED, site: 'https://acme.example' })).toEqual([]);

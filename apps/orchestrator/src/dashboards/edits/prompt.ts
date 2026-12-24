@@ -147,7 +147,7 @@ function parametersPrompt(facts: EditFacts, oldValues: InputValues, stale: reado
       'The new values are already saved in the front matter of suite/preferences.md, and every run is told them. These lines still state an old value:',
       ...stale.map(line),
     ].join('\n'),
-    'Change only these lines, and in each only the words that state the old value, so it states the new one ("two posts a week" becomes "three posts a week"). Where a line\'s number or word isn\'t this setting (a step number, an example, another count), leave that line as it is. Read only the files these lines are in. Leave the front matter of preferences.md, and the parameters and their defaults in suite.yaml, as they are: a default is what a new user starts with.',
+    'Change only these lines, and in each only the words that state the old value, so it states the new one ("two posts a week" becomes "three posts a week"). Where a line\'s number or word isn\'t this setting (a step number, an example or a quoted clause, what to do when the setting has that value, another count), leave that line as it is. Read only the files these lines are in. Leave the front matter of preferences.md, and the parameters and their defaults in suite.yaml, as they are: a default is what a new user starts with.',
     [
       '## Rules',
       '',
