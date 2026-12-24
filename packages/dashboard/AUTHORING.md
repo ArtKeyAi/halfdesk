@@ -234,8 +234,8 @@ needs none.
 - **`ActionButton name inputs? collection? record? variant? size?`** runs a declared action, labelled with the
   field's verb. A row's fields fill the inputs with the same names (`collection` and `record`); `inputs` fixes values
   and maps a field named differently. When something is still missing, a click opens the action's form in a popover.
-  A quick action's result shows under the button; a tracked one turns the button into its run ("Running · stage") until
-  it ends.
+  A quick action's result shows under the button; a tracked one turns the button into its run ("Running", "Waiting for
+  you") until it ends.
 - **`ActionForm name inputs? collection? record? onDone?`** is the same form inline, for a page about one action.
 - **`runAction(name, inputs?, { record? })`** from your own handlers resolves with `{ kind: 'quick', ok, summary,
   output, error }` or `{ kind: 'run', run }`. `useActions()` lists them (`name`, `title`, `description`, `inputs`,

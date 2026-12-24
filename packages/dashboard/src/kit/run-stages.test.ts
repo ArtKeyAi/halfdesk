@@ -1,6 +1,6 @@
 import type { BundleItem, GateState, RunInfo, RunStep } from '@halfdesk/types';
 import { describe, expect, it } from 'vitest';
-import { itemWord, outputItem, panelSummary, readableKey, runHeading, runStages, shownDone, type RunNames } from './run-stages';
+import { buttonState, itemWord, outputItem, panelSummary, readableKey, runHeading, runStages, shownDone, type RunNames } from './run-stages';
 
 function step(agent: string, status: RunStep['status'], id = agent, startedAt: number | null = null): RunStep {
   return { id, agent, title: agent, status, summary: null, error: null, usage: null, startedAt, endedAt: null, waitingFor: null };
@@ -136,4 +136,9 @@ describe('a row key as words', () => {
     expect(readableKey('Acme Corp')).toBe('Acme Corp');
     expect(readableKey('https://example.com/')).toBe('example.com');
   });
+});
+
+it("gives a run button a word that always fits, and the rest for where there's room", () => {
+  expect(buttonState(run({ workflow: 'find' }), {}, 'Find keywords')).toMatchObject({ word: 'Running', rest: 'Find keywords…', text: 'Running Find keywords…' });
+  expect(buttonState(run({ status: 'waiting', gates: [gate('action:publish#1')] }), {}, 'Publish')).toMatchObject({ word: 'Waiting', rest: 'for you', text: 'Waiting for you' });
 });

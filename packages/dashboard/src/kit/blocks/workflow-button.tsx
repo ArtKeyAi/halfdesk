@@ -19,7 +19,7 @@ import { useSuite } from '../../react/hooks';
 import { PlayIcon } from '../icons';
 import { inputsFromRecord } from '../records';
 import { draftOf, FieldsForm, toValues, validate, type Draft } from './fields';
-import { FIT_LABEL, RunInPlaceLabel, sameInputs, sameRow, useButtonRun, useRunInPlace } from './task-button';
+import { FIT_LABEL, RunLabel, sameInputs, sameRow, useButtonRun, useRunInPlace } from './task-button';
 import { errorMessage, modKey } from './util';
 
 type RowProps = { collection?: undefined; record?: undefined } | { collection: string; record: RecordRow };
@@ -33,8 +33,8 @@ const present = (inputs: Readonly<Record<string, InputValue | null | undefined>>
  * the row's fields fill the inputs whose ids match, and the run is linked to the row, so its history shows the run.
  * When every required input has a value it starts at once; otherwise it asks for the rest in a small form. While its
  * run goes (one of this workflow, from this row and with its fixed inputs, started here or anywhere else), the button
- * turns into it: "Running · stage", or "Waiting for you", which opens the app's approval sheet. When the run ends, the
- * label comes back.
+ * turns into it: "Running", with the stage on hover, or "Waiting for you", which opens the app's approval sheet. When the
+ * run ends, the label comes back.
  */
 export function WorkflowButton({
   workflow,
@@ -91,7 +91,6 @@ export function WorkflowButton({
       requestAnimationFrame(() => form.current?.querySelector<HTMLElement>(open ? '[aria-invalid="true"]' : 'input, textarea, button')?.focus());
       return;
     }
-    inPlace.hold();
     setStarting(true);
     setError(null);
     try {
@@ -143,26 +142,20 @@ export function WorkflowButton({
               <span className="inline-flex max-w-full shrink-0" tabIndex={blocked && why && !going ? 0 : undefined}>
                 <PopoverTrigger asChild>
                   <LoadingButton
-                    ref={inPlace.button}
                     variant={variant}
                     size={size}
                     loading={starting && !open}
                     disabled={blocked && !going}
                     title={!inPlace.state && typeof label === 'string' ? label : undefined}
                     aria-live="polite"
-                    style={inPlace.style}
                     className={cn('max-w-full', FIT_LABEL)}
                     {...instant.trigger}
                   >
-                    {inPlace.state ? (
-                      <RunInPlaceLabel state={inPlace.state} />
-                    ) : (
-                      <>
-                        <PlayIcon aria-hidden />
-                        {/* A long workflow title is cut, never the page: it would scroll sideways at 720px. */}
-                        <span className="max-w-60 truncate">{label}</span>
-                      </>
-                    )}
+                    <RunLabel state={inPlace.state}>
+                      <PlayIcon aria-hidden />
+                      {/* A long workflow title is cut, never the page: it would scroll sideways at 720px. */}
+                      <span className="max-w-60 truncate">{label}</span>
+                    </RunLabel>
                   </LoadingButton>
                 </PopoverTrigger>
               </span>

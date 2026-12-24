@@ -6,13 +6,13 @@ import { XIcon } from '../icons';
 import { ActionFormBody, ActionOutcome, useActionCall } from './action-form';
 import { KeyNeeded } from './run-problem';
 import { draftOf, validate } from './fields';
-import { FIT_LABEL, RunInPlaceLabel, sameInputs, sameRow, useButtonRun, useRunInPlace } from './task-button';
+import { FIT_LABEL, RunLabel, sameInputs, sameRow, useButtonRun, useRunInPlace } from './task-button';
 
 /**
  * M6d: runs a declared action, as your click: an ungated one runs at once, in any mode, and a gated one waits at its
  * gate in the app. Inputs come from `inputs`, or a row's fields matched by name; when some are still missing, a click
  * opens the action's form in a popover. A quick action's result shows under the button. A tracked one turns the
- * button into its run ("Running · stage", or "Waiting for you", which opens the approval sheet) until it ends: any
+ * button into its run ("Running", or "Waiting for you", which opens the approval sheet) until it ends: any
  * going run of this action from this row and with its fixed inputs, so it's the same after a page switch or a reload.
  */
 export function ActionButton({
@@ -59,7 +59,6 @@ export function ActionButton({
       setOpen(true);
       return;
     }
-    inPlace.hold();
     await run();
   };
 
@@ -73,14 +72,11 @@ export function ActionButton({
             <span className="inline-flex max-w-full shrink-0" tabIndex={why ? 0 : undefined}>
               <PopoverTrigger asChild>
                 <LoadingButton
-                  ref={inPlace.button}
                   variant={variant ?? (inRow ? 'ghost' : 'secondary')}
                   size={size ?? (inRow ? 'sm' : 'md')}
                   loading={busy && !open}
                   disabled={!!why && !going}
                   aria-live="polite"
-                  // While its run goes, the button keeps the width it had, and the stage gives way.
-                  style={inPlace.style}
                   className={cn('max-w-full', FIT_LABEL)}
                   onClick={(event) => {
                     // The popover opens only for the form; a click with nothing to fill runs it here.
@@ -90,11 +86,9 @@ export function ActionButton({
                     }
                   }}
                 >
-                  {state ? (
-                    <RunInPlaceLabel state={state} />
-                  ) : (
+                  <RunLabel state={state} runs={!info?.quick}>
                     <span className="max-w-60 truncate">{label}</span>
-                  )}
+                  </RunLabel>
                 </LoadingButton>
               </PopoverTrigger>
             </span>
@@ -110,10 +104,7 @@ export function ActionButton({
             call={call}
             name={name}
             outcome={false}
-            onDone={() => {
-              inPlace.hold();
-              setOpen(false);
-            }}
+            onDone={() => setOpen(false)}
           />
         </PopoverContent>
       </Popover>

@@ -195,16 +195,29 @@ export function shownDone(done: readonly Stage[]): Stage[] {
   return [{ key: 'done', label: `${done.length} done`, mark: DONE }];
 }
 
-/** The stage a run's button names: "Running · Writes the draft", or the run's own state. */
-export function buttonState(run: RunInfo, names: RunNames = {}, title?: string): { mark: Mark; text: string; detail: string } {
+/** What a run's button says: `word` always shows ("Running"), `rest` where the button has room for all of it. */
+export interface ButtonState {
+  mark: Mark;
+  text: string;
+  word: string;
+  rest: string;
+  /** For the tooltip: "Running · Writes the draft", or the run's own state. */
+  detail: string;
+}
+
+export function buttonState(run: RunInfo, names: RunNames = {}, title?: string): ButtonState {
   const mark = runMark(run);
-  if (run.status === 'waiting' && !isHeld(run)) return { mark, text: 'Waiting for you', detail: 'Waiting for you' };
-  if (run.status !== 'running' || isHeld(run)) return { mark, text: mark.label, detail: mark.label };
+  const says = (text: string, detail = text): ButtonState => {
+    const [word = '', ...rest] = text.split(' ');
+    return { mark, text, word, rest: rest.join(' '), detail };
+  };
+  if (run.status === 'waiting' && !isHeld(run)) return says('Waiting for you');
+  if (run.status !== 'running' || isHeld(run)) return says(mark.label);
   // The button says what it runs, in the field's words ("Running Find keywords…"); the stage goes in its tooltip, since
   // a subagent's stage is often named from its description.
   const stage = runStages(run, names).current.find((item) => item.mark.tone === 'running' && item.key !== 'run');
   const detail = stage && !SOLO_LABELS.has(stage.label) ? `${mark.label} · ${stage.label}` : mark.label;
-  return { mark, text: `${mark.label} ${title?.trim() || runName(run, names)}…`, detail };
+  return says(`${mark.label} ${title?.trim() || runName(run, names)}…`, detail);
 }
 
 const SOLO_LABELS = new Set(['Working', 'Starting']);
