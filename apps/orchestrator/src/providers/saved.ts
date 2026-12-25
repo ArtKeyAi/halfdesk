@@ -1,6 +1,6 @@
 import { presetOf, type ProviderEndpoint } from '@halfdesk/agents';
 import type { ProviderKind } from '@halfdesk/types';
-import type { Keychain } from '../keychain';
+import { readKey, type Keychain } from '../keychain';
 import type { SavedProvider, Settings } from '../settings';
 
 /** The saved model providers (`settings.modelProviders`), as the engine and the providers service read them. */
@@ -50,12 +50,16 @@ export function endpointsOf(saved: SavedProvider[]): ProviderEndpoint[] {
   });
 }
 
-/** Each saved provider's key value by provider id, read from the keychain when the engine starts. */
+/**
+ * Each saved provider's key value by provider id, read from the keychain when the engine starts. When the keychain can't
+ * be read, a provider that needs no key still runs; with none, the engine says why.
+ */
 export async function engineKeys(saved: SavedProvider[], keychain: Keychain): Promise<Record<string, string>> {
   const keys: Record<string, string> = {};
   for (const item of saved) {
     if (!item.keyName) continue;
-    const value = await keychain.get(item.keyName);
+    const { value, problem } = await readKey(keychain, item.keyName);
+    if (problem && saved.every((other) => other.keyName)) throw new Error(problem);
     if (value) keys[item.id] = value;
   }
   return keys;

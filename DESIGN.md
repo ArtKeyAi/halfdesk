@@ -636,7 +636,7 @@ Dashboards improve themselves, and every piece of work shows the model that ran 
   - "Left out" is grouped by reason.
   - **Switches carry their state in words beside them** ("Included" / "Left out").
 - **The Environment page:** an OAuth server shows Signed in / Not signed in with Sign in or Sign out, and "Used by" names the suites. Remove names them before it asks.
-- **Keys with no keychain** (Linux with no keyring): a failed notice above the list says keys can't be saved, read or deleted, and how to get a keyring, with the library's own reason in mono and Check again. The rows still show, since their names live in the settings file.
+- **Keys with no keychain** (Linux with no keyring, or a locked one): wherever a key is typed, one failed notice says in one sentence that no password store is running (or that it's locked) and what to do, with Try again, which needs no restart. It takes the place of the form's own error, never beside it. On the Keys page it sits above the list, with the system's own reason in mono, and the rows still show, since their names live in the settings file. Everything that needs no key works, and a service reads as not connected.
 - **Connect, round 2:**
   - **Connect everything** is the primary at the top when two or more rows can act. One confirm lists every step by name (links, values, servers from your agents' config with their file, searches, installs, sign-ins). Then each row shows its progress in place, and a summary line ends it ("N connected, M need you").
   - **Find it for me:**
@@ -890,6 +890,8 @@ M12 ("Set up browser"; a run now waits for the browser instead).
   paired (a policy can block it). It reveals, with `.appear`: one line on when it's needed, "Open the extension's page",
   and a password field with Save and the keychain caption. Once saved: "Connection code saved in your keychain. Replace
   Forget". The chat never takes the code: its card shows the same field, which saves straight to the keychain.
+- **With no keyring to save the pairing in** (Linux), the browser still works: the pairing lasts until Halfdesk closes and
+  the extension pairs again by itself. One neutral notice under the steps says so, once paired.
 - **The browser as a connect card** (the popup, the setup chat): an `AppWindow` mark on the service mark's tile, "Your
   browser", one caption line (or the green check and "Connected"), Later in the setup chat, and the stepper under it,
   without the profile line. The setup chat counts it done once connected (paired, a code saved or tested); Later puts

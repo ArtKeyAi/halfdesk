@@ -18,6 +18,7 @@ import {
 } from '@halfdesk/types';
 import type { CallOrigin, ServiceContext } from '../context';
 import type { HandlerGroup } from '../handlers';
+import { KeychainError } from '../keychain';
 import type { Settings } from '../settings';
 import { connectUpstream } from '../mcp-proxy/upstream';
 import { readDefaultBrowser } from './default-browser';
@@ -181,14 +182,39 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
   /** The fallback connection code the person saved for this browser and profile. */
   const savedCode = async (browser: BrowserKind, profile: string | null) => context.keychain.get(tokenEntry(browser, profile ?? AUTO)).catch(() => null);
 
+  /**
+   * Linux: the pairing secret couldn't go in the keychain (no keyring, or a locked one). The browser works anyway: the
+   * secret then lives in memory until Halfdesk closes, and the extension asks for the next one by itself. The setup says
+   * so (`BrowserStatus.unsaved`). Nothing asks for the keyring again until it answers (`keys.changed`).
+   */
+  let unsaved = false;
+  function notSaved(error: unknown): void {
+    if (!(error instanceof KeychainError)) throw error;
+    unsaved = true;
+    log('no keyring to save the pairing in, so it lasts until Halfdesk closes.');
+  }
+  async function keepSecret(value: string): Promise<void> {
+    if (!unsaved) await context.keychain.set(PAIRING_ENTRY, value).catch(notSaved);
+  }
+  context.on((event) => {
+    if (event.name !== 'keys.changed' || !unsaved || !secret) return;
+    unsaved = false;
+    void secret
+      .then(keepSecret)
+      .then(changed)
+      .catch((error: unknown) => log(`couldn't save the pairing secret (${(error as Error).message}).`));
+  });
   /** The pairing secret: made once per install, then kept in the keychain. Never logged or written to a file. */
   let secret: Promise<string> | null = null;
   const pairingSecret = (): Promise<string> =>
     (secret ??= (async () => {
-      const saved = await context.keychain.get(PAIRING_ENTRY).catch(() => null);
+      const saved = await context.keychain.get(PAIRING_ENTRY).catch((error: unknown) => {
+        if (error instanceof KeychainError) notSaved(error);
+        return null;
+      });
       if (saved) return saved;
       const made = randomBytes(32).toString('base64url');
-      await context.keychain.set(PAIRING_ENTRY, made);
+      await keepSecret(made);
       return made;
     })().catch((error: unknown) => {
       secret = null;
@@ -202,7 +228,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
    */
   async function rotateSecret(): Promise<void> {
     const made = randomBytes(32).toString('base64url');
-    await context.keychain.set(PAIRING_ENTRY, made);
+    await keepSecret(made);
     secret = Promise.resolve(made);
   }
 
@@ -241,6 +267,7 @@ export function createBrowser(context: ServiceContext, deps: BrowserDeps = {}): 
       extension: paired !== null || inFolder || saved?.seen === true,
       paired,
       code,
+      unsaved,
       lastTest,
       state: browserState(found, paired !== null, code, lastTest),
       install: { storeUrl: live ? listed : null, storeWaiting: !live && listed !== null, folder: extensionFolder(), extensionsPage: extensionsPage(browser) },

@@ -373,10 +373,8 @@ function createBackend(mode: Exclude<DataMode, 'live'>): DemoBackend {
     'keys.keychain': async () => {
       await sleep(150);
       return {
-        problem:
-          mode === 'worst'
-            ? 'Platform failure: DBus error: The name org.freedesktop.secrets was not provided by any .service files'
-            : null,
+        problem: mode === 'worst' ? 'This computer has no password store (keyring) running: install and unlock GNOME Keyring or KWallet, then try again.' : null,
+        detail: mode === 'worst' ? 'Platform failure: DBus error: The name org.freedesktop.secrets was not provided by any .service files' : null,
       };
     },
 

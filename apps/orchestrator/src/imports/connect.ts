@@ -22,6 +22,7 @@ import {
   type SourcePlace,
 } from '../env/source-values';
 import type { HandlerGroup } from '../handlers';
+import { KeychainError } from '../keychain';
 import type { SuiteInternals } from '../suites';
 import { openCheckpoints } from '../suites/checkpoints';
 import { findPackages } from '../suites/deps';
@@ -78,6 +79,10 @@ async function declaresOf(folder: string): Promise<SuiteDeclares> {
   return loaded.suite.declares;
 }
 
+/** Never the value, nor an error that might quote it: only a missing or locked keyring (Linux) says why. */
+const notStored = (name: string, error: unknown) =>
+  new Error(`Couldn't store ${name} in the keychain.${error instanceof KeychainError ? ` ${error.message}` : ''}`);
+
 /**
  * Stores a value under `name`, or under the same value's existing name; a name holding a different value is never
  * overwritten (`NAME_2` then). Returns the name used, or null when the value can't be stored.
@@ -92,9 +97,8 @@ async function storeKey(context: ConnectContext, name: string, value: string, la
     if (current !== null) continue;
     try {
       await context.call('keys.set', { name: candidate, value, label });
-    } catch {
-      // Never the value, nor an error that might quote it.
-      throw new Error(`Couldn't store ${candidate} in the keychain.`);
+    } catch (error) {
+      throw notStored(candidate, error);
     }
     return candidate;
   }
@@ -110,9 +114,8 @@ async function replaceKey(context: ConnectContext, name: string, value: string):
   const label = context.settings.get().keys.find((key) => key.name === name)?.label ?? null;
   try {
     await context.call('keys.set', { name, value, label });
-  } catch {
-    // Never the value, nor an error that might quote it.
-    throw new Error(`Couldn't store ${name} in the keychain.`);
+  } catch (error) {
+    throw notStored(name, error);
   }
   return true;
 }

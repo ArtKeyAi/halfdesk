@@ -5,6 +5,7 @@ import { Button, cn, Input, LoadingButton, Notice } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
 import { useMayFocus } from '@/lib/may-focus';
 import { useOnWindowFocus } from '@/lib/use-hotkey';
+import { KeychainNotice } from '@/environment/keychain-notice';
 import { CliConnect } from './cli-connect';
 
 /**
@@ -282,7 +283,7 @@ function KeyForm({ suiteId, service, primary, autoFocus, onSaved }: { suiteId: s
         <p className="min-w-0 text-caption text-fg-tertiary">Goes straight to your keychain. The chat and agents never see it.</p>
       </div>
       {check?.ok === false && check.error && <Notice tone="failed">{check.error}</Notice>}
-      {error && <Notice tone="failed">{error}</Notice>}
+      <KeychainNotice error={error} />
     </form>
   );
 }

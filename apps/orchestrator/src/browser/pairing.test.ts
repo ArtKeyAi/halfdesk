@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { BROWSER_EXTENSION_DEV_ID, defaultExtensionId } from '@halfdesk/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context';
+import { secretService } from '../fixtures/secret-service';
 import type { Keychain } from '../keychain';
 import { defaultSettings, Settings, type SettingsStore } from '../settings';
 import { createBrowser, PAIRING_ENTRY, type BrowserService } from './index';
@@ -52,6 +53,9 @@ describe('M12: the extension pairs through the native messaging host', () => {
   let keys: Map<string, string>;
   let events: { name: string }[];
   let browser: BrowserService;
+  let context: ServiceContext;
+  let changed: ((event: { name: string }) => void)[];
+  let start: (keychain: Keychain) => BrowserService;
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'hd-pair-'));
@@ -60,17 +64,22 @@ describe('M12: the extension pairs through the native messaging host', () => {
     events = [];
     const store: SettingsStore = { get: () => settings, update: async (change) => (settings = Settings.parse(change(settings))) };
     const keychain: Keychain = { get: async (name) => keys.get(name) ?? null, set: async (name, value) => void keys.set(name, value), delete: async (name) => void keys.delete(name) };
-    const context = {
+    changed = [];
+    context = {
       dataDir,
       settings: store,
       keychain,
       emit: (event: { name: string }) => events.push(event),
-      on: () => () => {},
+      on: (listener: (event: { name: string }) => void) => {
+        changed.push(listener);
+        return () => {};
+      },
       call: async () => [],
     } as unknown as ServiceContext;
     // Chrome is "installed"; no test instance and not packaged, so nothing is registered anywhere.
     const locate: LocateDeps = { platform: 'linux', env: {}, home: '/home/me', exists: (path) => path === '/usr/bin/google-chrome', list: () => [] };
-    browser = createBrowser(context, { locate, node: 'node', app: { exe: null, version: '9.9.9', packaged: false }, extensionFolder: () => null });
+    start = (use) => createBrowser({ ...context, keychain: use }, { locate, node: 'node', app: { exe: null, version: '9.9.9', packaged: false }, extensionFolder: () => null });
+    browser = start(keychain);
   });
 
   afterEach(async () => {
@@ -134,5 +143,29 @@ describe('M12: the extension pairs through the native messaging host', () => {
     await browser.handlers['browser.setToken']({ token: 'PLAYWRIGHT_MCP_EXTENSION_TOKEN=code-from-the-page-123' });
     const coded = await browser.upstream({ suiteId: 's1', suiteName: 'Sales', vision: false });
     expect(coded?.env['PLAYWRIGHT_MCP_EXTENSION_TOKEN']).toBe('code-from-the-page-123');
+  });
+
+  it('with no keyring (Linux), pairs for as long as Halfdesk runs and says so, then saves the pairing once a keyring runs', async () => {
+    const { service, keychain } = secretService('none');
+    browser = start(keychain);
+    await browser.start();
+    expect(await browser.state()).toMatchObject({ state: 'install', unsaved: false });
+
+    const [answer] = (await runHost(dataDir, ORIGIN, { type: 'hello', version: '0.7.0' })) as [{ ok: boolean; secret: string }];
+    expect(answer).toMatchObject({ ok: true, secret: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(await browser.state()).toMatchObject({ state: 'test', unsaved: true });
+    // The same secret reaches the driver, so the test and the runs work.
+    const token = async () => (await browser.upstream({ suiteId: 's1', suiteName: 'Sales', vision: false }))?.env['PLAYWRIGHT_MCP_EXTENSION_TOKEN'];
+    expect(await token()).toBe(answer.secret);
+    // It's written nowhere, settings included; and a failed connection still gets a new one.
+    expect(JSON.stringify(settings)).not.toContain(answer.secret);
+    await browser.noteFailure('did not connect');
+    const renewed = await token();
+    expect(renewed).not.toBe(answer.secret);
+
+    service.state = 'working';
+    for (const listener of changed) listener({ name: 'keys.changed' });
+    await vi.waitFor(() => expect(service.values.get(PAIRING_ENTRY)).toBe(renewed));
+    expect((await browser.state()).unsaved).toBe(false);
   });
 });

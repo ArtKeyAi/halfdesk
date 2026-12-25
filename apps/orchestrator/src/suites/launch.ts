@@ -6,7 +6,7 @@ import { agentControlled, HOOKS_FILE } from '@halfdesk/suite';
 import type { McpServer, SuiteDeclares, SuiteMcpServer } from '@halfdesk/types';
 import { BRIDGE_NAME } from '../bridge';
 import { resolveServer, transportKeys } from '../env/mcp-test';
-import type { Keychain } from '../keychain';
+import { readKey, type Keychain } from '../keychain';
 import { boundKey, linkedServer, type SetupFile } from './setup';
 
 /**
@@ -243,8 +243,9 @@ export async function suiteLaunch({
     const withheld = envWithheld.has(key.name);
     if (withheld && !forServers.has(key.name)) continue;
     const bound = boundKey(setup, key.name);
-    const value = bound ? await keychain.get(bound) : null;
+    const { value, problem } = bound ? await readKey(keychain, bound) : { value: null, problem: null };
     if (value !== null) values[key.name] = value;
+    else if (key.required && !withheld && problem) problems.push(`The key ${key.name} can't be read. ${problem}`);
     else if (key.required && !withheld) problems.push(bound ? `The key ${key.name} uses ${bound}, which isn't in the keychain.` : `The key ${key.name} isn't set up.`);
   }
   const mcp = resolveMcpServers(servers, { folder, declared: declares.keys.map((key) => key.name), values });

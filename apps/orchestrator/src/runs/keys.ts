@@ -1,5 +1,5 @@
 import type { SuiteDeclares } from '@halfdesk/types';
-import type { Keychain } from '../keychain';
+import { readKey, type Keychain } from '../keychain';
 import { boundKey, type SetupFile } from '../suites/setup';
 
 /**
@@ -20,8 +20,9 @@ export async function declaredKeyValues(
     // A key the user set to "Run without it" isn't passed.
     if (withheld.includes(key.name) || (setup.skip ?? []).includes(`key:${key.name}`)) continue;
     const bound = boundKey(setup, key.name);
-    const value = bound ? await keychain.get(bound) : null;
+    const { value, problem } = bound ? await readKey(keychain, bound) : { value: null, problem: null };
     if (value !== null) values[key.name] = value;
+    else if (key.required && problem) problems.push(`The key ${key.name} can't be read. ${problem}`);
     else if (key.required) problems.push(bound ? `The key ${key.name} uses ${bound}, which isn't in the keychain.` : `The key ${key.name} isn't set up.`);
   }
   return { values, problems };

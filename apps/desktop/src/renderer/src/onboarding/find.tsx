@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Badge, Button, cn, Input, LoadingButton, Notice, StatusDot } from '@halfdesk/ui';
 import { describeTransport } from '@/environment/bindings';
 import { useMayFocus } from '@/lib/may-focus';
+import { KeychainNotice } from '@/environment/keychain-notice';
 import { httpsLink } from './describe';
 
 export type FindBusy = 'add' | 'signIn' | 'discard' | 'again' | 'keys' | null;
@@ -268,6 +269,7 @@ function KeyFields({
       <p className="text-caption text-fg-secondary">
         {mode === 'keys' ? 'Added. Now its key: it goes straight to your keychain, and agents get it only while a run is going.' : 'With a key, it’s added without the sign-in. The key goes straight to your keychain.'}
       </p>
+      <KeychainNotice />
       {slots.map((slot, index) => (
         <div key={slot.name} className="flex min-w-0 flex-col gap-1">
           <label htmlFor={`${id}-${index}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-label text-fg">

@@ -1,6 +1,6 @@
 import type { KeyUse } from '@halfdesk/types';
 import type { HandlerGroup } from '../handlers';
-import type { Keychain } from '../keychain';
+import { KeychainError, type Keychain } from '../keychain';
 import type { SettingsStore } from '../settings';
 
 /** Read to check the keychain answers. Lowercase, so it can never be a stored key's name. */
@@ -18,7 +18,7 @@ export function createKeys(
   keychain: Keychain,
   keyUses: KeyUses = async () => new Map(),
   now: () => number = Date.now,
-  /** M11: after a save or a delete, so a run waiting for the key looks again (`keys.changed`). */
+  /** M11: after a save, a delete or a Try again that worked, so a run waiting for the key looks again (`keys.changed`). */
   changed: () => void = () => {},
 ): HandlerGroup<'keys.list' | 'keys.set' | 'keys.delete' | 'keys.keychain'> {
   return {
@@ -42,13 +42,16 @@ export function createKeys(
       changed();
       return {};
     },
-    'keys.keychain': async () => {
+    'keys.keychain': async ({ tryAgain }) => {
       try {
+        if (tryAgain) await keychain.tryAgain?.();
         await keychain.get(KEYCHAIN_PROBE);
-        return { problem: null };
       } catch (error) {
-        return { problem: (error as Error).message };
+        return { problem: (error as Error).message, detail: error instanceof KeychainError ? error.detail : null };
       }
+      // It answers again: what read as not connected is read again (setup, a waiting run).
+      if (tryAgain) changed();
+      return { problem: null, detail: null };
     },
   };
 }

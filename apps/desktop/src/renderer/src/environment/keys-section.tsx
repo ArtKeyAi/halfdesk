@@ -2,10 +2,10 @@ import { KeyName, type KeyInfo } from '@halfdesk/types';
 import { KeyRound, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger, Button, EmptyState, Field, formatAgo, formatCount, Input, Kbd, LoadingButton, Notice, Skeleton, Tooltip, TooltipContent, TooltipTrigger, useInstant } from '@halfdesk/ui';
-import { platform } from '@/lib/api';
 import { call, errorMessage } from '@/lib/data';
 import { useHotkey } from '@/lib/use-hotkey';
 import { allNames, suiteNames } from './key-uses';
+import { KeychainNotice } from './keychain-notice';
 import { SectionHeader, ShortcutHint } from './section-header';
 
 /** Keys: names and labels only. Values go to the system keychain and never come back. */
@@ -25,17 +25,6 @@ export function KeysSection({ draft, onDraftUsed }: { draft: string | null; onDr
   }, []);
 
   useEffect(load, [load]);
-
-  // Names and labels live in the settings file, so the list reads fine without a keychain: say when there's none.
-  const [keychain, setKeychain] = useState<{ problem: string | null; checking: boolean }>({ problem: null, checking: false });
-  const checkKeychain = useCallback(() => {
-    setKeychain((current) => ({ ...current, checking: true }));
-    call('keys.keychain', {}).then(
-      ({ problem }) => setKeychain({ problem, checking: false }),
-      () => setKeychain((current) => ({ ...current, checking: false })),
-    );
-  }, []);
-  useEffect(checkKeychain, [checkKeychain]);
 
   // Another section asked for a key by name (an MCP server's missing key): open the form with it filled in.
   useEffect(() => {
@@ -92,7 +81,8 @@ export function KeysSection({ draft, onDraftUsed }: { draft: string | null; onDr
         Keys
       </span>
 
-      {keychain.problem && <KeychainNotice problem={keychain.problem} checking={keychain.checking} onCheck={checkKeychain} />}
+      {/* Names and labels live in the settings file, so the list reads fine without a keychain. */}
+      <KeychainNotice detail className="mt-5" />
 
       {adding && (
         <KeyForm
@@ -163,26 +153,6 @@ export function KeysSection({ draft, onDraftUsed }: { draft: string | null; onDr
         )
       )}
     </section>
-  );
-}
-
-/** The keychain doesn't answer: on Linux, no keyring is installed or unlocked. Saving, reading and deleting all fail. */
-function KeychainNotice({ problem, checking, onCheck }: { problem: string; checking: boolean; onCheck: () => void }) {
-  return (
-    <Notice
-      tone="failed"
-      className="mt-5"
-      action={
-        <LoadingButton size="sm" loading={checking} onClick={onCheck}>
-          Check again
-        </LoadingButton>
-      }
-    >
-      {platform === 'linux'
-        ? 'There’s no system keyring, so keys can’t be saved, read or deleted, and suites that need one won’t run. Install GNOME Keyring or KWallet, log in again so it unlocks, then check again.'
-        : 'Your system keychain isn’t answering, so keys can’t be saved, read or deleted, and suites that need one won’t run.'}
-      <span className="mt-1 block font-mono text-fg-tertiary">{problem}</span>
-    </Notice>
   );
 }
 
