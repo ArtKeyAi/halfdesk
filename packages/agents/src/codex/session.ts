@@ -83,7 +83,15 @@ export async function startCodexSession(
   let closing: Promise<void> | null = null;
   let exited = false;
 
-  const translator = createTranslator({ cwd: options.cwd, platform, mode: () => mode, apiKey: !!profile.apiKey });
+  let renamedServers = new Map<string, string>();
+
+  const translator = createTranslator({
+    cwd: options.cwd,
+    platform,
+    mode: () => mode,
+    apiKey: !!profile.apiKey,
+    serverName: (name) => renamedServers.get(name) ?? name,
+  });
 
   function endTurn(): void {
     const current = turn;
@@ -147,7 +155,8 @@ export async function startCodexSession(
     mode = effectiveMode(options.mode, ready);
     if (mode !== options.mode) emit({ type: 'error', message: NO_SANDBOX_MESSAGE });
 
-    const servers = mcpConfig(config, TRUST[mode] === 'trusted', options.mcpServers);
+    const { servers, renamed } = mcpConfig(config, TRUST[mode] === 'trusted', options.mcpServers);
+    renamedServers = renamed;
     const params = threadParams({
       cwd: options.cwd,
       mode,

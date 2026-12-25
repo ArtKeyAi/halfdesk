@@ -44,8 +44,8 @@ describe('Codex launch', () => {
       config: { mcp_servers: { mine: {}, repo: {} } },
       origins: { 'mcp_servers.mine.command': { name: { type: 'user' } }, 'mcp_servers.repo.url': { name: { type: 'project' } } },
     });
-    expect(mcpConfig(current, false)).toEqual({ mine: { enabled: false } });
-    expect(mcpConfig(current, true, [{ name: 'docs', type: 'http', url: 'https://example.test/mcp', headers: { A: 'b' } }])).toEqual({
+    expect(mcpConfig(current, false).servers).toEqual({ mine: { enabled: false } });
+    expect(mcpConfig(current, true, [{ name: 'docs', type: 'http', url: 'https://example.test/mcp', headers: { A: 'b' } }]).servers).toEqual({
       mine: { enabled: false },
       repo: { enabled: false },
       docs: { enabled: true, url: 'https://example.test/mcp', http_headers: { A: 'b' } },
@@ -55,8 +55,42 @@ describe('Codex launch', () => {
       config: { mcp_servers: {} },
       layers: [{ name: { type: 'project' }, config: { mcp_servers: { local: {} } }, disabledReason: 'not trusted' }],
     });
-    expect(mcpConfig(offOnDisk, true)).toEqual({ local: { enabled: false } });
-    expect(mcpConfig(offOnDisk, false)).toEqual({});
+    expect(mcpConfig(offOnDisk, true).servers).toEqual({ local: { enabled: false } });
+    expect(mcpConfig(offOnDisk, false).servers).toEqual({});
+  });
+
+  it('gives a session\'s server another name when Codex can\'t merge it with one it already defines', () => {
+    // What a suite imported before 2026-12-23 holds in `.codex/config.toml`, beside a server of the user's own.
+    const current = ConfigReadReply.parse({
+      config: { mcp_servers: { github: { command: 'npx', args: ['github-mcp'] }, docs: { url: 'https://docs.test/mcp' } } },
+      origins: { 'mcp_servers.github.command': { name: { type: 'user' } }, 'mcp_servers.docs.url': { name: { type: 'user' } } },
+      layers: [
+        {
+          name: { type: 'project' },
+          config: { mcp_servers: { crm: { command: 'python', args: ['./server.py'] }, tracker: { url: 'https://t.test/mcp', bearer_token_env_var: 'TOKEN' } } },
+          disabledReason: 'not trusted',
+        },
+      ],
+    });
+    const proxied = (name: string) => ({ name, type: 'http' as const, url: `http://127.0.0.1:5000/mcp/${name}`, headers: {} });
+    const own = (name: string) => ({ enabled: true, url: `http://127.0.0.1:5000/mcp/${name}`, http_headers: {} });
+    const servers = ['crm', 'tracker', 'github', 'docs', 'crm_halfdesk'].map(proxied);
+
+    const auto = mcpConfig(current, true, servers);
+    expect(auto.servers).toEqual({
+      crm: { enabled: false, command: 'python' },
+      crm_halfdesk_: own('crm'),
+      tracker: { enabled: false, url: 'https://t.test/mcp' },
+      tracker_halfdesk: own('tracker'),
+      github: { enabled: false, command: 'npx' },
+      github_halfdesk: own('github'),
+      // An address over an address merges, so its name stays.
+      docs: own('docs'),
+      crm_halfdesk: own('crm_halfdesk'),
+    });
+    expect(Object.fromEntries(auto.renamed)).toEqual({ crm_halfdesk_: 'crm', tracker_halfdesk: 'tracker', github_halfdesk: 'github' });
+    // An untrusted folder's layer never loads, so only the user's own server is in the way.
+    expect(Object.fromEntries(mcpConfig(current, false, servers).renamed)).toEqual({ github_halfdesk: 'github' });
   });
 
   it('resolves an npm shim to the native binary in the platform package, and skips PowerShell shims', () => {

@@ -146,31 +146,72 @@ export function launchArgs(profile: Profile, platform: NodeJS.Platform, hookArgs
   return args;
 }
 
+type Table = Record<string, unknown>;
+
+export interface McpConfig {
+  /** The thread's `config.mcp_servers`. */
+  servers: Table;
+  /** The session's servers that got another name in it, by that name. The translator reports them under their own. */
+  renamed: Map<string, string>;
+}
+
+/**
+ * Codex merges a server it defines with the session's own of the same name key by key. A program and an address
+ * together fail the thread ("url is not supported for stdio"), and a key variable from its definition, which the
+ * session doesn't set, keeps the server from starting (0.160.0).
+ */
+function cantMerge(defined: Table, server: McpLaunch): boolean {
+  const clashing = server.type === 'stdio' ? ['url'] : ['command', 'bearer_token_env_var'];
+  return clashing.some((key) => defined[key] != null);
+}
+
+/**
+ * A defined server, turned off. The entry says how the server starts, so it's valid without the definition too: with
+ * only `enabled = false` for a server of the folder's own, the thread starts but its first turn fails with "failed to
+ * load workspace requirements" (0.160.0, on a ChatGPT sign-in).
+ */
+function turnedOff({ command, url }: Table): Table {
+  return { enabled: false, ...(command != null ? { command } : url != null ? { url } : {}) };
+}
+
 /**
  * MCP servers for the thread's `config`: the user's servers turned off, and the session's own added.
  * Only names Codex has defined at this trust level may be turned off; any other name fails the thread with
  * "invalid transport". A project layer's servers are dropped when the thread untrusts the folder, and come back
  * when it trusts the folder, even if the layer is off on disk.
+ * A session's server that can't merge with a defined one of its name gets a free name: the defined one is the user's
+ * own, or comes from the `.codex/config.toml` that imports wrote up to 0.1.6.
  */
-export function mcpConfig(current: ConfigReadReply, trusted: boolean, servers: McpLaunch[] = []): Record<string, unknown> {
+export function mcpConfig(current: ConfigReadReply, trusted: boolean, servers: McpLaunch[] = []): McpConfig {
   const origins = current.origins ?? {};
   const layerOf = (name: string) =>
     Object.entries(origins).find(([key]) => key.startsWith(`mcp_servers.${name}.`))?.[1].name.type ?? null;
-  const config: Record<string, unknown> = {};
-  for (const name of Object.keys(current.config.mcp_servers ?? {})) {
-    if (trusted || layerOf(name) !== 'project') config[name] = { enabled: false };
+  const defined = new Map<string, Table>();
+  const define = (name: string, server: unknown) => defined.set(name, { ...defined.get(name), ...(server as Table) });
+  for (const [name, server] of Object.entries(current.config.mcp_servers ?? {})) {
+    if (trusted || layerOf(name) !== 'project') define(name, server);
   }
   if (trusted) {
     for (const layer of current.layers ?? []) {
       if (layer.name.type !== 'project' || !layer.disabledReason) continue;
-      for (const name of Object.keys(layer.config.mcp_servers ?? {})) config[name] = { enabled: false };
+      for (const [name, server] of Object.entries(layer.config.mcp_servers ?? {})) define(name, server);
     }
   }
+  const config: Table = Object.fromEntries([...defined].map(([name, server]) => [name, turnedOff(server)]));
+  const taken = new Set([...defined.keys(), ...servers.map((server) => server.name)]);
+  const renamed = new Map<string, string>();
   for (const server of servers) {
-    config[server.name] =
+    let name = server.name;
+    if (cantMerge(defined.get(name) ?? {}, server)) {
+      name = `${name}_halfdesk`;
+      while (taken.has(name)) name += '_';
+      taken.add(name);
+      renamed.set(name, server.name);
+    }
+    config[name] =
       server.type === 'stdio'
         ? { enabled: true, command: server.command, args: server.args, env: server.env }
         : { enabled: true, url: server.url, http_headers: server.headers };
   }
-  return config;
+  return { servers: config, renamed };
 }

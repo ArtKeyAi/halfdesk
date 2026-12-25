@@ -54,6 +54,8 @@ export interface TranslatorOptions {
   mode(): PermissionMode;
   /** True when the session runs on an API key, so a rejected key gets a plain explanation. */
   apiKey: boolean;
+  /** An MCP server's own name, when the session gave it another one in Codex (`mcpConfig`). */
+  serverName?(name: string): string;
 }
 
 const TOOL_STATUS: Record<string, 'running' | 'done' | 'failed' | 'declined'> = {
@@ -122,6 +124,7 @@ function usedUpReset(snapshot: RateLimitSnapshot | null): number | null {
 }
 
 export function createTranslator(options: TranslatorOptions) {
+  const serverName = options.serverName ?? ((name: string) => name);
   let threadId: string | null = null;
   const pending = new Map<string, Pending>();
   const editPaths = new Map<string, string[]>();
@@ -149,6 +152,7 @@ export function createTranslator(options: TranslatorOptions) {
     const parsed = ItemNotification.safeParse(params);
     if (!parsed.success) return [];
     const { item: entry, threadId: thread } = parsed.data;
+    if (entry.server) entry.server = serverName(entry.server);
     if (entry.type === 'fileChange' && entry.changes) editPaths.set(entry.id, entry.changes.map((change) => change.path));
     if (entry.type === 'mcpToolCall') {
       if (done) mcpCalls.delete(entry.id);
@@ -306,7 +310,8 @@ export function createTranslator(options: TranslatorOptions) {
         const parsed = McpToolApproval.safeParse(params);
         // Other elicitations (an MCP server asking the user to fill in a form) aren't supported yet.
         if (!parsed.success) return { events: [], reply: { result: { action: 'decline', content: null } } };
-        const { threadId: thread, serverName: server, _meta: meta } = parsed.data;
+        const { threadId: thread, _meta: meta } = parsed.data;
+        const server = serverName(parsed.data.serverName);
         const args = JSON.stringify(meta.tool_params ?? null);
         const calls = [...mcpCalls.values()].filter((call) => call.thread === thread && call.server === server);
         const tool = (calls.find((call) => call.args === args) ?? calls[0])?.tool || 'tool';

@@ -119,4 +119,13 @@ describe('Codex translator', () => {
       result: { action: 'decline', content: null },
     });
   });
+
+  it('reports a renamed MCP server under its own name, in tool events and approvals', () => {
+    const t = createTranslator({ cwd: 'C:\\work', platform: 'win32', mode: () => 'auto', apiKey: false, serverName: (name) => (name === 'crm_halfdesk' ? 'crm' : name) });
+    t.setThread('main');
+    const item = { type: 'mcpToolCall', id: 'c1', server: 'crm_halfdesk', tool: 'send', status: 'inProgress', arguments: {} };
+    expect(t.notification('item/started', { threadId: 'main', item }).events).toMatchObject([{ type: 'tool', name: 'crm.send', title: 'crm: send' }]);
+    const asked = t.request(0, 'mcpServer/elicitation/request', { threadId: 'main', serverName: 'crm_halfdesk', _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: {} } });
+    expect(asked.events).toMatchObject([{ type: 'permission', toolName: 'crm.send', title: 'crm: send' }]);
+  });
 });

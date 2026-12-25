@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentEvent, PermissionMode, RequestAnswer } from '@halfdesk/types';
@@ -12,7 +14,7 @@ import { runCommand } from '../src/process';
 
 /**
  * Live contract for the Codex adapter, on the Codex CLI installed here and the user's own sign-in.
- * Run by hand: `pnpm --filter @halfdesk/agents contract codex`. It spends about 10 prompts on the cheapest tier.
+ * Run by hand: `pnpm --filter @halfdesk/agents contract codex`. It spends about 11 prompts on the cheapest tier.
  * Scratch folders live under HALFDESK_CONTRACT_DIR (default: the OS temp folder). Every thread it persists on the
  * user's Codex home is deleted at the end, and the user's config.toml must be unchanged.
  */
@@ -113,6 +115,41 @@ describe('Codex adapter (live)', () => {
     }
     console.log(`Prompts used: ${prompts}. Threads deleted: ${[...persisted].join(', ') || 'none'}.`);
     expect(sha256(join(CODEX_HOME, 'config.toml'))).toBe(configHash);
+  });
+
+  it('runs in Auto with a server the folder\'s own .codex/config.toml defines as a program or with a key', async () => {
+    const cwd = folder('same-name');
+    mkdirSync(join(cwd, '.codex'));
+    writeFileSync(
+      join(cwd, '.codex', 'config.toml'),
+      '[mcp_servers.crm]\ncommand = "node"\nargs = ["-e", ""]\n\n[mcp_servers.tracker]\nurl = "https://tracker.example.test/mcp"\nbearer_token_env_var = "HALFDESK_CONTRACT_UNSET"\n',
+    );
+    const listed = new Set<string>();
+    const mcp = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => (body += chunk)).on('end', () => {
+        const message = body ? (JSON.parse(body) as { id?: number; method?: string; params?: { protocolVersion?: string } }) : {};
+        if (message.id === undefined) return void response.writeHead(202).end();
+        if (message.method === 'tools/list') listed.add(request.url!.slice(1));
+        const result =
+          message.method === 'initialize'
+            ? { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'contract', version: '1' } }
+            : { tools: [{ name: 'ping', inputSchema: { type: 'object', properties: {} } }] };
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }));
+      });
+    });
+    await new Promise<void>((resolve) => mcp.listen(0, '127.0.0.1', resolve));
+    const { port } = mcp.address() as AddressInfo;
+    const mcpServers = ['crm', 'tracker'].map((name) => ({ name, type: 'http' as const, url: `http://127.0.0.1:${port}/${name}`, headers: {} }));
+    try {
+      const session = await adapter.start(detection, { cwd, mode: 'auto', model: fast, mcpServers, persist: false });
+      const result = await turn(session, 'Reply with exactly: hello');
+      await session.close();
+      expect(result.end).toMatchObject({ status: 'completed' });
+      expect([...listed].sort()).toEqual(['crm', 'tracker']);
+    } finally {
+      mcp.close();
+    }
   });
 
   let resumable: string | null = null;
