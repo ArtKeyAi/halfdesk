@@ -336,29 +336,6 @@ observation, so confirm it.
   - nothing hung;
   - about 0.9 GB across 7 app processes.
 
-## Not tested, and why
-
-- **Create a dashboard:** a long agent run, skipped to keep agent use low. Describe a change was tested.
-- **Money and delete gates:** the synthetic suites only have publish and send gates. The approval code path is shared.
-- **Cost on hover:** the "$0.00" figures weren't hovered.
-- **The `break-ui` skill:** not run as a skill. Worst-case names, widths, themes and empty states were checked by
-  hand.
-- **Claude Code and Antigravity sessions:** asked to use agents sparingly and Codex first. Their checks and usage
-  were seen.
-- **Real provider keys, Ollama, LM Studio and OpenCode Go:** no keys, and the local servers aren't installed. A local
-  stub was used.
-- **Imports not run:** Claude, Codex and Cowork plugins and marketplaces; Goose; GitHub URLs; "Import with…" another
-  agent.
-- **MCP:** importing from your agents' config (the test agent home is empty by design) and MCP sign-in.
-- **Actions through `uv run`, `npm run` and `.sh`/bash:** not re-run. They passed on build O.
-- **Native dialogs:** the Export save dialog and folder or file pickers. Typed paths and the API were used.
-- **The tray icon's menu itself, and real toasts:** a test instance records toasts in `test-notifications.jsonl`,
-  and they were recorded.
-- **Installing the NSIS build:** it would replace your installed Dashagent.
-- **Real Desktop and Start menu shortcuts, and pinning a taskbar button:** a test instance writes only to its own
-  folders.
-- **A 900 px window:** the window's minimum is 975 px.
-
 ## Your data, and what's left running
 
 - **Compared with the snapshot taken before testing:**

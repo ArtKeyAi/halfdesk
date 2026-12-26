@@ -69,8 +69,8 @@ the language of its field, with tables, calendars, previews and buttons like **W
 
 ## How it works
 
-1. **Connect the AI you already have.** Your own Claude Code or Antigravity, signed in by you; Codex on your OpenAI
-   API key; another provider's key; or a model on your own computer.
+1. **Connect the AI you already have.** Your own Claude Code, Codex or Antigravity, signed in by you with
+   the plan you have; another provider's key; or a model on your own computer.
 2. **Bring in a workflow.** Import a suite that's ready, or let your agent turn a skill, a Claude Code, Codex or Cowork
    plugin, a project, an MCP server, a Goose recipe or an Archon workflow into one. Or install a suite from the
    marketplace.
@@ -182,7 +182,7 @@ read or store it. API keys you add go to your system keychain.
 | Agent | How Halfdesk runs it |
 |---|---|
 | **Claude Code** | Your own install, signed in by you with your plan |
-| **Codex** | Your own install, with your OpenAI API key |
+| **Codex** | Your own install, signed in by you with your ChatGPT plan |
 | **Antigravity CLI** | Your own install, signed in by you with your plan |
 | **OpenCode** (built in) | With your key for OpenRouter or any OpenAI-compatible service, or a model on your computer through Ollama or LM Studio |
 
@@ -191,8 +191,8 @@ and your suites, history and approvals stay put.
 
 ### Control Halfdesk from another agent
 
-Turn on **Settings → Other agents → Let other agents control Halfdesk**, and an MCP client on your computer (tested with
-Claude Code and Codex) can use your suites through
+Turn on **Settings → Other agents → Let other agents control Halfdesk**, and an MCP client on your computer (such as
+Claude Code or Codex) can use your suites through
 [halfdesk-mcp](https://github.com/ArtKeyAi/halfdesk-mcp): read and write records, run workflows and actions, undo a run,
 and change suites and their dashboards. **Connect an agent** adds it to your agent's config after showing you what it
 writes. It's off until you turn it on. Spending money, deleting, and changes to a suite's gates, keys, domains or MCP
@@ -299,9 +299,9 @@ Halfdesk sells no AI credits. Paid actions inside a suite, such as a paid data s
 
 <br>
 
-Halfdesk runs your own Claude Code and Antigravity exactly as their makers ship them, and you sign in on the
+Halfdesk runs your own Claude Code, Codex and Antigravity exactly as their makers ship them, and you sign in on the
 provider's own page. That's the route [Anthropic's](https://code.claude.com/docs/en/legal-and-compliance) and
-[Google's](https://antigravity.google/terms) current terms describe for using an unmodified CLI with your own plan. Codex runs on your own OpenAI API key. Each provider sets its own rules and they can change; if one does, switch
+[Google's](https://antigravity.google/terms) current terms describe for using an unmodified CLI with your own plan. Each provider sets its own rules and they can change; if one does, switch
 that suite to another agent or to your own key.
 
 </details>

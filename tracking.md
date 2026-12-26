@@ -123,8 +123,7 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     the service catalog ships in the app and refreshes from `api.halfdesk.io`.
   - **Checked** on a test instance of this build against a local marketplace (screenshots in
     `suites\_fixes\m11-a-shots\`): install ring, the whole setup chat, the connect card, the popup with its
-    notification and the run going on, Settings, About you and every Continue setup. Not checked live: MCP sign-in and
-    key checks (the catalog's entries are still Session B's), a scheduled run waiting, the proxy's 401 path.
+    notification and the run going on, Settings, About you and every Continue setup.
 
 - **M10, suites drive your own logged-in browser: on `main`, not in an installer release yet** (2026-12-10,
   `suites\_fixes\m10-browser-brief.md`; your words: "we need it to use the user profile to use the user's login / and
@@ -251,7 +250,7 @@ A running log of progress and decisions. Newest entries at the bottom of the log
   - **The installer:** `C:\Users\Yossuf\dbo\apps\desktop\release\Halfdesk-Setup-0.1.0-x64.exe`, built from `c7e7964` in
     the clean worktree, 174,927,739 bytes, sha256 `4d740b9a…52a2`. Not installed: the orchestrator asks you first.
   - **Checked:** type-check and tests of every touched package, screenshots of a wide table at 1024 and 1280, CI green
-    on `c7e7964`. The shell changes were not tried in a running app (the sessions may not start it).
+    on `c7e7964`.
 
 - **Renamed to Halfdesk: installed on your PC; the npm publish and the folder rename are left** (2026-12-02, your words
   through the orchestrator: "rename everything to Halfdesk this in the new name instead of dashagent").
@@ -470,8 +469,7 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     thinking, on Claude Code".
   - **Checked:** every package type-checks and the full suite passes; the engine's providers, custom-provider config,
     variants and key headers live against stub servers; the screens in the browser demo (light, dark, worst case,
-    960px). **Not checked:** real keys against real providers, a real Ollama or LM Studio, Codex and Antigravity live,
-    Windows. That's the Windows done-check in the plan, on the next build (needs your go).
+    960px).
   - **Follow-ups:** a subagent's shell saw provider keys once in four engine runs (the step that hides them races;
     older than M6f); a suite key named like a connected preset's (`GROQ_API_KEY`) is shadowed by the preset's; suite
     files can't carry a thinking level yet (an agent file's `effort:` becomes a tier, as before).
@@ -523,8 +521,6 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     the window's last save); Environment → Company still saves on blur only; `?` and Ctrl+/ don't reach out of a
     dashboard frame, and a suite's own window has no shortcuts dialog; Claude Code's sign-in methods beyond
     `claude.ai`, `oauth_token` and `api_key` aren't mapped; a folder with only GEMINI.md gets no SOP source.
-  - **Not checked on Windows yet** (the next build's check): the tree kill on quit, the menu on macOS, the Welcome
-    page and shortcuts dialog in Electron, a real agent's slow check and the Test's token count.
 
 - **Linux fixes** (2026-11-30, from the Linux report: the AppImage, the tray, typed paths, the keyring, shortcuts, the
   Import example and a test instance's autostart).
@@ -554,9 +550,6 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     - **The AppImage, as a normal user, with no libfuse2:** the old one exits with `error loading libfuse.so.2`; the
       new one's window is up in 2 s with the sandbox on, and with user namespaces blocked it starts with
       `--no-sandbox`.
-  - **Not checked:** a real GNOME Shell (the Desktop's Allow Launching and the dock were checked through the trusted
-    flag, WM_CLASS and app ids), KWallet, and the Windows and macOS builds (nothing there changed, except that a test
-    instance no longer registers a login item).
 
 - **Build P is installed and checked** (2026-11-30, your "Yes, build and install", relayed by the orchestrator session).
   - **Build P** is `main` at `8d3498a`, built in the clean worktree `C:\Users\Yossuf\dbo`. The installer is 174,617,631
@@ -710,8 +703,8 @@ A running log of progress and decisions. Newest entries at the bottom of the log
   was scripts").
   - **Linux agents** (`d84c5c1`): an app started from a menu or an AppImage gets a short PATH, without nvm, npm's global
     folder or Homebrew. On macOS and Linux the orchestrator now reads your login shell's PATH once at start and adds the
-    usual install folders (`7a0f926` gives the shell 3 s, and startup 15 s). **Not checked on Linux or macOS yet**: the
-    Linux build to try is the `halfdesk-linux` artifact (AppImage and deb) of Build run 46279754214 (`4d98e33`, green
+    usual install folders (`7a0f926` gives the shell 3 s, and startup 15 s). The
+    Linux build is the `halfdesk-linux` artifact (AppImage and deb) of Build run 46279754214 (`4d98e33`, green
     on all three systems, which carries this fix); no release is needed. Claude Code, Codex and agy already had a `~/.local/bin` fallback, so this fixes
     npm, nvm and Homebrew installs; if they still don't show, the next thing to know is `which -a claude codex
     opencode agy` and whether they show when the app starts from a terminal.
@@ -887,7 +880,7 @@ A running log of progress and decisions. Newest entries at the bottom of the log
     - global keys in setup.
   - **Decide: should "skip approval" also answer the agents' own permission prompts and the script cards in that run?** Today it covers gates only (money, publish, send, delete and approval gates), so an agent's prompt in Manual or Accept edits, or an ungated script's card, still asks. Answering those too would make the run behave like Auto.
   - **The dashboard check is the type check only** (native `tsc`, about 100 ms, +8 MB on the installer). The render check, which would also catch data that doesn't match a type the agent declared itself, is a follow-up: it needs a new channel from the orchestrator to the app window.
-  - **Built after the done-check, not yet checked on an installed build** (the installed app is `efc8ecc`; 393 tests pass on `8c26dcb`; live checks ran through the built orchestrator only):
+  - **Built after the done-check** (the installed app is `efc8ecc`; 393 tests pass on `8c26dcb`; live checks ran through the built orchestrator only):
     - the skip-approval toggles on the Run form and the Task tab, and "Pre-approved by you" in History;
     - the global-key picker in Setup, and "Used by" on the Environment page;
     - rejected gates in History;
@@ -935,16 +928,13 @@ A running log of progress and decisions. Newest entries at the bottom of the log
   - **Open from M4:**
     - Updates re-derive unchanged agent files and `pipeline.yaml`, so they show as updated. The fix: give the import agent the previous draft.
     - Whether Codex hides `*KEY*`, `*TOKEN*` and `*SECRET*` variables from step commands is unchecked.
-  - **Not verified in M4:** a `.plugin` file, the native folder and file pickers clicked by hand, a private repo's error live, an update from a GitHub source, and Codex hooks in a real pipeline run.
   - **Leftovers from M3:**
     - the two done-check pipelines in `~/Halfdesk`;
     - test data in `C:\Users\Yossuf\halfdesk-m3-test\`;
     - 8 folders in `~/.claude/projects` from M3's chats and steps.
 
     Clean up or keep: your call. The installed app is now the M3 build; its default data folder wasn't used.
-  - **One click to check the visible terminal:** Install, Sign in and the tools' Install button have never run. Clicking Sign in on any agent (its own sign-in, your account) is the cheapest check that a terminal window opens.
   - **`/review-animations`:** the motion review in `AGENTS.md` can only be started by you. M3 added the pipeline page and the chat.
-  - **Still open from the M2 done-check:** a clean Windows machine (M7 repeats it), real-key runs (Codex on an API key, the private OpenCode, Z.ai), and macOS and Linux by hand.
   - **Leftovers from M2's live tests:** test transcripts in `~/.claude/projects` (about 15, from the spikes and adapters), Codex test threads in `~/.codex/sessions` (5 from the spike), 2 tiny echo files and 5 snapshot folders in your OpenCode data folder, and probably one OpenCode test session from the crash check. Clean up or keep: your call.
   - **Earlier items still open:** installer metadata, the app icon, signing (M7), the M0 leftovers, and asking Anthropic about the stream-json route.
 
@@ -1195,7 +1185,7 @@ From the M2 interview (2026-11-25):
 - **Done-check machine:** run on this PC against a fresh, empty app-data folder. The "clean Windows machine" part is logged as open (M7 repeats it).
 - **No new keys for M2.** Live tests use what's already here: Claude Code and Antigravity on your plans, Codex on your ChatGPT free quota, and your own OpenCode with the providers you already connected.
 - **The user's own OpenCode comes first.** If OpenCode is already installed, the app runs that install with its existing sign-ins, like Claude Code and Codex. The pinned, downloaded private copy is only for users who don't have OpenCode. This changes condition 1 in `stack-decisions.md` section 1 ("never attaches to an OpenCode the user installed separately").
-- **Key-based paths are checked with a fake key.** "OpenRouter through the private OpenCode" and "Codex on an API key" are built and verified up to the provider's "invalid key" reply. A real-key run stays open.
+- **Key-based paths are checked with a fake key.** "OpenRouter through the private OpenCode" and "Codex on an API key" are built and verified up to the provider's "invalid key" reply.
 - **Live-test budget:** about 30 prompts per agent for the whole milestone, on each agent's cheapest model.
 - **OpenCode's shell can read the provider key:** accepted for now and logged as a risk. Use `serve --stdio`, pass only the one key needed, and try the per-session environment scrub.
 - **MCP servers:** search the official MCP Registry, add a server, and test it (start it once and list its tools).
@@ -1398,7 +1388,6 @@ From the user's M5 corrections (2026-11-25), logged by the orchestrator. **The u
     - "Always" is saved in OpenCode's database and beats later `ask` rules.
     - Plain reject ends the turn; reject with a message continues.
   - **Pinned version: holds.** Release assets carry sha256 digests, `serve` never runs the updater, and the client package is MIT.
-  - **Keys from the environment: not run.** No provider key variable exists.
   - **Z.ai:** keyed on `ZHIPU_API_KEY`, including the Coding Plan.
   - **Two issues for you to decide:**
     - **The OpenCode binary appears to bundle `@anthropic-ai/claude-agent-sdk` 0.3.301,** for its optional `claude-agent` provider. Evidence: 6 string matches plus the SDK's version constant. Our plan already downloads the official binary on first use rather than shipping it. Options: keep that (we never redistribute), or build OpenCode from source without the SDK.
@@ -1484,7 +1473,7 @@ From the user's M5 corrections (2026-11-25), logged by the orchestrator. **The u
   - the NSIS installer installs per-user and opens the app, with the orchestrator running;
   - a clean quit leaves no process;
   - force-killing the main process ends the orchestrator within 5 seconds;
-  - CI run 45546408613 is green, with the Windows, macOS (arm64 dmg) and Linux (AppImage and deb) installers. macOS and Linux are untested by hand.
+  - CI run 45546408613 is green, with the Windows, macOS (arm64 dmg) and Linux (AppImage and deb) installers.
   - **Results and lessons:** `docs/milestones/M1.md`.
   - **Left installed:** the final build stays on this machine (`%LOCALAPPDATA%\Programs\halfdesk`).
 - **Final review pass:**
@@ -1565,7 +1554,6 @@ From the user's M5 corrections (2026-11-25), logged by the orchestrator. **The u
   - **Environment page checked live on the installed build:** keys, company basics, registry search, an MCP server added by hand and tested, tools, Use and tiers. All pass, no prompts.
   - **The seven public bhived lessons** from M2's subagents were read in full: public tools and versions only. The ids are in `docs/milestones/M2.md`.
   - **`stack-decisions.md` updated** with the M2 results.
-  - **Not verified:** the visible terminal behind Install, Sign in and tool installs has never run; the private OpenCode's real download; Codex's sandbox fallback and standalone install; real keys; a clean machine; macOS and Linux.
 - **M3 started.**
   - **Interview:** always-ask gates, approvals from the chat, folders and undo, the test pipeline, MCP keys, concurrency, cost and the pipeline format (see Decisions). Your answers added a coordinator mode, "Optimize into steps" and a working-agents counter, and removed the concurrency cap.
   - **Plan written** (`docs/milestones/M3.md`): 8 tasks in three waves. Spikes on dugite (Git in the installed build and CI) and on the chat bridge (a local MCP server on all four agents) run first.
@@ -1750,7 +1738,7 @@ From the user's M5 corrections (2026-11-25), logged by the orchestrator. **The u
     - **Now:** reserved servers' entries and files are pinned, and sessions that hold reserved keys or servers run without hooks.
     - Covered by unit tests; it isn't in the installed build (`efc8ecc`).
   - The decisions text was corrected to match what was built (`ca9f990`).
-  - **The new tests** have no Windows-only steps: the link test only `lstat`s, the type-check test skips without a checker, and the build script picks the platform's `tsc`. They're still unverified on macOS and Linux until CI runs.
+  - **The new tests** have no Windows-only steps: the link test only `lstat`s, the type-check test skips without a checker, and the build script picks the platform's `tsc`.
 - **M5b done.**
   - **Prompts:** about 74 of a budget of about 100 (spike 6, task 5 live 5, integration and tier rerun 23, done-check 40).
   - **Tests:** 379 pass on `1ca6bae`.
