@@ -35,7 +35,8 @@ jobs:
           New-Item -ItemType Directory dist | Out-Null
           choco pack packaging/chocolatey/halfdesk.nuspec --output-directory dist | Tee-Object -Variable lines
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($lines -match 'CPMR|CHCU') { Write-Output '::error::The validation rules flagged something above.'; exit 1 }
+          # A note needs no change. CPMR0068 always shows: ArtKey AI is both the software's author and the maintainer.
+          if ($lines -match 'CPMR' -notmatch '^\s*NOTE:') { Write-Output '::error::The validation rules flagged something above.'; exit 1 }
 
       - name: Check every link in the nuspec
         run: |

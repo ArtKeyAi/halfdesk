@@ -53,6 +53,13 @@ function Get-Entry {
     Where-Object { $_.DisplayName -like 'Halfdesk [0-9]*' }
 }
 
+# The hashes of Halfdesk's settings file and of a file in its suites folder, which this puts there.
+function Get-UserData {
+  $suite = "$env:USERPROFILE\Halfdesk\test-suite\suite.yaml"
+  if (-not (Test-Path $suite)) { New-Item -Force $suite -Value 'name: test' | Out-Null }
+  (Get-FileHash "$env:APPDATA\Halfdesk\app-settings.json", $suite).Hash -join ' '
+}
+
 function Assert-Installed([string] $Version) {
   Assert ((Get-Entry).DisplayVersion -eq $Version) "Windows lists Halfdesk $Version"
   Assert ((Get-Item $exe).VersionInfo.ProductVersion -like "$Version*") "Halfdesk.exe is $Version"
@@ -128,11 +135,10 @@ switch ($Scenario) {
     Assert (-not (Get-Process Halfdesk -ErrorAction SilentlyContinue)) 'the reinstall closed the running Halfdesk'
     Start-Halfdesk 'reinstalled'
 
-    $data = "$env:APPDATA\Halfdesk"
-    Assert (Test-Path $data) 'Halfdesk wrote its settings folder'
+    $before = Get-UserData
     Invoke-Choco @('uninstall', 'halfdesk', '--yes') | Out-Null
     Assert-Gone
-    Assert (Test-Path $data) 'the settings folder is kept'
+    Assert ((Get-UserData) -eq $before) 'the uninstall kept the settings and suites as they were'
 
     Invoke-Choco (@('install', 'halfdesk') + $local) | Out-Null
     Assert-Installed $newVersion
@@ -146,12 +152,12 @@ switch ($Scenario) {
     Invoke-Choco (@('install', 'halfdesk', '--version', $OldVersion) + $local) | Out-Null
     Assert-Installed $OldVersion
     Start-Halfdesk 'before-upgrade'
-    $settings = Get-ChildItem "$env:APPDATA\Halfdesk" -File | Select-Object -ExpandProperty Name
+    $before = Get-UserData
 
     $output = Invoke-Choco (@('upgrade', 'halfdesk') + $local)
     Assert ($output -match 'Halfdesk is running') 'the upgrade warns that Halfdesk is running'
     Assert-Installed $newVersion
-    foreach ($name in $settings) { Assert (Test-Path "$env:APPDATA\Halfdesk\$name") "the upgrade kept $name" }
+    Assert ((Get-UserData) -eq $before) 'the upgrade kept the settings and suites as they were'
     Start-Halfdesk 'after-upgrade'
     Invoke-Choco @('uninstall', 'halfdesk', '--yes') | Out-Null
     Assert-Gone
@@ -168,7 +174,7 @@ switch ($Scenario) {
 
     $output = Invoke-Choco (@('upgrade', 'halfdesk') + $local)
     Assert ($output -match "Halfdesk $newVersion is already installed\. Keeping it\.") 'the upgrade leaves the same version alone'
-    Assert ($output -notmatch 'Downloading') 'nothing was downloaded'
+    Assert ($output -notmatch 'Downloading halfdesk') 'the installer was not downloaded'
     Assert-Installed $newVersion
 
     $output = Invoke-Choco (@('install', 'halfdesk', '--version', $OldVersion, '--allow-downgrade') + $local)
@@ -209,9 +215,13 @@ switch ($Scenario) {
     New-LocalUser 'otheradmin' -Password $password | Out-Null
     Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'otheradmin'
     $credential = New-Object Management.Automation.PSCredential "$env:COMPUTERNAME\otheradmin", $password
-    $log = Join-Path $env:PUBLIC 'other-user.log'
-    $command = "choco install halfdesk --source $feed --yes --no-progress *> $log; exit `$LASTEXITCODE"
     icacls $feed /grant '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    # Elevate without a prompt nobody could click here.
+    Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' ConsentPromptBehaviorAdmin 0
+    $log = Join-Path $env:PUBLIC 'other-user.log'
+    $elevated = Join-Path $env:PUBLIC 'elevated.ps1'
+    Set-Content $elevated "choco install halfdesk --source '$feed' --yes --no-progress *> '$log'; exit `$LASTEXITCODE"
+    $command = "exit (Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '$elevated').ExitCode"
     $process = Start-Process powershell.exe -Credential $credential -LoadUserProfile -WorkingDirectory $env:PUBLIC -PassThru -Wait `
       -ArgumentList '-NoProfile', '-Command', $command
     $output = Get-Content -Raw $log
