@@ -1,0 +1,85 @@
+name: Chocolatey package
+
+# Packs packaging/chocolatey and tries it on clean Windows runners. It publishes nothing and uses no secrets: the owner
+# submits the tested .nupkg by hand (packaging/chocolatey/README.md).
+on:
+  push:
+    paths:
+      - packaging/chocolatey/**
+      - .github/workflows/chocolatey.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    name: Pack and validate
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # Chocolatey's own extension: `choco pack` then runs the community repository's rules.
+      - name: Install Chocolatey's validation rules
+        run: |
+          choco install chocolatey-community-validation.extension --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Pack
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          choco pack packaging/chocolatey/halfdesk.nuspec --output-directory dist | Tee-Object -Variable lines
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($lines -match 'CPMR|CHCU') { Write-Output '::error::The validation rules flagged something above.'; exit 1 }
+
+      - name: Check every link in the nuspec
+        run: |
+          $text = Get-Content -Raw packaging/chocolatey/halfdesk.nuspec
+          # Until this folder is on main, its link is checked on this branch.
+          $text = $text.Replace('/halfdesk/tree/main/', "/halfdesk/tree/$env:GITHUB_REF_NAME/")
+          $links = [regex]::Matches($text, 'https://[^\s<>)\]]+').Value | Sort-Object -Unique
+          $bad = 0
+          foreach ($link in $links) {
+            $status = (Invoke-WebRequest $link -SkipHttpErrorCheck -MaximumRedirection 5).StatusCode
+            Write-Output "$status $link"
+            if ($status -ne 200) { $bad++ }
+          }
+          exit $bad
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: chocolatey-package
+          path: dist/*.nupkg
+          if-no-files-found: error
+
+  test:
+    name: ${{ matrix.scenario }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        scenario: [install, upgrade, self-updated, refused, other-user]
+        include:
+          # The oldest Windows that GitHub runs, closest to the Windows Server 2019 of Chocolatey's own test.
+          - os: windows-2022
+            scenario: install
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test
+        shell: powershell
+        run: ./packaging/chocolatey/test.ps1 -Scenario ${{ matrix.scenario }}
+
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-${{ matrix.scenario }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: ignore
