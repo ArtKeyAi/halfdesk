@@ -113,7 +113,7 @@ export const CHAT_METHODS: ToolEntry<OrchestratorApi>[] = [
   { method: 'keys.delete', description: `Deletes a stored key. ${MAY_ASK}` },
   {
     method: 'keys.keychain',
-    description: "Checks that the system keychain answers. A problem (on Linux, no keyring) means keys can't be saved, read or deleted, so suites that need them won't run, until the user installs or unlocks one.",
+    description: "Checks that the system keychain answers. A problem (on Linux, no keyring) means keys can't be saved, read or deleted, so suites that need them won't run, until the user installs or unlocks one. tryAgain asks to unlock a locked one again: only when the user says so.",
   },
   {
     method: 'company.get',

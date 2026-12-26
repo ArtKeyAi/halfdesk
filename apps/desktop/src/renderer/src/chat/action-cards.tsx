@@ -4,6 +4,7 @@ import { StatusDot } from '@halfdesk/ui';
 import { Input } from '@halfdesk/ui';
 import { LoadingButton, Spinner } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { KeychainNotice } from '@/environment/keychain-notice';
 import { cn } from '@halfdesk/ui';
 import { useChatActions } from './chat-context';
 import type { ChatPart } from './chat-log';
@@ -327,6 +328,7 @@ export function KeyCard({ part }: { part: Extract<ChatPart, { type: 'keyInput' }
       <p className="text-body text-fg-secondary">
         {`It goes straight to your system keychain${suite ? ` and is linked to ${suite.name}` : ''}. The agent never sees it, and it isn't kept in this chat.`}
       </p>
+      <KeychainNotice className="mt-3" />
       <form onSubmit={save} className="mt-4">
         <label htmlFor={fieldId} className="mb-1.5 block text-label text-fg [overflow-wrap:anywhere]">
           <span className="font-mono font-normal">{part.name}</span>

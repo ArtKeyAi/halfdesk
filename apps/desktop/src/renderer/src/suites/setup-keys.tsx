@@ -4,6 +4,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { Button, Combobox, Input, LoadingButton, Notice, plural, Spinner, type ComboboxOption } from '@halfdesk/ui';
 import { allNames, suiteNames, usesOf } from '@/environment/key-uses';
 import { call, errorMessage } from '@/lib/data';
+import { KeychainNotice } from '@/environment/keychain-notice';
 import { freeKeyName, keyNameFor } from './setup-schema';
 
 type SetupKey = SuiteSetup['keys'][number];
@@ -239,6 +240,7 @@ export function KeyLink({
                   )}
                 </div>
               )}
+              <KeychainNotice />
               <form onSubmit={save} className="flex flex-col gap-1.5">
                 <label htmlFor={fieldId} className="sr-only">
                   New value for {entry.name}

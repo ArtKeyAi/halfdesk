@@ -1,6 +1,7 @@
 import { delimiter, join } from 'node:path';
 import { NO_DECLARES } from '@halfdesk/suite';
 import { describe, expect, it } from 'vitest';
+import { secretService } from '../fixtures/secret-service';
 import { suiteLaunch, resolveMcpServers, sessionHooks } from './launch';
 
 const FOLDER = join('C:', 'pipes', 'demo');
@@ -52,6 +53,15 @@ describe('suiteLaunch', () => {
     const { launch, problems } = await suiteLaunch({ folder: FOLDER, declares, setup, keychain, base: { Path: 'C:\\Windows' } });
     expect(launch.env).toEqual({ API_KEY: 'value-a', PATH: `${join(FOLDER, 'bin')}${delimiter}C:\\Windows` });
     expect(problems).toEqual(["The key GONE_KEY uses MISSING, which isn't in the keychain."]);
+  });
+
+  it('with no keyring (Linux), leaves an optional key out and says why a required one is missing', async () => {
+    const key = (name: string, required: boolean) => ({ name, title: name, description: null, required });
+    const declares = { ...NO_DECLARES, keys: [key('API_KEY', true), key('OPTIONAL_KEY', false)] };
+    const setup = { version: 1 as const, values: {}, keys: { API_KEY: 'STORED_A', OPTIONAL_KEY: 'STORED_B' } };
+    const { launch, problems } = await suiteLaunch({ folder: FOLDER, declares, setup, keychain: secretService('none').keychain });
+    expect(launch.env).toEqual({});
+    expect(problems).toEqual([expect.stringMatching(/^The key API_KEY can't be read\. This computer has no password store \(keyring\) running/)]);
   });
 
   it('passes linked MCP needs under their names with the sign-in bearer, a bundled server over a link, and nothing skipped', async () => {

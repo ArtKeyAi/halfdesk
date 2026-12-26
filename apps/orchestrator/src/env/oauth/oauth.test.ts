@@ -6,6 +6,7 @@ import type { McpServer } from '@halfdesk/types';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { secretService } from '../../fixtures/secret-service';
 import type { Keychain } from '../../keychain';
 import { openSettings } from '../../settings';
 import { startOAuthServer, type FakeOAuthOptions, type FakeOAuthServer } from '../fixtures/oauth-server';
@@ -160,6 +161,12 @@ describe('MCP sign-in', () => {
     const fresh = await mcpAuth.authHeader('srv');
     expect(fresh).toMatch(/^Bearer \S+$/);
     expect(fresh).not.toBe(first);
+  });
+
+  it('with no keyring to keep the tokens in, says so before the browser opens', async () => {
+    const { mcpAuth, opened } = await setup({}, { keychain: secretService('none').keychain });
+    await expect(mcpAuth.handlers['mcp.signIn']({ id: 'srv' })).rejects.toThrow(/^This computer has no password store \(keyring\) running/);
+    expect(opened).toEqual([]);
   });
 
   it('signs out: the tokens leave the keychain', async () => {

@@ -73,6 +73,11 @@ export const BrowserStatus = z.object({
   paired: BrowserPairing.nullable(),
   /** The fallback: a connection code from the extension's page is saved in the keychain. */
   code: z.boolean(),
+  /**
+   * Linux with no keyring, or a locked one: the pairing is only in memory, so it lasts until Halfdesk closes, and the
+   * extension pairs again by itself after the next start. The setup says so.
+   */
+  unsaved: z.boolean(),
   /** The last test, or the last time a run couldn't reach the extension. */
   lastTest: BrowserTest.nullable(),
   state: BrowserState,

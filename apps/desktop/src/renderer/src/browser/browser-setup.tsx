@@ -3,6 +3,7 @@ import { Check, CircleAlert, Clock, Copy, ExternalLink, Plug } from 'lucide-reac
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { Button, cn, Input, LoadingButton, Notice, Tooltip, TooltipContent, TooltipTrigger } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { KeychainNotice } from '@/environment/keychain-notice';
 import { StatusMark } from '@/suites/status-mark';
 import type { Mark } from '@/suites/describe';
 import { platform } from '@/lib/api';
@@ -258,8 +259,11 @@ export function BrowserSteps({ browser, suiteId, suiteName, primary = true, show
       </ol>
       )}
 
-      {(showCode || showProfile) && (
+      {(showCode || showProfile || (status.unsaved && installed)) && (
         <div ref={footRef} className="mt-4 flex flex-col gap-3">
+          {status.unsaved && installed && (
+            <Notice>This computer has no unlocked password store (keyring), so this pairing isn’t saved. It lasts until Halfdesk closes, then your browser pairs again by itself.</Notice>
+          )}
           {showCode && (
             <CodeFallback
               saved={status.code}
@@ -472,7 +476,7 @@ function CodeFallback({
         Open the extension’s page
       </LoadingButton>
       <CodeForm primary={primary} saving={busy === 'save'} onSave={onSave} onCancel={() => onOpen(false)} />
-      {error && <Notice tone="failed">{error}</Notice>}
+      <KeychainNotice error={error} />
     </div>
   );
 }

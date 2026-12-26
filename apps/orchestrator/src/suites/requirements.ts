@@ -7,6 +7,7 @@ import { AGENT_PROGRAMS, RpcError, ToolId, type AgentId, type BrowserState, type
 import type { ServiceContext } from '../context';
 import { transportKeys } from '../env/mcp-test';
 import { checkTools } from '../env/tools';
+import { readKey } from '../keychain';
 import { readOnboarding } from '../services/store';
 import { findPackages, type PackageState } from './deps';
 import { bundledKeys } from './launch';
@@ -42,6 +43,8 @@ export interface RequirementsInput {
   setup: SetupFile;
   /** Stored key names whose value is really in the keychain. */
   storedKeys: string[];
+  /** Stored key names the keychain couldn't read now (Linux: no keyring, or a locked one). They count as not connected. */
+  unreadableKeys?: string[];
   servers: SharedServerState[];
   checkTool(name: string): ToolState;
   fileExists(path: string): boolean;
@@ -83,7 +86,7 @@ type Base = Pick<RequirementItem, 'id' | 'kind' | 'name' | 'title' | 'why' | 're
 
 /** Every requirement, met or not, in onboarding's order: MCP servers, keys, setup fields, tools, then files and dependencies. */
 export function checkRequirements(input: RequirementsInput): RequirementItem[] {
-  const { declares, setup, storedKeys, servers, sourceHas = () => false, agentsInstalled = false } = input;
+  const { declares, setup, storedKeys, unreadableKeys = [], servers, sourceHas = () => false, agentsInstalled = false } = input;
   const skipped = new Set(setup.skip ?? []);
   const items: RequirementItem[] = [];
   /** `again`: a met item the source project has offers to import it again; it stays met. */
@@ -137,7 +140,7 @@ export function checkRequirements(input: RequirementsInput): RequirementItem[] {
   for (const key of declares.keys) {
     const id = `key:${key.name}`;
     const bound = boundKey(setup, key.name);
-    const detail = !bound ? 'Not linked' : storedKeys.includes(bound) ? null : `${bound} isn't in the keychain`;
+    const detail = !bound ? 'Not linked' : storedKeys.includes(bound) ? null : unreadableKeys.includes(bound) ? `${bound} can't be read from the keychain` : `${bound} isn't in the keychain`;
     const fixes: RequirementFix[] = [];
     if (key.name !== bound && storedKeys.includes(key.name)) fixes.push(fix('useShared', `Use the stored key ${key.name}`, key.name));
     if (sourceHas(id)) fixes.push(IMPORT_SOURCE);
@@ -346,7 +349,12 @@ export async function requirementsInput(context: ServiceContext, suiteId: string
   // Only the keys this suite reads are looked up: a name in the settings may have lost its value.
   const relevant = new Set<string>([...declares.keys.map((key) => boundKey(setup, key.name)).filter((name): name is string => name !== null), ...linked.flatMap(serverKeys)]);
   const really = new Map<string, boolean>();
-  for (const name of relevant) really.set(name, listed.includes(name) && (await context.keychain.get(name)) !== null);
+  const unreadable: string[] = [];
+  for (const name of relevant) {
+    const { value, problem } = listed.includes(name) ? await readKey(context.keychain, name) : { value: null, problem: null };
+    really.set(name, value !== null);
+    if (problem) unreadable.push(name);
+  }
   const stored = (name: string) => really.get(name) ?? listed.includes(name);
   const servers = await Promise.all(
     settings.mcpServers.map(async (server): Promise<SharedServerState> => ({
@@ -363,6 +371,7 @@ export async function requirementsInput(context: ServiceContext, suiteId: string
     declares,
     setup,
     storedKeys: listed.filter(stored),
+    unreadableKeys: unreadable,
     servers,
     checkTool: await toolStates(context, declares.requirements.tools),
     fileExists: (path) => existsSync(join(folder, ...path.split('/'))),

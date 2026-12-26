@@ -171,8 +171,12 @@ export const orchestratorApi = {
     result: KeyInfo,
   },
   'keys.delete': { params: z.object({ name: KeyName }), result: none },
-  /** Whether the system keychain answers. `problem` says why not (on Linux, no keyring): keys can't be saved or read. */
-  'keys.keychain': { params: none, result: z.object({ problem: z.string().nullable() }) },
+  /**
+   * Whether the system keychain answers. `problem` says why not: keys can't be saved or read. On Linux (no keyring, or a
+   * locked one) it's one plain sentence with what to do, and `detail` is the system's own words. `tryAgain`: the person
+   * asked, so a locked keyring's prompt may show again.
+   */
+  'keys.keychain': { params: z.object({ tryAgain: z.boolean().optional() }), result: z.object({ problem: z.string().nullable(), detail: z.string().nullable() }) },
 
   'company.get': { params: none, result: CompanyBasics },
   'company.set': { params: CompanyBasics, result: CompanyBasics },

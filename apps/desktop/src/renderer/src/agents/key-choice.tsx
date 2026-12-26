@@ -2,6 +2,7 @@ import { KeyName, type KeyInfo } from '@halfdesk/types';
 import { useEffect, useState } from 'react';
 import { Field, Input, Notice, Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue, Spinner, useInstant } from '@halfdesk/ui';
 import { call, errorMessage } from '@/lib/data';
+import { KeychainNotice } from '@/environment/keychain-notice';
 
 const NEW_KEY = '__new__';
 const NO_KEY = '__none__';
@@ -117,6 +118,7 @@ export function KeyFields({
       </Field>
       {state.adding && (
         <div className="appear flex flex-col gap-3">
+          <KeychainNotice />
           <Field id={`${id}-name`} label="Key name" error={state.nameError}>
             <Input
               id={`${id}-name`}

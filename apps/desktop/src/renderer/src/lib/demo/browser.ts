@@ -45,6 +45,7 @@ export function browserDemo(context: DemoContext): Record<string, Handler> {
       extension: paired !== null,
       paired,
       code,
+      unsaved: worst,
       lastTest,
       state,
       install: { storeUrl: null, storeWaiting: false, folder, extensionsPage: extensionsPage(inUse()) },

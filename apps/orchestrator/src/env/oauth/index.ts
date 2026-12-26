@@ -15,7 +15,7 @@ import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { LATEST_PROTOCOL_VERSION } from '@modelcontextprotocol/sdk/types.js';
 import { version } from '../../../package.json';
 import type { HandlerGroup } from '../../handlers';
-import type { Keychain } from '../../keychain';
+import { KeychainError, type Keychain } from '../../keychain';
 import type { SettingsStore } from '../../settings';
 import { openLoopback, type Loopback } from './loopback';
 import { deleteSignIn, readSignIn, writeSignIn, type SignIn } from './store';
@@ -145,6 +145,7 @@ export function createMcpAuth(deps: McpAuthDeps): McpAuth {
 
   function startError(error: unknown, url: string, name: string, secrets: (string | undefined)[]): Error {
     const message = errorMessage(error);
+    if (error instanceof KeychainError) return error;
     if (message === NO_SIGN_IN || message.startsWith('Incompatible auth server')) return new Error(NO_SIGN_IN);
     // A registration the server refuses (a known OAuth error) is the same cut line.
     if (error instanceof OAuthError && !(error instanceof ServerError)) return new Error(NO_SIGN_IN);
@@ -236,6 +237,9 @@ export function createMcpAuth(deps: McpAuthDeps): McpAuth {
 
     const stopped = () => new Error(`The sign-in to ${name} was stopped.`);
     try {
+      // With no keyring to keep the sign-in in (Linux), say so before the browser opens, not after they signed in.
+      await keychain.tryAgain?.();
+      await readSignIn(keychain, id);
       session.discovery = await discover(url);
       if (done) throw stopped();
       loopback = await openLoopback(state, onCallback);

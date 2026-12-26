@@ -25,6 +25,7 @@ import { ManualServerDialog } from '@/environment/manual-server-dialog';
 import { RegistryDialog } from '@/environment/registry-dialog';
 import { platform } from '@/lib/api';
 import { call, errorMessage } from '@/lib/data';
+import { KeychainNotice } from '@/environment/keychain-notice';
 import { useMayFocus } from '@/lib/may-focus';
 import { useHotkey } from '@/lib/use-hotkey';
 import { SetupForm } from '@/suites/setup-form';
@@ -1564,7 +1565,7 @@ function TokenField({
       <p className="text-caption text-fg-tertiary [overflow-wrap:anywhere]">
         It goes straight to your keychain as <span className="font-mono">{keyName}</span>. Agents get it only while a run is going.
       </p>
-      {error && <Notice tone="failed">{error}</Notice>}
+      <KeychainNotice error={error} />
     </form>
   );
 }

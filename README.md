@@ -277,8 +277,8 @@ Halfdesk updates itself. To check at once: **Settings → Updates → Check now*
 - **The tray.** Closing the window keeps Halfdesk running in the tray, so schedules still fire. Plain GNOME (Fedora,
   Debian) shows no tray icons: open Halfdesk again from the app menu, and quit from its Settings. The AppIndicator
   extension adds the tray icon; Ubuntu ships it.
-- **Keys** are stored in your system keyring (GNOME Keyring or KWallet). Without one, keys can't be saved, and the
-  Keys page says so.
+- **Keys** are stored in your system keyring (GNOME Keyring or KWallet). Without one, keys can't be saved, and
+  Halfdesk says so wherever you'd type one. What needs no key still works, your browser included.
 
 </details>
 
