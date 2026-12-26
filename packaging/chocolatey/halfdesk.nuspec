@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>halfdesk</id>
+    <version>0.1.6</version>
+    <packageSourceUrl>https://github.com/ArtKeyAi/halfdesk/tree/main/packaging/chocolatey</packageSourceUrl>
+    <owners>ArtKey AI</owners>
+    <title>Halfdesk</title>
+    <authors>ArtKey AI</authors>
+    <projectUrl>https://halfdesk.io</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/ArtKeyAi/halfdesk@v0.1.6/apps/desktop/build/icons/256x256.png</iconUrl>
+    <copyright>© 2026 ArtKey AI</copyright>
+    <licenseUrl>https://github.com/ArtKeyAi/halfdesk/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/ArtKeyAi/halfdesk</projectSourceUrl>
+    <docsUrl>https://halfdesk.io/docs</docsUrl>
+    <mailingListUrl>https://github.com/ArtKeyAi/halfdesk/discussions</mailingListUrl>
+    <bugTrackerUrl>https://github.com/ArtKeyAi/halfdesk/issues</bugTrackerUrl>
+    <tags>halfdesk ai agents workflow automation desktop open-source foss</tags>
+    <summary>Turns your AI workflows into real software apps on your own computer.</summary>
+    <description><![CDATA[Halfdesk is a free, open-source desktop app. It turns your AI workflows into real software apps, called AI Suites, with their own pages, records and buttons.
+
+## Features
+
+- Import a workflow from a folder, a GitHub repo, a plugin or a single skill.
+- One click has your agent build the workflow a dashboard for its field: tables, charts, previews and buttons.
+- Schedule a suite daily or weekly. It runs from the tray.
+- Pin a suite to your desktop and open it like its own app.
+- Your suites are plain folders in open formats.
+
+## What you need
+
+- 64-bit Windows 10 or later.
+- An AI for the suites to run on. Halfdesk runs on the AI plan you already pay for: your own Claude Code, Antigravity or Codex, signed in by you, or your own API key. You can also connect OpenRouter, any OpenAI-compatible service, or a model on your own computer. This package installs none of these, and Halfdesk sells no AI credits.
+
+## Notes
+
+- **It installs for one user.** Halfdesk goes into `%LOCALAPPDATA%\Programs\halfdesk` of the account that runs `choco`. Install it while signed in to Windows as the person who will use it. If you elevate with a different person's administrator account, the package stops before it installs anything, and it does the same under the SYSTEM account. In that case, use the installer from [halfdesk.io/download](https://halfdesk.io/download), which needs no administrator.
+- **It updates itself.** Halfdesk checks for a new version and asks before it downloads one, so it can be newer than this package. The package then keeps the installed version, unless you use `--force`. To leave updates to the app, run `choco pin add --name=halfdesk`.
+- **Quit Halfdesk before you upgrade or uninstall it.** The installer closes a running Halfdesk, and any run in progress stops.
+- **It starts when you sign in to Windows** and waits in the tray, so schedules run on time. You can turn this off in Halfdesk's Settings.
+- **Uninstalling keeps your data.** Your suites stay in `%USERPROFILE%\Halfdesk` and your settings in `%APPDATA%\Halfdesk`.
+]]></description>
+    <releaseNotes>https://halfdesk.io/changelog</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
