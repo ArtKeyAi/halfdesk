@@ -1,5 +1,6 @@
 import { NO_SECRETS, type Secrets } from '@halfdesk/host';
 import type { ServiceContext } from '../context';
+import type { Keychain } from '../keychain';
 import { readPinned } from '../suites/safety';
 import { readSetup } from '../suites/setup';
 
@@ -14,6 +15,11 @@ import { readSetup } from '../suites/setup';
 const MIN_LENGTH = 8;
 /** Key changes send no event, so the values are read again after this long. */
 const TTL_MS = 30_000;
+/** A key that couldn't be read is tried again sooner: a run may get its value as soon as the keyring is unlocked. */
+const RETRY_MS = 2_000;
+
+/** Each key's value when it was last read: still hidden when the keychain can't be read now (a keyring locked mid-run). */
+const lastRead = new WeakMap<Keychain, Map<string, string>>();
 
 /**
  * The stored keys' values, cached for the whole app. Each suite's secrets name a value by the declared key it's bound
@@ -21,23 +27,41 @@ const TTL_MS = 30_000;
  * also hold its provider's key in its environment.
  */
 export function createSecrets(context: ServiceContext, now: () => number = Date.now) {
-  let cache: { at: number; keys: string; values: Promise<Map<string, string>> } | null = null;
+  let cache: { at: number; ttl: number; keys: string; values: Promise<Map<string, string>> } | null = null;
   const plainCache = new Map<string, { at: number; names: Promise<Set<string>> }>();
 
   function stored(): Promise<Map<string, string>> {
     // A key stored, changed or deleted since the last read is read again at once, not after the TTL.
     const keys = context.settings.get().keys.map((key) => `${key.name}@${key.updatedAt}`).join('|');
-    if (!cache || cache.keys !== keys || now() - cache.at > TTL_MS) {
-      const names = context.settings.get().keys.map((key) => key.name);
-      const values = Promise.all(names.map(async (name) => [name, await context.keychain.get(name).catch(() => null)] as const)).then(
-        (entries) => new Map(entries.filter((entry): entry is readonly [string, string] => typeof entry[1] === 'string' && entry[1].length >= MIN_LENGTH)),
-      );
-      cache = { at: now(), keys, values };
-      values.catch(() => {
-        cache = null;
+    if (!cache || cache.keys !== keys || now() - cache.at > cache.ttl) {
+      const reading = read();
+      const next = { at: now(), ttl: TTL_MS, keys, values: reading.then(({ values }) => values) };
+      void reading.then(({ failed }) => {
+        if (failed) next.ttl = RETRY_MS;
       });
+      cache = next;
     }
     return cache.values;
+  }
+
+  async function read(): Promise<{ values: Map<string, string>; failed: boolean }> {
+    let failed = false;
+    const names = context.settings.get().keys.map((key) => key.name);
+    const known = lastRead.get(context.keychain) ?? new Map<string, string>();
+    lastRead.set(context.keychain, known);
+    for (const name of known.keys()) if (!names.includes(name)) known.delete(name);
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const value = await context.keychain.get(name);
+          if (value) known.set(name, value);
+          else known.delete(name);
+        } catch {
+          failed = true;
+        }
+      }),
+    );
+    return { values: new Map([...known].filter(([, value]) => value.length >= MIN_LENGTH)), failed };
   }
 
   /** The suite's declared keys marked `secret: false`, but none a pinned reservation still holds. */
