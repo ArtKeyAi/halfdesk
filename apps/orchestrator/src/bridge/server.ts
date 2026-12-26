@@ -89,7 +89,7 @@ export async function createBridge({ log = () => {} }: BridgeOptions = {}): Prom
     if (req.headers.origin || !/^(127\.0\.0\.1|localhost):\d+$/.test(req.headers.host ?? '')) return plain(res, 403, 'Forbidden');
     const token = bearer(req.headers.authorization);
     const entry = token ? sessions.get(token) : undefined;
-    // 403, not 401: MCP clients that support OAuth may answer a 401 by starting a sign-in for this server (untested).
+    // 403, not 401: MCP clients that support OAuth may answer a 401 by starting a sign-in for this server.
     if (!entry) return plain(res, 403, 'This session has no access to the app.');
     if (req.method !== 'POST') return plain(res, 405, 'Method not allowed', { allow: 'POST' });
 
