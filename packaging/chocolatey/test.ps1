@@ -5,7 +5,7 @@
 #>
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('install', 'upgrade', 'self-updated', 'refused', 'other-user', 'system')]
+  [ValidateSet('install', 'reinstall', 'upgrade', 'self-updated', 'refused', 'other-user', 'system')]
   [string] $Scenario,
 
   # A release older than the package, to upgrade from.
@@ -130,11 +130,6 @@ switch ($Scenario) {
     Assert ([bool]($rules | Where-Object { $_.IdentityReference -eq $me -and $_.FileSystemRights -eq 'FullControl' })) 'the account itself has full control of Halfdesk.exe'
     Start-Halfdesk 'installed'
 
-    Invoke-Choco (@('install', 'halfdesk', '--force') + $local) | Out-Null
-    Assert-Installed $newVersion
-    Assert (-not (Get-Process Halfdesk -ErrorAction SilentlyContinue)) 'the reinstall closed the running Halfdesk'
-    Start-Halfdesk 'reinstalled'
-
     $before = Get-UserData
     Invoke-Choco @('uninstall', 'halfdesk', '--yes') | Out-Null
     Assert-Gone
@@ -142,6 +137,18 @@ switch ($Scenario) {
 
     Invoke-Choco (@('install', 'halfdesk') + $local) | Out-Null
     Assert-Installed $newVersion
+    Invoke-Choco @('uninstall', 'halfdesk', '--yes') | Out-Null
+    Assert-Gone
+  }
+
+  'reinstall' {
+    New-TestPackage
+    Invoke-Choco (@('install', 'halfdesk') + $local) | Out-Null
+    Start-Halfdesk 'before-reinstall'
+    Invoke-Choco (@('install', 'halfdesk', '--force') + $local) | Out-Null
+    Assert-Installed $newVersion
+    Assert (-not (Get-Process Halfdesk -ErrorAction SilentlyContinue)) 'the reinstall closed the running Halfdesk'
+    Start-Halfdesk 'reinstalled'
     Invoke-Choco @('uninstall', 'halfdesk', '--yes') | Out-Null
     Assert-Gone
   }
