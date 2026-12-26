@@ -5,7 +5,7 @@
 #>
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet('install', 'upgrade', 'self-updated', 'refused', 'other-user')]
+  [ValidateSet('install', 'upgrade', 'self-updated', 'refused', 'other-user', 'system')]
   [string] $Scenario,
 
   # A release older than the package, to upgrade from.
@@ -229,6 +229,24 @@ switch ($Scenario) {
     Assert ($process.ExitCode -ne 0) 'the install fails'
     Assert ($output -match 'not as the person signed in to Windows') 'the error says why'
     Assert (-not (Test-Path "$env:SystemDrive\Users\otheradmin\AppData\Local\Programs\halfdesk")) "nothing went into the other administrator's profile"
+    Assert-Gone
+  }
+
+  'system' {
+    New-TestPackage
+    $log = Join-Path $env:PUBLIC 'system.log'
+    $script = Join-Path $env:PUBLIC 'system.ps1'
+    Set-Content $script "choco install halfdesk --source '$feed' --yes --no-progress *> '$log'; exit `$LASTEXITCODE"
+    $action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -ExecutionPolicy Bypass -File $script"
+    Register-ScheduledTask 'halfdesk-system' -Action $action -User 'NT AUTHORITY\SYSTEM' -RunLevel Highest | Out-Null
+    Start-ScheduledTask 'halfdesk-system'
+    do { Start-Sleep -Seconds 3 } while ((Get-ScheduledTask 'halfdesk-system').State -eq 'Running')
+    $output = Get-Content -Raw $log
+    $output | Out-Host
+    Assert ((Get-ScheduledTaskInfo 'halfdesk-system').LastTaskResult -ne 0) 'the install fails'
+    Assert ($output -match 'Hashes match') 'the installer was downloaded and checked first'
+    Assert ($output -match 'running as the SYSTEM account') 'the error says why'
+    Assert (-not (Test-Path "$env:SystemRoot\System32\config\systemprofile\AppData\Local\Programs\halfdesk")) "nothing went into SYSTEM's profile"
     Assert-Gone
   }
 }

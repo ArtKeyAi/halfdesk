@@ -36,7 +36,7 @@ jobs:
           choco pack packaging/chocolatey/halfdesk.nuspec --output-directory dist | Tee-Object -Variable lines
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # A note needs no change. CPMR0068 always shows: ArtKey AI is both the software's author and the maintainer.
-          if ($lines -match 'CPMR' -notmatch '^\s*NOTE:') { Write-Output '::error::The validation rules flagged something above.'; exit 1 }
+          if ($lines -cmatch 'CPMR' -notmatch '^\s*NOTE:') { Write-Output '::error::The validation rules flagged something above.'; exit 1 }
 
       - name: Check every link in the nuspec
         run: |
@@ -66,7 +66,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025]
-        scenario: [install, upgrade, self-updated, refused, other-user]
+        scenario: [install, upgrade, self-updated, refused, other-user, system]
         include:
           # The oldest Windows that GitHub runs, closest to the Windows Server 2019 of Chocolatey's own test.
           - os: windows-2022

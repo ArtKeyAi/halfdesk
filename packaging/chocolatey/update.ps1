@@ -34,9 +34,10 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') {
 }
 
 $name = "Halfdesk-Setup-$Version-x64.exe"
+$url = "$releases/download/v$Version/$name"
 $installer = Join-Path ([IO.Path]::GetTempPath()) $name
-Write-Host "Downloading $releases/download/v$Version/$name"
-Invoke-WebRequest "$releases/download/v$Version/$name" -OutFile $installer -UseBasicParsing
+Write-Host "Downloading $url"
+Invoke-WebRequest $url -OutFile $installer -UseBasicParsing
 try {
   $signature = Get-AuthenticodeSignature -LiteralPath $installer
   if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=ArtKey Ai LLC,') {
@@ -66,7 +67,7 @@ function Update-File([string] $Path, [hashtable] $Values, [bool] $Bom) {
 
 Update-File 'halfdesk.nuspec' @{ '(?<=<version>)[^<]+' = $Version } $false
 Update-File 'tools\chocolateyInstall.ps1' @{
-  "(?<=\`$version = ')[^']+"      = $Version
+  "(?<=url64bit       = ')[^']+" = $url
   "(?<=checksum64     = ')[^']+" = $hash
 } $true
 

@@ -28,10 +28,14 @@ and push the same version again.
 
 - **One user.** The installer is per-user, and `choco` usually runs as administrator. For someone who is an
   administrator themselves, that is still their own profile. If a standard user elevates with another person's account,
-  the install script stops, because Halfdesk would land in that person's profile.
+  the install script stops, because Halfdesk would land in that person's profile. It stops
+  under the SYSTEM account too, which scheduled `choco upgrade all` jobs often use.
 - **Self-updating.** Halfdesk updates itself, so it can be newer than the package. The install script then keeps the
   installed version, unless `--force` is used.
 - **Uninstall** waits for the uninstaller's second process, and leaves the user's suites and settings in place.
+
+Keep web addresses other than the installer's out of the scripts. Chocolatey's scanner counts every one as a download, and
+holds the package for a manual check when it finds fewer files than addresses.
 
 ## The 200 MB limit
 
