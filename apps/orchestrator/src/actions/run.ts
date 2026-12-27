@@ -106,13 +106,13 @@ async function invoke(kit: RunKit, record: RunRecord, state: Live, first: Suite,
   effective = await effectiveForRun(kit, record, suite);
   if (effective.changedActions.has(name)) return refused(ACTION_CHANGED);
 
-  const secrets = await kit.secrets.forSuite(record.suiteId);
+  const secrets = await kit.secrets.live(record.suiteId);
   // Manual's card, only for an agent's call (your answer 3). Your own click never asks; Accept edits and Auto don't either.
   if (call.byAgent && pass !== 'approved' && record.mode === 'manual') {
     const what = action.mcp ? `${action.mcp.tool} · ${action.mcp.server}` : [action.run, ...renderArgs(action.args, inputs, fields)].join(' ');
-    const card = { title: scrub(`Run ${action.title}`, secrets).slice(0, 300), detail: scrub(what, secrets).slice(0, 300) };
+    const card = { title: scrub(`Run ${action.title}`, secrets()).slice(0, 300), detail: scrub(what, secrets()).slice(0, 300) };
     if (approvesAll(record)) {
-      noteAllowed(kit, record, { requestId: `${stepId}:${randomUUID().slice(0, 8)}`, target, ...card }, secrets);
+      noteAllowed(kit, record, { requestId: `${stepId}:${randomUUID().slice(0, 8)}`, target, ...card }, secrets());
     } else {
       const answer = await askCard(kit, record, state, { type: 'permission', stepId, toolName: 'action', kind: 'execute', ...card, paths: action.run ? [action.run] : [] });
       if (answer === 'stopped') return stopped;
@@ -125,10 +125,10 @@ async function invoke(kit: RunKit, record: RunRecord, state: Live, first: Suite,
     try {
       // With the run, the proxy passes the tool's own gate there too.
       const result = await callUpstreamTool(kit.context, record.suiteId, action.mcp.server, action.mcp.tool, renderValue(action.mcp.args, inputs, fields) as Record<string, unknown>, record.id);
-      const { output, error } = toolOutput(scrub(result, secrets));
+      const { output, error } = toolOutput(scrub(result, secrets()));
       return error ? { status: 'failed', summary: null, output: null, error } : { status: 'ok', summary: null, output, error: null };
     } catch (error) {
-      return { status: 'failed', summary: null, output: null, error: scrub((error as Error).message, secrets) };
+      return { status: 'failed', summary: null, output: null, error: scrub((error as Error).message, secrets()) };
     }
   }
   // Only its own reserved keys, and only once its gate is cleared; never another holder's.
@@ -153,7 +153,7 @@ async function runTrackedScript(
   item: SuiteEntry,
   action: SuiteAction,
   call: Invocation,
-  options: { withheld: string[]; secrets: Secrets },
+  options: { withheld: string[]; secrets: () => Secrets },
 ): Promise<ActionCallResult> {
   const { secrets } = options;
   const { stepId } = call;

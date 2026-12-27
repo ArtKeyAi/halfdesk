@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseUsageLimit, type AgentSession } from '@halfdesk/agents';
+import { NO_SECRETS, type Secrets } from '@halfdesk/host';
 import { BROWSER_SERVER, loadSuite, type Suite } from '@halfdesk/suite';
 import {
   AGENT_PROGRAMS,
@@ -30,9 +31,11 @@ import {
   type SuiteDetail,
   type Suggestion,
 } from '@halfdesk/types';
+import { scrubEvents } from '../agents/scrub-events';
 import { allowedFor, levelFor, remember } from '../ask';
 import { allowBridgeTools, allowTools, isBridgeTool, type BridgeAccess, type BridgeTool } from '../bridge';
 import { HOST_ORIGIN, type CallOrigin, type ServiceContext } from '../context';
+import { createSecrets } from '../dashboards/secrets';
 import type { HandlerGroup } from '../handlers';
 import { openProxy, type McpProxy } from '../mcp-proxy';
 import type { Work } from '../routing';
@@ -176,6 +179,7 @@ export function createChatService(
   { now = Date.now, idleCloseMs = IDLE_CLOSE_MS }: ChatServiceOptions = {},
 ): HandlerGroup<ChatMethods> & { closeAll(): Promise<void> } {
   const { registry } = context;
+  const secrets = createSecrets(context);
   const chats = new Map<ChatId, Promise<Chat>>();
   /** Edit jobs the chats started, until they end: a job that parks a review shows its card in the chat that asked. */
   const jobChats = new Map<string, ChatId>();
@@ -541,6 +545,8 @@ export function createChatService(
     const cwd = suite ? await realpath(suite.folder) : join(context.dataDir, 'chat');
     await mkdir(cwd, { recursive: true });
     const { launch, setup, proxy } = await suiteParts(chat, suite, cwd);
+    // A suite's agent gets its keys: their values never reach the chat or its file. The app chat's agent gets none.
+    const hidden = suite ? await secrets.known(suite.id) : () => NO_SECRETS;
 
     const tools = chatTools(hooks(chat));
     const access = (await context.bridge()).open({ label: `chat:${chat.id}`, tools });
@@ -583,7 +589,7 @@ export function createChatService(
         void saveMeta(chat);
       }
       const intro = resumed ? null : preamble(suite, setup, promptContextFor(context.dataDir, suite ? cwd : null), context.settings.get().company);
-      return attach(chat, { agentId, session, access, proxy, tools, mode, intro, model: modelKey(route) });
+      return attach(chat, { agentId, session, access, proxy, tools, mode, intro, model: modelKey(route) }, hidden);
     } catch (error) {
       access.close();
       await proxy?.close();
@@ -591,12 +597,13 @@ export function createChatService(
     }
   }
 
-  function attach(chat: Chat, parts: Pick<Live, 'agentId' | 'session' | 'access' | 'proxy' | 'tools' | 'mode' | 'intro' | 'model'>): Live {
+  function attach(chat: Chat, parts: Pick<Live, 'agentId' | 'session' | 'access' | 'proxy' | 'tools' | 'mode' | 'intro' | 'model'>, hidden: () => Secrets): Live {
     const { session, tools } = parts;
     const live: Live = { ...parts, idle: null, answered: new Set(), closing: false, prefix: randomUUID().slice(0, 8), allowed: [] };
     chat.live = live;
     // Ours first: the first listener gets the events the session queued before anyone listened.
-    session.onEvent((event) => onEvent(chat, live, event));
+    const clean = scrubEvents(hidden);
+    session.onEvent((event) => clean.push(event).forEach((shown) => onEvent(chat, live, shown)));
     allowBridgeTools(session, tools);
     allowTools(session, (toolName) => ownBrowserTool(live, toolName));
     return live;

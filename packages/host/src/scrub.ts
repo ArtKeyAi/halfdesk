@@ -25,3 +25,53 @@ export function scrub<T>(value: T, secrets: Secrets): T {
   };
   return walk(value) as T;
 }
+
+/** Where a value may have begun that the text ends in the middle of; the text's end when nowhere. */
+function unfinished(text: string, secrets: Secrets, from: number): number {
+  let start = text.length;
+  for (const { value } of secrets) {
+    for (let at = Math.max(from, text.length - value.length + 1); at < start; at++) if (value.startsWith(text.slice(at))) start = at;
+  }
+  return start;
+}
+
+/**
+ * `scrub` for text that arrives in pieces, so a value split over them is hidden too. `push` gives back what can be shown
+ * or written now: everything, except an end that may be the start of a value, which waits for the next piece. `rest`
+ * gives that end once nothing more comes. `secrets` is read at each piece: a key may be connected meanwhile.
+ */
+export function scrubStream(secrets: () => Secrets): { push(piece: string): string; rest(): string } {
+  let held = '';
+  return {
+    push(piece) {
+      const text = held + piece;
+      const values = secrets();
+      const longest = values[0]?.value.length ?? 0;
+      const next = values.map(({ value }) => text.indexOf(value));
+      let out = '';
+      let from = 0;
+      for (;;) {
+        // The next whole value, the longest one there (they come longest first).
+        let first = -1;
+        for (const [index, { value }] of values.entries()) {
+          if (next[index]! >= 0 && next[index]! < from) next[index] = text.indexOf(value, from);
+          if (next[index]! >= 0 && (first < 0 || next[index]! < next[first]!)) first = index;
+        }
+        const at = first < 0 ? text.length : next[first]!;
+        // Only the end can hold an unfinished one, and a longer value may still begin where a shorter one is whole.
+        const begun = text.length - at < longest ? unfinished(text, values, from) : text.length;
+        if (first < 0 || begun <= at) {
+          held = text.slice(begun);
+          return out + text.slice(from, begun);
+        }
+        out += text.slice(from, at) + values[first]!.label;
+        from = at + values[first]!.value.length;
+      }
+    },
+    rest() {
+      const end = scrubText(held, secrets());
+      held = '';
+      return end;
+    },
+  };
+}

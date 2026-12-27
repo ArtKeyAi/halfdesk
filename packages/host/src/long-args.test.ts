@@ -29,6 +29,7 @@ async function run(name: string, text: string, args: string[], logFile = join(ro
     env: scriptEnv({ folder, keys: {}, hasBin: false }),
     logFile,
     signal: new AbortController().signal,
+    secrets: () => [],
   });
   return { ...result, lines: () => readFileSync(logFile, 'utf8').split(/\r?\n/).filter(Boolean) };
 }

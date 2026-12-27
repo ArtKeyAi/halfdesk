@@ -103,7 +103,7 @@ export async function executeAction({
       logFile: join(dir, 'log.txt'),
       timeoutSeconds: action.timeoutSeconds,
       signal: new AbortController().signal,
-      secrets: keys.secrets,
+      secrets: () => keys.secrets,
     });
     if (result.status === 'ok') {
       // Applied only on success, each checked again, as the app does; what doesn't fit is left out or skipped, and said.
