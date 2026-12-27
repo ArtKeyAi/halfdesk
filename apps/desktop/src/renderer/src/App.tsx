@@ -25,7 +25,8 @@ import { DevLinkConfirm } from '@/suites/dev-link';
 import { SchedulesPage } from '@/schedules/schedules-page';
 import { SettingsPage } from '@/settings/settings-page';
 import { hideWelcome, rememberWelcome, seenWelcome, welcomeHidden } from '@/welcome/prefs';
-import { isSetUp, useSetup } from '@/welcome/use-setup';
+import { isSetUp, startPage } from '@/welcome/setup';
+import { useSetup } from '@/welcome/use-setup';
 import { forgetWaiting, keepWaiting } from '@/welcome/waiting';
 import { WelcomePage } from '@/welcome/welcome-page';
 
@@ -166,15 +167,16 @@ export function App() {
     }
   }, [column]);
 
-  // Later runs open on the Welcome page while no default agent is set; on Agents once the user hid Getting started.
+  // Later runs open on the page `startPage` gives, once it's known.
   const routed = useRef(firstRun);
   useEffect(() => {
     if (firstRun) rememberWelcome();
   }, [firstRun]);
   useEffect(() => {
-    if (routed.current || setup === null) return;
+    const start = setup && startPage(setup, welcomeOff);
+    if (routed.current || !start) return;
     routed.current = true;
-    if (!navigated.current && setup.agent === null) setPage(welcomeOff ? 'agents' : 'welcome');
+    if (!navigated.current) setPage(start);
   }, [setup]);
   const showWelcome = page === 'welcome' || (setup !== null && !isSetUp(setup) && !welcomeOff);
 
