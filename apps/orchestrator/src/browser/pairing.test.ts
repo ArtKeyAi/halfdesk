@@ -7,7 +7,7 @@ import { BROWSER_EXTENSION_DEV_ID, defaultExtensionId } from '@halfdesk/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context';
 import { secretService } from '../fixtures/secret-service';
-import type { Keychain } from '../keychain';
+import { rememberKeys, type Keychain } from '../keychain';
 import { defaultSettings, Settings, type SettingsStore } from '../settings';
 import { createBrowser, PAIRING_ENTRY, type BrowserService } from './index';
 import type { LocateDeps } from './locate';
@@ -78,7 +78,7 @@ describe('M12: the extension pairs through the native messaging host', () => {
     } as unknown as ServiceContext;
     // Chrome is "installed"; no test instance and not packaged, so nothing is registered anywhere.
     const locate: LocateDeps = { platform: 'linux', env: {}, home: '/home/me', exists: (path) => path === '/usr/bin/google-chrome', list: () => [] };
-    start = (use) => createBrowser({ ...context, keychain: use }, { locate, node: 'node', app: { exe: null, version: '9.9.9', packaged: false }, extensionFolder: () => null });
+    start = (use) => createBrowser({ ...context, keychain: rememberKeys(use) }, { locate, node: 'node', app: { exe: null, version: '9.9.9', packaged: false }, extensionFolder: () => null });
     browser = start(keychain);
   });
 

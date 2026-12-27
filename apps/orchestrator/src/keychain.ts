@@ -12,8 +12,10 @@ export interface Keychain {
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;
-  /** Linux: asks for a locked keyring again, after the person closed its unlock prompt (the app's Try again). */
+  /** Linux: asks for a locked keyring again at once, whatever happened to its last unlock prompt (the app's Try again). */
   tryAgain?(): Promise<void>;
+  /** Linux: rejects while stored keys can't be read, and never puts an unlock prompt up. */
+  check?(): Promise<void>;
 }
 
 /**
@@ -23,6 +25,8 @@ export class KeychainError extends Error {
   constructor(
     message: string,
     readonly detail: string,
+    /** Nobody answered its unlock prompt yet, so the value may still come. */
+    readonly unanswered = false,
   ) {
     super(message);
     this.name = 'KeychainError';
@@ -34,8 +38,17 @@ const LOCKED = "This computer's password store (keyring) is locked: unlock it, t
 /** GNOME Keyring was installed and started, but nobody has logged in with it yet, so there's no keyring to save in. */
 const NOT_SET_UP = "This computer's password store (keyring) isn't set up yet: log out and in again, then try again.";
 
+/** Read to check the keychain answers. Lowercase, so it can never be a stored key's name. */
+export const KEYCHAIN_PROBE = 'halfdesk-keychain-check';
+
 /** How long reads don't ask again after the person closed the unlock prompt. */
 const CLOSED_MS = 60_000;
+/** How long a read waits for its unlock prompt's answer. It never comes when the keyring restarts meanwhile. */
+const ANSWER_MS = 60_000;
+/** A read that takes longer than this waits for the person: an unlock prompt is up. */
+export const SLOW_MS = 1_500;
+
+const unanswered = () => new KeychainError(LOCKED, "The unlock prompt hasn't been answered yet.", true);
 
 /** Secret Service's failure in plain words; any other error as it is. */
 function plainError(error: Error): Error {
@@ -101,34 +114,124 @@ export function createKeychain(
     };
   }
 
-  // Reading a locked keyring puts the system's unlock prompt up. Screens read keys often and side by side, so reads take
-  // turns, and once the person closes the prompt none asks again for a minute, unless they save a key or press Try again.
+  // Reading a locked keyring puts the system's unlock prompt up, and returns only once the person answers it. Screens
+  // read keys often and side by side, so reads take turns. One nobody answered gives its turn up after a minute, and only
+  // one more prompt may come up beside it. Once the person closes a prompt none asks again for a minute. Saving a key,
+  // a value that was read and Try again start over.
   let closed: { name: string; error: KeychainError; at: number } | null = null;
-  let turn: Promise<unknown> = Promise.resolve();
-  const get = (name: string): Promise<string | null> => {
-    const next = turn.then(async () => {
-      if (closed && Date.now() - closed.at < CLOSED_MS) throw closed.error;
-      try {
-        return await read(name);
-      } catch (error) {
-        if (error instanceof KeychainError && error.message === LOCKED) closed = { name, error, at: Date.now() };
-        throw error;
-      }
-    });
-    turn = next.catch(() => {});
-    return next;
+  let current: { name: string; over: Promise<unknown>; giveUp: () => void } | null = null;
+  /** Reads that gave their turn up. Their prompt may still be open, and its answer still counts. */
+  const ignored = new Set<{ name: string }>();
+  const startOver = () => {
+    closed = null;
+    ignored.clear();
   };
+
+  function ask(name: string): Promise<string | null> {
+    const lost = Promise.withResolvers<never>();
+    const mine: NonNullable<typeof current> = { name, over: lost.promise, giveUp: () => lost.reject(unanswered()) };
+    const timer = setTimeout(() => {
+      ignored.add(mine);
+      mine.giveUp();
+    }, ANSWER_MS);
+    const answer = read(name)
+      .then(
+        (value) => {
+          if (value !== null) startOver();
+          return value;
+        },
+        (error: Error) => {
+          // Not a prompt that Try again already replaced.
+          if (error.message === LOCKED && (current === mine || ignored.has(mine))) closed = { name, error: error as KeychainError, at: Date.now() };
+          throw error;
+        },
+      )
+      .finally(() => ignored.delete(mine));
+    const result = Promise.race([answer, lost.promise]).finally(() => {
+      clearTimeout(timer);
+      if (current === mine) current = null;
+    });
+    mine.over = result.catch(() => {});
+    current = mine;
+    return result;
+  }
+
   return {
-    get,
+    async get(name) {
+      while (current) await current.over;
+      if (closed && Date.now() - closed.at < CLOSED_MS) throw closed.error;
+      if (ignored.size > 1) throw unanswered();
+      return ask(name);
+    },
     async set(name, value) {
       await use(name, (entry) => entry.setPassword(value));
-      closed = null;
+      startOver();
     },
     delete: async (name) => void (await use(name, (entry) => entry.deletePassword())),
     async tryAgain() {
-      const name = closed?.name;
-      closed = null;
-      if (name) await get(name);
+      const name = (closed ?? current ?? [...ignored][0])?.name;
+      startOver();
+      current?.giveUp();
+      if (name) await ask(name);
     },
+    async check() {
+      const reading = current;
+      if (reading) await Promise.race([reading.over, new Promise((resolve) => setTimeout(resolve, SLOW_MS))]);
+      if (closed) throw closed.error;
+      if (ignored.size > 0 || (reading && reading === current)) throw unanswered();
+      await read(KEYCHAIN_PROBE);
+    },
+  };
+}
+
+/** Each key's values read or saved since the start, by its stored name: none for a key that was read and has none. */
+export interface SeenKeys {
+  readonly values: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Counts the changes, so a list made from the values knows when it's out of date. */
+  readonly changes: number;
+}
+
+export type SeenKeychain = Keychain & { readonly seen: SeenKeys };
+
+/**
+ * Remembers what's read from the keychain and saved to it, so a key's value stays hidden wherever it turns up (runs,
+ * dashboards, logs), whoever read it and whether or not the keychain still answers. In memory only. `answers` hears
+ * when a key can be read again after one couldn't: what reads as not connected can look again.
+ */
+export function rememberKeys(keychain: Keychain, answers: () => void = () => {}): SeenKeychain {
+  const values = new Map<string, Set<string>>();
+  const seen = { values, changes: 0 };
+  let failed = false;
+  const see = (name: string, value: string | null) => {
+    const known = values.get(name) ?? new Set<string>();
+    if (values.has(name) && (value === null || known.has(value))) return;
+    if (value !== null) known.add(value);
+    values.set(name, known);
+    seen.changes += 1;
+  };
+  return {
+    seen,
+    async get(name) {
+      const value = await keychain.get(name).catch((error: unknown) => {
+        failed ||= error instanceof KeychainError;
+        throw error;
+      });
+      see(name, value);
+      if (failed && value !== null) {
+        failed = false;
+        answers();
+      }
+      return value;
+    },
+    async set(name, value) {
+      await keychain.set(name, value);
+      see(name, value);
+    },
+    async delete(name) {
+      await keychain.delete(name);
+      if (values.delete(name)) seen.changes += 1;
+    },
+    ...(keychain.tryAgain ? { tryAgain: () => keychain.tryAgain!() } : {}),
+    ...(keychain.check ? { check: () => keychain.check!() } : {}),
   };
 }

@@ -48,11 +48,13 @@ export interface BuildsOptions {
   classes?: ReadonlySet<string> | null;
   /** The suite's edit job, from the edit jobs (task 6). */
   job?: (suiteId: string) => EditJob | null;
+  /** Whether what's sent to the frames waits for the keyring's unlock prompt. */
+  waiting?: () => boolean;
   debounceMs?: number;
   now?: () => number;
 }
 
-export function createBuilds({ dataDir, emit, compiler = esbuildCompiler, classes = shippedClasses(), job = () => null, debounceMs = 300, now = Date.now }: BuildsOptions) {
+export function createBuilds({ dataDir, emit, compiler = esbuildCompiler, classes = shippedClasses(), job = () => null, waiting = () => false, debounceMs = 300, now = Date.now }: BuildsOptions) {
   const states = new Map<string, State>();
   const dir = (suiteId: string) => join(dataDir, 'dashboards', suiteId);
   const goodFile = (suiteId: string) => join(dir(suiteId), 'good.json');
@@ -86,6 +88,7 @@ export function createBuilds({ dataDir, emit, compiler = esbuildCompiler, classe
       problems: state.exists ? (state.latest?.problems ?? []) : [],
       warnings: state.exists ? (state.latest?.warnings ?? []) : [],
       job: job(suiteId),
+      ...(waiting() ? { waitingForKeyring: true } : {}),
     };
   }
 

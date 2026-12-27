@@ -10,7 +10,7 @@ import type { ActionInfo, ActionResult, AgentEvent, RunInfo, SuiteDetail } from 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadSuite } from '@halfdesk/suite';
 import type { ServiceContext } from '../context';
-import type { Keychain } from '../keychain';
+import { rememberKeys, type Keychain } from '../keychain';
 import { openCheckpoints } from '../suites/checkpoints';
 import { saveSetup } from '../suites/setup';
 import { createService } from '../service';
@@ -189,7 +189,7 @@ async function open(source?: string) {
   const run = (name: string, inputs: Record<string, unknown> = {}, origin?: string) => call<ActionResult>('actions.run', { suiteId: suite.id, name, inputs, ...(origin ? { origin } : {}) });
   const get = (runId: string) => call<RunInfo>('runs.get', { runId });
   // What an agent session's bridge tools get, over the same service.
-  const ctx = { dataDir: join(base, 'data'), keychain, settings, call: service.call, on: () => () => {} } as unknown as ServiceContext;
+  const ctx = { dataDir: join(base, 'data'), keychain: rememberKeys(keychain), settings, call: service.call, on: () => () => {} } as unknown as ServiceContext;
   provideActionRunner(ctx, {
     start: () => Promise.reject(new Error('Not in this test.')),
     async applyEdits(suiteId, changes, caller) {

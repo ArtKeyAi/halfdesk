@@ -374,6 +374,7 @@ export function DashboardPage({
             // the dashboard's build, so a new build rebuilds it.
             version={`${preview.shown ? `review-${preview.shown}-${info.buildId}` : (suggestions.shown?.version ?? info.buildId)}-${reloads}-${devOn ? 'dev' : ''}`}
             dev={devOn}
+            waiting={info.waitingForKeyring ?? false}
             job={job}
             title={`${suite.name} dashboard`}
             host={host}

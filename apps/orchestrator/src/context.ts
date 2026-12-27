@@ -6,7 +6,7 @@ import type { BrowserService } from './browser';
 import type { Clis } from './clis';
 import type { ServicesHelper } from './services/helper';
 import type { Emit } from './handlers';
-import type { Keychain } from './keychain';
+import type { SeenKeychain } from './keychain';
 import type { Routing } from './routing';
 import type { SettingsStore } from './settings';
 
@@ -37,7 +37,7 @@ export interface ServiceContext {
   /** Where suite folders live (`~/Halfdesk`, or `HALFDESK_SUITES_DIR`). */
   suitesDir: string;
   settings: SettingsStore;
-  keychain: Keychain;
+  keychain: SeenKeychain;
   /** Sends an event to the app. Services inside the orchestrator see it too, through `on`. */
   emit: Emit;
   on(listener: (event: EventOf<OrchestratorEvents>) => void): () => void;
