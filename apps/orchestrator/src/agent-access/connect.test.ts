@@ -49,6 +49,11 @@ describe('connect an agent', () => {
     expect(JSON.parse(plan.preview.text).mcpServers.halfdesk.env).toEqual({ ELECTRON_RUN_AS_NODE: '1', HALFDESK_USER_DATA: 'C:\\hd-e2e\\data' });
   });
 
+  it('starts the AppImage unpacked on a computer without FUSE, as the app was', () => {
+    const plan = connectPlan('claude-desktop', deps({ platform: 'linux', appExe: '/home/me/Halfdesk.AppImage', env: { APPIMAGE_EXTRACT_AND_RUN: '1' } }));
+    expect(JSON.parse(plan.preview.text).mcpServers.halfdesk.env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', APPIMAGE_EXTRACT_AND_RUN: '1' });
+  });
+
   it('adds Hermes’s entry under mcp_servers and keeps its comments', async () => {
     const file = join(home, 'AppData', 'Local', 'hermes', 'config.yaml');
     mkdirSync(join(home, 'AppData', 'Local', 'hermes'), { recursive: true });

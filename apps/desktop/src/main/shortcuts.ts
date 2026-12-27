@@ -7,7 +7,7 @@ import type { SuiteId } from '@halfdesk/types';
 import { app, shell } from 'electron';
 import { iconSource, renderSuiteIcon, type SuiteIconFiles, type SuiteIconSource } from './icon-render';
 import { isTestInstance, suiteAppUserModelId } from './identity';
-import { desktopExecArg, launchTarget } from './login';
+import { desktopCommand, desktopExecArg, launchTarget } from './login';
 import {
   displayName,
   freeName,
@@ -146,7 +146,7 @@ export function createShortcuts(options: { dataDir: string }) {
     // Linux: named by the suite's id, so a rename rewrites the entry in place. Executable, or desktops won't launch it.
     const path = join(dir, `${suiteDesktopId(suite.id)}.desktop`);
     const { target, args } = launchCommand(suite.id);
-    const exec = [target, ...args.slice(0, -1)].map(desktopExecArg).join(' ');
+    const exec = [desktopCommand(target), ...args.slice(0, -1).map(desktopExecArg)].join(' ');
     await writeFile(path, suiteDesktopEntry({ suiteId: suite.id, name: suite.name, exec, icon: icons.png }));
     await chmod(path, 0o755);
     await markTrusted(path);

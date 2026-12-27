@@ -79,11 +79,29 @@ function runsFrom(folder: string): boolean {
   }
 }
 
+/** The AppImage runtime's switch for a computer without FUSE: it unpacks the app and runs it from there. */
+const EXTRACT_ARG = '--appimage-extract-and-run';
+
 /**
- * Linux: points the desktop entries Halfdesk wrote at `program`. An AppImage's path changes when it updates (its file
- * name holds the version) or is moved. Synchronous: an update installed on quit renames the AppImage in the app's
- * `quit` event, where nothing asynchronous finishes. A missing entry (start at login is off, or the user deleted a
- * shortcut) stays missing.
+ * The arguments every start of Halfdesk needs: `--appimage-extract-and-run` when this AppImage was started with it (or
+ * with APPIMAGE_EXTRACT_AND_RUN), since without FUSE it starts no other way. The runtime keeps the switch to itself, but
+ * the app then runs from the folder it unpacked, not from a mount.
+ */
+export function launchArgs(): string[] {
+  const unpacked = /\/appimage_extracted_[^/]+\/?$/.test(process.env['APPDIR'] ?? '');
+  return unpacked && launchTarget() !== process.execPath ? [EXTRACT_ARG] : [];
+}
+
+/** How a desktop entry's `Exec` starts `program`: its quoted path, then `launchArgs`. */
+export function desktopCommand(program: string): string {
+  return [desktopExecArg(program), ...launchArgs()].join(' ');
+}
+
+/**
+ * Linux: points the desktop entries Halfdesk wrote at `program`, started as this one was (`launchArgs`). An AppImage's
+ * path changes when it updates (its file name holds the version) or is moved. Synchronous: an update installed on quit
+ * renames the AppImage in the app's `quit` event, where nothing asynchronous finishes. A missing entry (start at login
+ * is off, or the user deleted a shortcut) stays missing.
  */
 export function followProgram(files: readonly string[], program: string): void {
   for (const file of files) {
@@ -98,14 +116,17 @@ export function followProgram(files: readonly string[], program: string): void {
 }
 
 /**
- * A desktop entry that starts `program`: its `TryExec`, and the quoted path its `Exec` begins with, as Halfdesk writes
- * it. The arguments and whatever else the user changed stay.
+ * A desktop entry that starts `program`: its `TryExec`, and the command its `Exec` begins with (`desktopCommand`), as
+ * Halfdesk writes it. The arguments after it and whatever else the user changed stay.
  */
 export function withProgram(entry: string, program: string): string {
   return entry
     .replace(/^TryExec=.*$/m, () => tryExec(program))
-    .replace(/^Exec="(?:\\\\(?:\\\\|[^\\])|[^"\\])*"/m, () => `Exec=${desktopExecArg(program)}`);
+    .replace(EXEC_COMMAND, () => `Exec=${desktopCommand(program)}`);
 }
+
+/** `desktopCommand` at the start of an entry's `Exec`. */
+const EXEC_COMMAND = new RegExp(String.raw`^Exec="(?:\\\\(?:\\\\|[^\\])|[^"\\])*"(?: ${EXTRACT_ARG})?`, 'm');
 
 const tryExec = (program: string) => `TryExec=${program.replace(/\\/g, '\\\\')}`;
 
@@ -116,7 +137,7 @@ export function autostartEntry(executable: string): string {
     'Type=Application',
     'Name=Halfdesk',
     tryExec(executable),
-    `Exec=${desktopExecArg(executable)} ${HIDDEN_ARG}`,
+    `Exec=${desktopCommand(executable)} ${HIDDEN_ARG}`,
     'Terminal=false',
     'X-GNOME-Autostart-enabled=true',
     '',

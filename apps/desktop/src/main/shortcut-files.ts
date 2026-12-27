@@ -58,7 +58,7 @@ export function suiteDesktopId(suiteId: SuiteId): string {
   return `halfdesk-suite-${suiteId}`;
 }
 
-/** Linux: the desktop entry. `exec` is the quoted executable (`desktopExecArg`); the suite argument is added here. */
+/** Linux: the desktop entry. `exec` is the app's start command (`desktopCommand`); the suite argument is added here. */
 export function suiteDesktopEntry(options: { suiteId: SuiteId; name: string; exec: string; icon: string }): string {
   return [
     '[Desktop Entry]',

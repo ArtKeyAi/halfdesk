@@ -270,10 +270,10 @@ Halfdesk updates itself. To check at once: **Settings → Updates → Check now*
 <br>
 
 - **The .deb** adds Halfdesk to the app menu, and on Ubuntu 24.04 it sets up what Chromium's sandbox needs.
-- **The AppImage** needs FUSE 3, which most desktops install. If it says FUSE is missing, install `fuse3` with your
-  package manager, or start it with `--appimage-extract-and-run`. An older AppImage that fails with
-  `error loading libfuse.so.2` needs FUSE 2 instead (`sudo apt install libfuse2t64`, or `libfuse2` on Ubuntu 22.04),
-  or a newer build.
+- **The AppImage says "Cannot mount AppImage"?** Install `fuse3` with your package manager, or start it once with
+  `--appimage-extract-and-run`: start at login, the app menu, shortcuts and updates then start it that way too.
+- **An older AppImage** that fails with `error loading libfuse.so.2` needs FUSE 2 instead
+  (`sudo apt install libfuse2t64`, or `libfuse2` on Ubuntu 22.04), or a newer build.
 - **The tray.** Closing the window keeps Halfdesk running in the tray, so schedules still fire. Plain GNOME (Fedora,
   Debian) shows no tray icons: open Halfdesk again from the app menu, and quit from its Settings. The AppIndicator
   extension adds the tray icon; Ubuntu ships it.

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { BROWSER_EXTENSION_IDS, BROWSER_HOST_NAME, BrowserKind } from '@halfdesk/types';
-import { defaultDataDir } from '../agent-access/connect';
+import { defaultDataDir, unpackedEnv } from '../agent-access/connect';
 import hostSource from './halfdesk-browser-host.mjs?raw';
 import { HOST_PLACES, hostManifest, hostWrapper, windowsHostKey } from './host-files';
 import { PLACES } from './locate';
@@ -114,7 +114,7 @@ export async function registerHost(options: RegisterOptions): Promise<string[]> 
   const custom = samePath(dataDir, defaultDataDir(platform, env, options.home), platform) ? null : dataDir;
   const wrappers = new Map<BrowserKind, string>();
   for (const browser of new Set(targets.map((target) => target.browser))) {
-    const wrapper = hostWrapper({ platform, browser, exe: appExe, script, ids: BROWSER_EXTENSION_IDS, dataDir: custom });
+    const wrapper = hostWrapper({ platform, browser, exe: appExe, script, ids: BROWSER_EXTENSION_IDS, dataDir: custom, env: unpackedEnv(env) });
     const file = join(dir, wrapper.file);
     writeIfChanged(file, wrapper.text);
     if (platform !== 'win32') chmodSync(file, 0o755);
