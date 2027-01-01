@@ -20,6 +20,7 @@ import { app, utilityProcess, type UtilityProcess } from 'electron';
 import { countsTowardRestartLimit, createRestartLimit, startTimeoutMs } from './background';
 import { suitesDir } from './files';
 import { allowsTestServer, serverUrl } from './launch-env';
+import { launchArgs } from './login';
 
 const STOP_TIMEOUT_MS = 2_000;
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -44,7 +45,7 @@ const RELAUNCH_ENV = ['HALFDESK_USER_DATA', 'HALFDESK_TEST_INSTANCE', 'HALFDESK_
 function appLaunch(): { command: string; args: string[]; env: Record<string, string> } {
   const env: Record<string, string> = {};
   for (const name of RELAUNCH_ENV) if (process.env[name]) env[name] = process.env[name]!;
-  return { command: appExe(), args: app.isPackaged ? [] : [app.getAppPath()], env };
+  return { command: appExe(), args: app.isPackaged ? launchArgs() : [app.getAppPath()], env };
 }
 
 function entryPath(): string {
@@ -144,6 +145,8 @@ export function createOrchestrator(
         // Other agents' MCP doorway runs with the app's binary as Node, and starts the app when it's closed (2026-12-10).
         HALFDESK_APP_EXE: appExe(),
         HALFDESK_APP_LAUNCH: JSON.stringify(appLaunch()),
+        // An AppImage without FUSE: the doorway and the browser's messaging host start it as Node, unpacked too.
+        ...(launchArgs().length > 0 ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}),
         // Linux: a key read holds one of libuv's threads until its unlock prompt is answered, and for good when the
         // keyring restarts meanwhile. With the usual four, a few of those would stop all file access.
         ...(process.platform === 'linux' ? { UV_THREADPOOL_SIZE: '16' } : {}),

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { linuxIconPath } from './app-icon';
 import { mayRegisterProtocol } from './launch-env';
-import { desktopExecArg } from './login';
+import { desktopCommand } from './login';
 
 /**
  * Linux, AppImage only: an AppImage installs nothing, so Halfdesk writes its own desktop entry and icon in the user's
@@ -23,7 +23,7 @@ export function appImageEntry(options: { appImage: string; icon: string }): stri
     'Name=Halfdesk',
     'Comment=AI Suites on your own AI agents',
     `TryExec=${value(options.appImage)}`,
-    `Exec=${desktopExecArg(options.appImage)} %U`,
+    `Exec=${desktopCommand(options.appImage)} %U`,
     `Icon=${value(options.icon)}`,
     'Terminal=false',
     'Categories=Development;',
@@ -33,7 +33,10 @@ export function appImageEntry(options: { appImage: string; icon: string }): stri
   ].join('\n');
 }
 
-/** Writes the entry when it's missing or out of date (the AppImage moved). Never in a test instance or a dev run. */
+/**
+ * Writes the entry when it's missing or out of date (the AppImage moved, or is started another way). Never in a test
+ * instance or a dev run.
+ */
 export async function installAppImageEntry(): Promise<void> {
   const appImage = process.env['APPIMAGE'];
   if (process.platform !== 'linux' || !appImage || !mayRegisterProtocol()) return;

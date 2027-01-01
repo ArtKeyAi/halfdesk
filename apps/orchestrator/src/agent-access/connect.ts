@@ -45,6 +45,9 @@ export function defaultDataDir(platform: NodeJS.Platform = process.platform, env
   return join(env['XDG_CONFIG_HOME'] || join(home, '.config'), 'Halfdesk');
 }
 
+/** What the AppImage needs to start on a computer without FUSE, when the app itself was started that way (main sets it). */
+export const unpackedEnv = (env: NodeJS.ProcessEnv): Record<string, string> => (env['APPIMAGE_EXTRACT_AND_RUN'] ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {});
+
 const samePath = (a: string, b: string, platform: NodeJS.Platform) =>
   platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
 
@@ -52,7 +55,7 @@ const samePath = (a: string, b: string, platform: NodeJS.Platform) =>
 export function doorwayEntry(deps: ConnectDeps): DoorwayEntry {
   const platform = deps.platform ?? process.platform;
   if (!deps.appExe) throw new Error("This build doesn't know where the Halfdesk app is, so it can't connect an agent.");
-  const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1' };
+  const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1', ...unpackedEnv(deps.env ?? process.env) };
   if (!samePath(deps.dataDir, defaultDataDir(platform, deps.env ?? process.env), platform)) env['HALFDESK_USER_DATA'] = deps.dataDir;
   return { command: deps.appExe, args: [deps.doorwayFile], env };
 }

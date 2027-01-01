@@ -44,12 +44,13 @@ export const windowsHostKey = (browser: BrowserKind, name = BROWSER_HOST_NAME) =
 /**
  * The wrapper a browser runs: the app's binary as Node on the host script, with which browser ran it, the allowed
  * extension ids, and the data folder when it isn't the default (a test instance). `.cmd` on Windows, `.sh` elsewhere.
- * `exe` and `script` may start with `%~dp0` (the wrapper's own folder) in the installer's copies.
+ * `env` is what the app's binary needs to start at all (`unpackedEnv`). `exe` and `script` may start with `%~dp0` (the wrapper's own folder) in the installer's copies.
  */
-export function hostWrapper(options: { platform: NodeJS.Platform; browser: BrowserKind; exe: string; script: string; ids: readonly string[]; dataDir: string | null }): { file: string; text: string } {
-  const { platform, browser, exe, script, ids, dataDir } = options;
+export function hostWrapper(options: { platform: NodeJS.Platform; browser: BrowserKind; exe: string; script: string; ids: readonly string[]; dataDir: string | null; env?: Record<string, string> }): { file: string; text: string } {
+  const { platform, browser, exe, script, ids, dataDir, env = {} } = options;
   const vars: [string, string][] = [
     ['ELECTRON_RUN_AS_NODE', '1'],
+    ...Object.entries(env),
     ['HALFDESK_BROWSER_KIND', browser],
     ['HALFDESK_BROWSER_IDS', ids.join(',')],
     ...(dataDir ? [['HALFDESK_USER_DATA', dataDir] as [string, string]] : []),

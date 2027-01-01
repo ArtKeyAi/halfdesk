@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,8 @@ const fs = vi.hoisted(() => ({
 vi.mock('electron', () => electron);
 vi.mock('node:fs/promises', () => fs);
 
-const { autostartEntry, desktopExecArg, followProgram, launchTarget, setStartAtLogin, startsHidden } = await import('./login');
+const { autostartEntry, desktopCommand, desktopExecArg, followProgram, launchArgs, launchTarget, setStartAtLogin, startsHidden } = await import('./login');
+const { appImageEntry } = await import('./linux-desktop');
 const { suiteDesktopEntry } = await import('./shortcut-files');
 
 const realPlatform = process.platform;
@@ -147,5 +148,63 @@ describe('an AppImage at a new path', () => {
     followProgram([file], after);
     expect(existsSync(file)).toBe(false);
     expect(console.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('an AppImage on a computer without FUSE', () => {
+  const appImage = '/home/me/My Apps/Halfdesk-0.1.6-x86_64.AppImage';
+  let temp: string;
+  beforeEach(() => {
+    setPlatform('linux');
+    temp = realpathSync(mkdtempSync(join(tmpdir(), 'halfdesk-unpacked-')));
+  });
+  afterEach(() => rmSync(temp, { recursive: true, force: true }));
+
+  /** Halfdesk started from its AppImage: mounted, or unpacked by the runtime (`--appimage-extract-and-run`). */
+  function startedFrom(folder: '.mount_Halfdeabc123' | 'appimage_extracted_0f343b0931126a20f133d67c2b018a3b') {
+    mkdirSync(join(temp, folder), { recursive: true });
+    vi.stubEnv('APPIMAGE', appImage);
+    vi.stubEnv('APPDIR', join(temp, folder));
+    process.execPath = join(temp, folder, 'halfdesk');
+  }
+  const entries = () => [
+    autostartEntry(appImage),
+    suiteDesktopEntry({ suiteId: 'abcd1234', name: 'Blog', exec: desktopCommand(appImage), icon: '/home/me/icon.png' }),
+    appImageEntry({ appImage, icon: '/home/me/icon.png' }),
+  ];
+  const execs = (texts: string[]) => texts.map((text) => /^Exec=.*$/m.exec(text)![0]);
+
+  it('is started unpacked from every entry when it was started that way, and as before otherwise', () => {
+    startedFrom('appimage_extracted_0f343b0931126a20f133d67c2b018a3b');
+    expect(launchArgs()).toEqual(['--appimage-extract-and-run']);
+    expect(execs(entries())).toEqual([
+      `Exec="${appImage}" --appimage-extract-and-run --hidden`,
+      `Exec="${appImage}" --appimage-extract-and-run --suite=abcd1234`,
+      `Exec="${appImage}" --appimage-extract-and-run %U`,
+    ]);
+    startedFrom('.mount_Halfdeabc123');
+    expect(launchArgs()).toEqual([]);
+    expect(execs(entries())).toEqual([`Exec="${appImage}" --hidden`, `Exec="${appImage}" --suite=abcd1234`, `Exec="${appImage}" %U`]);
+  });
+
+  it('has its entries follow a change either way at the next start', () => {
+    startedFrom('.mount_Halfdeabc123');
+    const mounted = entries();
+    startedFrom('appimage_extracted_0f343b0931126a20f133d67c2b018a3b');
+    const unpacked = entries();
+    const file = join(temp, 'entry.desktop');
+    for (const [index, text] of mounted.entries()) {
+      startedFrom('appimage_extracted_0f343b0931126a20f133d67c2b018a3b');
+      writeFileSync(file, text);
+      followProgram([file], appImage);
+      expect(readFileSync(file, 'utf8')).toContain(' --appimage-extract-and-run ');
+      expect(readFileSync(file, 'utf8')).toBe(unpacked[index]);
+      // The start after that changes nothing.
+      followProgram([file], appImage);
+      expect(readFileSync(file, 'utf8')).toBe(unpacked[index]);
+      startedFrom('.mount_Halfdeabc123');
+      followProgram([file], appImage);
+      expect(readFileSync(file, 'utf8')).toBe(text);
+    }
   });
 });

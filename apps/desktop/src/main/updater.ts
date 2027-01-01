@@ -5,6 +5,7 @@ import { app, session, shell } from 'electron';
 import { autoUpdater, type AppUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater';
 import type { SettingsStore } from './app-settings';
 import { build, serverUrl } from './launch-env';
+import { launchArgs } from './login';
 import {
   CHECK_EVERY_MS,
   checkWouldInterrupt,
@@ -271,6 +272,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       deps.cancelQuit();
     };
     made.once('error', failed);
+    // electron-updater starts the new AppImage with this environment and no arguments.
+    if (launchArgs().length > 0) process.env['APPIMAGE_EXTRACT_AND_RUN'] = '1';
     made.quitAndInstall(true, true);
     setTimeout(() => {
       installing = false;
