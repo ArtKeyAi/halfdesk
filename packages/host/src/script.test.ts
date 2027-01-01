@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findOnPath } from '@halfdesk/agents';
@@ -24,6 +24,7 @@ async function run(name: string, text: string, args: string[]) {
     env: scriptEnv({ folder, keys: { DEMO_KEY: 'demo' }, hasBin: false }),
     logFile,
     signal: new AbortController().signal,
+    secrets: () => [],
   });
   return { ...result, log: readFileSync(logFile, 'utf8') };
 }
@@ -56,4 +57,36 @@ describe('script interpreters', () => {
 it('puts bin/ alone on PATH when nothing is inherited', () => {
   const folder = join('C:', 'pipes', 'demo');
   expect(binPath(folder, {})).toBe(join(folder, 'bin'));
+});
+
+it('writes no key value to the log while the script runs, nor sends it on, also when it comes in two pieces', async () => {
+  const [value, first, second] = ['sk-fake-0123456789', 'sk-fake-01', '23456789'];
+  writeFileSync(
+    join(folder, 'scripts', 'print.mjs'),
+    `process.stdout.write('key ${first}');
+     setTimeout(() => process.stdout.write('${second} caf\u00e9'), 200);
+     setTimeout(() => process.stderr.write('${value}'), 400);
+     setTimeout(() => {}, 600);`,
+  );
+  const logFile = join(folder, '..', 'print.log');
+  const seen: string[] = [];
+  const watch = setInterval(() => existsSync(logFile) && seen.push(readFileSync(logFile, 'utf8')), 10);
+  let sent = '';
+  const result = await runScript({
+    folder,
+    file: actionFile(folder, 'scripts/print.mjs'),
+    args: [],
+    env: scriptEnv({ folder, keys: {}, hasBin: false }),
+    logFile,
+    signal: new AbortController().signal,
+    secrets: () => [{ value, label: '[CRM]' }],
+    onOutput: (text) => (sent += text),
+  });
+  clearInterval(watch);
+  // What was printed so far was there while it ran, without the start of the key.
+  expect(seen).toContain('key ');
+  expect(seen.filter((log) => log.includes(second))).toEqual([]);
+  expect(readFileSync(logFile, 'utf8')).toBe('key [CRM] café[CRM]');
+  expect(sent).toBe('key [CRM] café');
+  expect(result).toMatchObject({ summary: 'key [CRM] café', stdout: `key ${value} café` });
 });

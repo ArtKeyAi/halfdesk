@@ -11,6 +11,7 @@ import { listChanges } from '../changes';
 import type { CallOrigin, ServiceContext } from '../context';
 import { noteAppWrite } from '../suites/edit/app-writes';
 import { findReview } from '../suites/edit/reviews';
+import { rememberKeys } from '../keychain';
 import { createRouting } from '../routing';
 import { defaultSettings } from '../settings';
 import { watchWrites } from '../runs/writes';
@@ -46,6 +47,7 @@ function fakeAdapter(during?: (text: string) => void | Promise<void>) {
           prompts.push(text);
           emit({ type: 'started', sessionId: options.resumeId ?? 'session-1', model: 'standard-model' });
           emit({ type: 'text', delta: 'ok' });
+          if (text.includes('print the key')) for (const delta of [' sk-fake-01', '23456789']) emit({ type: 'text', delta });
           if (text.includes('may I')) {
             emit({ type: 'permission', requestId: '0', toolName: 'Write', kind: 'edit', title: 'Write a file', detail: null, paths: [] });
           }
@@ -85,6 +87,7 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
   let ask: AskLevel | null = null;
   // The route's model on Automatic: another model provider put in use changes it.
   let standard = 'standard-model';
+  const keychain = rememberKeys({ get: async () => 'sk-fake-0123456789', set: async () => {}, delete: async () => {} });
   const context = {
     dataDir,
     suitesDir: dataDir,
@@ -105,6 +108,7 @@ function fakeContext(dataDir: string, adapter: AgentAdapter, answers: Record<str
     },
     activity: createActivity(emit),
     settings: { get: () => ({ ...defaultSettings(), ...(ask ? { ask: { level: ask, allowed: [] } } : {}) }), update: async () => defaultSettings() },
+    keychain,
     async bridge() {
       return {
         url: 'http://127.0.0.1:1/mcp',
@@ -371,6 +375,20 @@ describe('chat service', () => {
     expect(await fake.tool('runs_undo').run({ suiteId: 'pipe0001' }, new AbortController().signal)).toBe(CONFIRM_REPLY);
     expect(fake.items().filter((item) => item.type === 'confirm').at(-1)).toMatchObject({ title: 'Undo the last run of "Sample"', state: 'pending' });
     await service.closeAll();
+  });
+
+  it("keeps a key's value out of a suite's chat and its file, also when the agent writes it in pieces", async () => {
+    const { dataDir, fake, service } = suiteChat(() => {});
+    fake.context.settings.get = () => ({ ...defaultSettings(), keys: [{ name: 'CRM', label: null, updatedAt: 1 }] });
+    await fake.context.keychain.get('CRM');
+    await service['chat.send']({ chatId: 'pipe0001', text: 'print the key' });
+    await fake.idle('pipe0001');
+    const text = fake.items().flatMap((item) => (item.type === 'agent' && item.event.type === 'text' ? [item.event.delta] : []));
+    expect(text.join('')).toBe('ok [CRM]');
+    await service.closeAll();
+    const file = readFileSync(join(dataDir, 'chats', 'pipe0001', 'current.jsonl'), 'utf8');
+    expect(file).toContain('[CRM]');
+    expect(file).not.toContain('23456789');
   });
 
   it('asks for a key through a card, so no value passes through the chat', async () => {

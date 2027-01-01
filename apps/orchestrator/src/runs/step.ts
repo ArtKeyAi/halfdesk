@@ -4,6 +4,7 @@ import type { AgentSession } from '@halfdesk/agents';
 import { scrub } from '@halfdesk/host';
 import { parseResultLine, stepVersion, withheldFor, type EffectiveSafety, type Holder, type Suite, type RunRecord, type StepResult } from '@halfdesk/suite';
 import type { AgentEvent, RouteInfo } from '@halfdesk/types';
+import { scrubEvents } from '../agents/scrub-events';
 import { allowBridgeTools, allowTools, isBridgeTool, type BridgeTool } from '../bridge';
 import { openProxy } from '../mcp-proxy';
 import type { Work } from '../routing';
@@ -275,7 +276,7 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
     turn.failure = `${kind === 'step' ? 'The step' : 'The orchestrator'} can't start: ${problems.join(' ')}`;
     return turn;
   }
-  const secrets = await kit.secrets.forSuite(record.suiteId);
+  const secrets = await kit.secrets.live(record.suiteId);
   const access = tools ? (await context.bridge()).open({ label: `run:${record.id}:${stepId}`, tools }) : null;
   // The suite's servers, resolved with their keys, stay in the orchestrator: the agent gets the proxy's endpoints.
   const proxy = await openProxy(context, {
@@ -335,12 +336,17 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
     return id;
   };
 
+  const clean = scrubEvents(secrets);
+  const show = (events: AgentEvent[]) => {
+    for (const event of events) {
+      transcript.add(event);
+      context.emit({ name: 'runs.event', payload: { runId: record.id, suiteId: record.suiteId, event: { type: 'agent', stepId, event } } });
+    }
+  };
   const off = session.onEvent((event) => {
     if (event.type === 'permission' && isOwnTool(event.toolName)) return;
     noteEdits(state, event, cwd, record.suiteId);
-    const shown = scrub('requestId' in event ? { ...event, requestId: runIdOf(event.requestId) } : event, secrets);
-    transcript.add(shown);
-    context.emit({ name: 'runs.event', payload: { runId: record.id, suiteId: record.suiteId, event: { type: 'agent', stepId, event: shown } } });
+    show(clean.push('requestId' in event ? { ...event, requestId: runIdOf(event.requestId) } : event));
     // Text after a tool call is a new message (Codex sends one per message, with no line break between them),
     // so it starts on a new line and the closing RESULT line stays at the start of one.
     if ((event.type === 'tool' || event.type === 'permission') && turn.text && !turn.text.endsWith('\n')) turn.text += '\n';
@@ -372,7 +378,7 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
             // The request was withdrawn (the turn ended or was stopped): nothing to answer.
           });
           const allowed = rule ? allowedCard(runIdOf(requestId), { toolName, title, detail }, rule) : { requestId: runIdOf(requestId), target: `tool:${toolName}`, title, detail };
-          noteAllowed(kit, record, allowed, secrets);
+          noteAllowed(kit, record, allowed, secrets());
           break;
         }
         const callKind = event.callKind ? { callKind: event.callKind } : {};
@@ -413,10 +419,11 @@ async function runTurn(kit: RunKit, options: SessionOptions, route: RouteInfo): 
     access?.close();
     await proxy.close();
     working();
+    show(clean.rest());
     transcript.close();
     state.requests = state.requests.filter((entry) => entry.session !== session);
   }
   // What is saved, shown or passed on from here keeps no stored key value. (The registry notes its plan readings.)
-  turn.text = scrub(turn.text, secrets);
+  turn.text = scrub(turn.text, secrets());
   return turn;
 }

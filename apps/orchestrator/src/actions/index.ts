@@ -164,7 +164,7 @@ const failed = (error: string, summary: string | null = null, output: unknown = 
 export type ApplyChanges = (changes: RecordChange[]) => Promise<{ applied: number; skipped: string[] }>;
 
 /** A quick script action: run inline with no run. Its record changes go where `apply` puts them. */
-async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, action: SuiteAction, effective: EffectiveSafety, args: string[], apply: ApplyChanges, suiteId: string, secrets: Secrets): Promise<Quick> {
+async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, action: SuiteAction, effective: EffectiveSafety, args: string[], apply: ApplyChanges, suiteId: string, secrets: () => Secrets): Promise<Quick> {
   // A quick action is never gated, so it holds no reserved key: every one is withheld.
   const withheld = withheldFor({ keys: effective.reservedKeys, servers: effective.reservedServers }, { kind: 'action', name: action.name }, false).keys;
   const keys = await declaredKeyValues(suite.declares, readSetup(ctx.dataDir, suiteId), ctx.keychain, withheld);
@@ -207,14 +207,14 @@ async function quickScript(ctx: ServiceContext, folder: string, suite: Suite, ac
 }
 
 /** A quick MCP action: one call of the tool, refused when the tool turns out gated. */
-async function quickTool(ctx: ServiceContext, suiteId: string, mcp: NonNullable<SuiteAction['mcp']>, args: Record<string, unknown>, secrets: Secrets): Promise<Quick> {
+async function quickTool(ctx: ServiceContext, suiteId: string, mcp: NonNullable<SuiteAction['mcp']>, args: Record<string, unknown>, secrets: () => Secrets): Promise<Quick> {
   let result: unknown;
   try {
     result = await callUpstreamTool(ctx, suiteId, mcp.server, mcp.tool, args);
   } catch (error) {
-    return failed(scrub((error as Error).message, secrets));
+    return failed(scrub((error as Error).message, secrets()));
   }
-  const { output, error } = toolOutput(scrub(result, secrets));
+  const { output, error } = toolOutput(scrub(result, secrets()));
   return error ? failed(error) : { kind: 'quick', ok: true, summary: null, output, records: 0, error: null };
 }
 
@@ -276,7 +276,7 @@ export async function prepareAction(ctx: ServiceContext, call: ActionCall): Prom
  */
 export async function runQuick(ctx: ServiceContext, suiteId: string, prepared: PreparedAction, apply?: ApplyChanges): Promise<Quick> {
   const { folder, suite, action, effective, inputs, row, caller } = prepared;
-  const secrets = await secretsOf(ctx).forSuite(suiteId);
+  const secrets = await secretsOf(ctx).live(suiteId);
   if (action.mcp) {
     if (toolGated(suite, effective, action.mcp.server, action.mcp.tool)) throw new Error(QUICK_TOOL_GATED);
     // No run: the proxy refuses a tool that its hints gate, rather than asking for it.

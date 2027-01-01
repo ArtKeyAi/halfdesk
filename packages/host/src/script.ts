@@ -11,7 +11,7 @@ import { actionPathProblem, BIN_DIR, parseActionOutput, parseRecordsOut, parseRe
 import { findBash } from './bash';
 import { isInside } from './files';
 import { argsProblem, tooLong, withArgsFile } from './long-args';
-import { scrub, type Secrets } from './scrub';
+import { scrub, scrubStream, type Secrets } from './scrub';
 
 /**
  * The script executor (M5; M6d: every script action's): runs one file from the suite folder with no agent and no
@@ -155,10 +155,12 @@ export interface ScriptRun {
   file: string;
   args: string[];
   env: Record<string, string>;
-  /** Where stdout and stderr go, capped at `SCRIPT_LOG_LIMIT`. */
+  /** Where stdout and stderr go, capped at `SCRIPT_LOG_LIMIT`, with no key value in them. */
   logFile: string;
   /** Stops the script and everything it started. */
   signal: AbortSignal;
+  /** The stored key values, hidden before anything is written or passed on while it runs. */
+  secrets: () => Secrets;
   /** Each chunk of stdout, as text, while it runs. */
   onOutput?: (text: string) => void;
 }
@@ -171,18 +173,31 @@ export interface ScriptResult {
   /** The last `RESULT:` line's summary, else the last non-empty line of stdout. */
   summary: string | null;
   error: string | null;
+  /** All of stdout as the script wrote it, key values included, to be read as JSON; empty when it's too long for that. */
+  stdout: string;
+}
+
+const bytesOf = (text: string) => Buffer.from(text, 'utf8').toString('latin1');
+
+/** `scrubStream` for raw output: everything but the values keeps its bytes, whatever its encoding or where it was cut. */
+function scrubBytes(secrets: () => Secrets) {
+  const clean = scrubStream(() => secrets().map(({ value, label }) => ({ value: bytesOf(value), label: bytesOf(label) })));
+  return {
+    push: (chunk: Buffer) => Buffer.from(clean.push(chunk.toString('latin1')), 'latin1'),
+    rest: () => Buffer.from(clean.rest(), 'latin1'),
+  };
 }
 
 export function runScript(run: ScriptRun): Promise<ScriptResult> {
-  const { folder, file, args, env, logFile, signal, onOutput } = run;
-  if (signal.aborted) return Promise.resolve({ ok: false, code: null, stopped: true, summary: null, error: null });
+  const { folder, file, args, env, logFile, signal, secrets, onOutput } = run;
+  if (signal.aborted) return Promise.resolve({ ok: false, code: null, stopped: true, summary: null, error: null, stdout: '' });
   mkdirSync(dirname(logFile), { recursive: true });
   const log = createWriteStream(logFile);
   // A log that can't be written (its folder is gone, the disk is full) costs the log, never the script or the app.
   log.on('error', (error) => console.error(`Couldn't write the log of ${file}: ${error.message}`));
   let logged = 0;
   const write = (chunk: Buffer) => {
-    if (logged >= SCRIPT_LOG_LIMIT) return;
+    if (chunk.length === 0 || logged >= SCRIPT_LOG_LIMIT) return;
     const room = SCRIPT_LOG_LIMIT - logged;
     log.write(chunk.length > room ? chunk.subarray(0, room) : chunk);
     logged += Math.min(chunk.length, room);
@@ -215,18 +230,42 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
   };
   const out = lastLine(new StringDecoder('utf8'));
   const err = lastLine(new StringDecoder('utf8'));
+  // Hidden before the first write, so a value never reaches the disk, however the script ends.
+  const cleanOut = scrubBytes(secrets);
+  const cleanErr = scrubBytes(secrets);
+  const addOut = (chunk: Buffer) => {
+    // Streamed while the log has room, so a chatty script can't flood the app's events.
+    const streaming = logged < SCRIPT_LOG_LIMIT;
+    write(chunk);
+    const text = out.add(chunk);
+    if (text && streaming) onOutput?.(text);
+  };
+  const addErr = (chunk: Buffer) => {
+    write(chunk);
+    err.add(chunk);
+  };
+  const raw = new StringDecoder('utf8');
+  let stdout = '';
+  let tooLongForJson = false;
+  const keep = (chunk: Buffer) => {
+    if (tooLongForJson) return;
+    stdout += raw.write(chunk);
+    if (stdout.length <= STDOUT_LIMIT) return;
+    stdout = '';
+    tooLongForJson = true;
+  };
 
   return new Promise<ScriptResult>((resolve) => {
     let settled = false;
     /** The long arguments' file and launcher, when the call has them. */
     let argsDir: string | null = null;
     // A failed spawn emits `error` and then `close`: the first one settles.
-    const done = (result: ScriptResult) => {
+    const done = (result: Omit<ScriptResult, 'stdout'>) => {
       if (settled) return;
       settled = true;
       if (argsDir) void rm(argsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
       log.end();
-      finished(log, () => resolve(result));
+      finished(log, () => resolve({ ...result, stdout }));
     };
     const failed = (error: string) => done({ ok: false, code: null, stopped: false, summary: null, error });
     let command: ScriptCommand;
@@ -263,22 +302,18 @@ export function runScript(run: ScriptRun): Promise<ScriptResult> {
     };
     signal.addEventListener('abort', stop, { once: true });
     child.stdout.on('data', (chunk: Buffer) => {
-      // Streamed while the log has room, so a chatty script can't flood the app's events.
-      const streaming = logged < SCRIPT_LOG_LIMIT;
-      write(chunk);
-      const text = out.add(chunk);
-      if (text && streaming) onOutput?.(text);
+      keep(chunk);
+      addOut(cleanOut.push(chunk));
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      write(chunk);
-      err.add(chunk);
-    });
+    child.stderr.on('data', (chunk: Buffer) => addErr(cleanErr.push(chunk)));
     child.on('error', (error) => {
       signal.removeEventListener('abort', stop);
       failed(`Couldn't start ${command.file}: ${error.message}`);
     });
     child.once('close', (code) => {
       signal.removeEventListener('abort', stop);
+      addOut(cleanOut.rest());
+      addErr(cleanErr.rest());
       if (signal.aborted) return done({ ok: false, code: null, stopped: true, summary: out.last(), error: null });
       const ok = code === 0;
       const reason = err.last();
@@ -305,8 +340,8 @@ export interface ActionExec {
   logFile: string;
   timeoutSeconds: number;
   signal: AbortSignal;
-  /** Stored key values, scrubbed from everything it gives back. */
-  secrets: Secrets;
+  /** Stored key values, scrubbed from its log, its live output and everything it gives back. Read as it goes. */
+  secrets: () => Secrets;
   onOutput?: (text: string) => void;
   /**
    * M11: gets the timeout's clock, so a wait the script doesn't control (a service it asked for that the person is
@@ -343,7 +378,7 @@ function readCapped(file: string, limit: number): string | null {
  * the timeout, and the scrub of stored key values from the log and from everything it returns.
  */
 export async function executeScript(exec: ActionExec): Promise<ActionExecResult> {
-  const { folder, file, args, records, dir, logFile, timeoutSeconds, signal, secrets } = exec;
+  const { folder, file, args, records, dir, logFile, timeoutSeconds, signal } = exec;
   mkdirSync(dir, { recursive: true });
   const prefix = join(dir, randomUUID().slice(0, 8));
   const files = records ? { in: `${prefix}-in.json`, out: `${prefix}-out.jsonl` } : null;
@@ -379,8 +414,6 @@ export async function executeScript(exec: ActionExec): Promise<ActionExecResult>
       timer = setTimeout(fire, Math.max(0, remaining));
     },
   });
-  let stdout = '';
-  let cut = false;
   try {
     const result = await runScript({
       folder,
@@ -393,16 +426,12 @@ export async function executeScript(exec: ActionExec): Promise<ActionExecResult>
       }),
       logFile,
       signal: control.signal,
-      onOutput: (text) => {
-        if (stdout.length + text.length > STDOUT_LIMIT) cut = true;
-        else stdout += text;
-        exec.onOutput?.(scrub(text, secrets));
-      },
+      secrets: exec.secrets,
+      ...(exec.onOutput ? { onOutput: exec.onOutput } : {}),
     });
-    // The log keeps no stored key value either.
-    if (secrets.length > 0 && existsSync(logFile)) writeFileSync(logFile, scrub(readFileSync(logFile, 'utf8'), secrets), 'utf8');
-    const parsed = parseActionOutput(cut ? '' : stdout, readCapped(outputFile, OUTPUT_FILE_LIMIT));
-    const summary = scrub(cut ? result.summary : parsed.summary, secrets);
+    const secrets = exec.secrets();
+    const parsed = parseActionOutput(result.stdout, readCapped(outputFile, OUTPUT_FILE_LIMIT));
+    const summary = scrub(result.stdout ? parsed.summary : result.summary, secrets);
     const output = scrub(parsed.output, secrets);
     const none = { changes: [], problems: [], unknown: [] };
     if (timedOut) return { status: 'failed', summary, output, error: `The action took longer than ${timeoutSeconds} s and was stopped.`, ...none };
