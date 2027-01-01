@@ -177,22 +177,25 @@ export function KeyLink({
   return (
     <div className="min-w-0">
       {ready ? (
-        <div className="mt-2 flex min-w-0 items-start gap-2">
-          <Check className="mt-px size-4 shrink-0 text-status-running" strokeWidth={1.75} aria-hidden />
-          <div className="min-w-0 flex-1 text-caption">
-            <p className="text-fg-secondary [overflow-wrap:anywhere]">
-              Uses <span className="font-mono text-fg">{entry.boundTo}</span> from your keychain
-            </p>
-            {others.length > 0 && (
-              <p className="mt-0.5 line-clamp-2 text-fg-tertiary [overflow-wrap:anywhere]" title={allNames(others)}>
-                Also used by {suiteNames(others)}
+        // While the keychain can't be read, its notice stands in for the tick: the run needs the key's value.
+        <KeychainNotice className="mt-2">
+          <div className="mt-2 flex min-w-0 items-start gap-2">
+            <Check className="mt-px size-4 shrink-0 text-status-running" strokeWidth={1.75} aria-hidden />
+            <div className="min-w-0 flex-1 text-caption">
+              <p className="text-fg-secondary [overflow-wrap:anywhere]">
+                Uses <span className="font-mono text-fg">{entry.boundTo}</span> from your keychain
               </p>
-            )}
+              {others.length > 0 && (
+                <p className="mt-0.5 line-clamp-2 text-fg-tertiary [overflow-wrap:anywhere]" title={allNames(others)}>
+                  Also used by {suiteNames(others)}
+                </p>
+              )}
+            </div>
+            <Button variant="ghost" size="sm" className="-mt-1.5 -mr-2 shrink-0" onClick={() => setChanging(true)}>
+              Change
+            </Button>
           </div>
-          <Button variant="ghost" size="sm" className="-mt-1.5 -mr-2 shrink-0" onClick={() => setChanging(true)}>
-            Change
-          </Button>
-        </div>
+        </KeychainNotice>
       ) : (
         <div className="mt-2 flex flex-col gap-2">
           {entry.boundTo && !entry.stored && (

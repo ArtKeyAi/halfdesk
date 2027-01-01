@@ -1,15 +1,29 @@
-import { LoadingButton, Notice } from '@halfdesk/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { cn, LoadingButton, Notice } from '@halfdesk/ui';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { call, listen } from '@/lib/data';
 import { useOnWindowFocus } from '@/lib/use-hotkey';
 
 /**
  * Where a key would be saved while the system keychain doesn't answer (Linux: no keyring, or a locked one): why, what to
  * do, and Try again, which needs no restart. Nothing while it answers. `error`: the form's own error, shown here when the
- * keychain isn't the reason, so a form never says the same thing twice. `detail` adds the system's own words, on the Keys
- * page only.
+ * keychain isn't the reason, so a form never says the same thing twice; with `elsewhere`, the page shows the notice above
+ * the form already. `detail` adds the system's own words, on the Keys page only. `children`: what stands here while the
+ * keychain answers, a linked key's tick.
  */
-export function KeychainNotice({ error = null, detail = false, className }: { error?: string | null; detail?: boolean; className?: string }) {
+export function KeychainNotice({
+  error = null,
+  detail = false,
+  elsewhere = false,
+  className,
+  children,
+}: {
+  error?: string | null;
+  detail?: boolean;
+  elsewhere?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
+  const [checked, setChecked] = useState(false);
   const [state, setState] = useState<{ problem: string | null; detail: string | null }>({ problem: null, detail: null });
   const [trying, setTrying] = useState(false);
   // Once Try again works, the save that failed on the keychain has nothing left to say.
@@ -21,6 +35,7 @@ export function KeychainNotice({ error = null, detail = false, className }: { er
     // The check itself failing (the background service restarts) says nothing about the keychain: keep what it said.
     await call('keys.keychain', tryAgain ? { tryAgain } : {}).then(setState, () => {});
     setTrying(false);
+    setChecked(true);
   }, []);
   useEffect(() => {
     void check();
@@ -31,7 +46,8 @@ export function KeychainNotice({ error = null, detail = false, className }: { er
   }, [check]);
   useOnWindowFocus(() => void check(), true);
 
-  if (!state.problem) {
+  if (children && !state.problem) return <div className={cn(!checked && 'invisible')}>{children}</div>;
+  if (!state.problem || elsewhere) {
     return error && !(last && error.includes(last)) ? (
       <Notice tone="failed" className={className}>
         {error}

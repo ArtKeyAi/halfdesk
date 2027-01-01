@@ -412,11 +412,7 @@ function KeyForm({
           />
         </Field>
       </div>
-      {error && (
-        <Notice tone="failed" className="mt-3">
-          Couldn't save the key: {error}
-        </Notice>
-      )}
+      <KeychainNotice elsewhere error={error && `Couldn't save the key: ${error}`} className="mt-3" />
       <div className="mt-4 flex items-center justify-end gap-2">
         <p className="mr-auto min-w-0 text-caption text-fg-tertiary [overflow-wrap:anywhere]" title={usedBy.length > 0 ? allNames(usedBy) : undefined}>
           Stored in your system keychain. It won't be shown again.
