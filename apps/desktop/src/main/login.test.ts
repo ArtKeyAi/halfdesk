@@ -151,7 +151,8 @@ describe('an AppImage at a new path', () => {
   });
 });
 
-describe('an AppImage on a computer without FUSE', () => {
+// It reads real folders with Linux paths, which Windows can't make.
+describe.skipIf(realPlatform === 'win32')('an AppImage on a computer without FUSE', () => {
   const appImage = '/home/me/My Apps/Halfdesk-0.1.6-x86_64.AppImage';
   let temp: string;
   beforeEach(() => {

@@ -176,7 +176,8 @@ export function App() {
     const start = setup && startPage(setup, welcomeOff);
     if (routed.current || !start) return;
     routed.current = true;
-    if (!navigated.current) setPage(start);
+    // The agents' check can take a few seconds: never away from a dashboard opened meanwhile.
+    if (!navigated.current && dashboard === null) setPage(start);
   }, [setup]);
   const showWelcome = page === 'welcome' || (setup !== null && !isSetUp(setup) && !welcomeOff);
 
