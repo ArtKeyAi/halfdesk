@@ -107,12 +107,14 @@ export function createDashboardService(
 ): HandlerGroup<DashboardMethods> & { closeAll(): Promise<void> } {
   const { dataDir } = context;
   const jobs = new Map<string, EditJob>();
+  let waiting = false;
   const builds = createBuilds({
     dataDir,
     emit: (info) => context.emit({ name: 'dashboards.changed', payload: info }),
     compiler: options.compiler,
     classes: options.classes,
     job: (suiteId) => jobs.get(suiteId) ?? null,
+    waiting: () => waiting,
   });
 
   const detail = (suiteId: string) => context.call('suites.get', { suiteId });
@@ -121,7 +123,11 @@ export function createDashboardService(
     if (!review || review.suiteId !== suiteId) throw new Error(`There is no change ${reviewId} waiting for this suite.`);
     return review;
   };
-  const secrets = createSecrets(context);
+  // A dashboard that waits for the keyring's unlock prompt says so.
+  const secrets = createSecrets(context, Date.now, (value) => {
+    waiting = value;
+    builds.inUse().forEach(builds.emitInfo);
+  });
   const frames = createFrames(context, secrets);
 
   function emitSuites(): void {

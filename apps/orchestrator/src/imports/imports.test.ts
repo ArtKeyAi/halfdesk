@@ -12,7 +12,7 @@ import { exec } from 'dugite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CallOrigin } from '../context';
 import { resolveServer } from '../env/mcp-test';
-import type { Keychain } from '../keychain';
+import { rememberKeys, type Keychain } from '../keychain';
 import { ensureGitEnvironment, gitEnvironment } from '../suites/checkpoints';
 import { openSuiteStore } from '../suites/store';
 import { createService } from '../service';
@@ -597,7 +597,7 @@ function memoryKeychain(): Keychain & { values: Map<string, string> } {
 function connectFor(service: ReturnType<typeof createService>, settings: SettingsStore, keychain: Keychain) {
   const dataDir = join(base, 'data');
   return createConnect({
-    context: { dataDir, settings, keychain, call: service.call },
+    context: { dataDir, settings, keychain: rememberKeys(keychain), call: service.call },
     suites: {
       entry: (id) => openSuiteStore(dataDir).get(id),
       setSource: (id, source) => void openSuiteStore(dataDir).setSource(id, source),

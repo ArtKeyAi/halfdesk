@@ -41,7 +41,7 @@ import { createContextService } from './user-context';
 import { createMcpFind } from './env/find';
 import { keyUses, mcpUses, unlinkServer } from './suites/setup';
 import { createMcpAuth } from './env/oauth';
-import type { Keychain } from './keychain';
+import { rememberKeys, type Keychain } from './keychain';
 import type { SettingsStore } from './settings';
 import { launchTerminal as defaultLaunchTerminal, type LaunchTerminal } from './terminal';
 import { createActionHandlers } from './actions/handlers';
@@ -107,7 +107,7 @@ export function createService({
   dataDir,
   suitesDir,
   settings,
-  keychain,
+  keychain: system,
   launchTerminal = defaultLaunchTerminal,
   adapters = realAdapters,
   now = Date.now,
@@ -125,6 +125,9 @@ export function createService({
     for (const listener of listeners) listener(event);
   };
 
+  const keysChanged = () => send({ name: 'keys.changed', payload: { names: settings.get().keys.map((key) => key.name) } });
+  // Every service reads keys through this one, so a value any of them read is hidden everywhere.
+  const keychain = rememberKeys(system, keysChanged);
   const activity = createActivity(send, now);
   // Test sessions read the routing lazily: it needs the registry, which `createAgents` makes.
   const agents = createAgents({
@@ -153,7 +156,7 @@ export function createService({
     keychain,
     launchTerminal,
     keyUses: () => keyUses(dataDir, context.call),
-    keysChanged: () => send({ name: 'keys.changed', payload: { names: settings.get().keys.map((key) => key.name) } }),
+    keysChanged,
     mcp: {
       uses: () => mcpUses(dataDir, context.call),
       unlink: (id) => unlinkServer(dataDir, context.call, id),

@@ -144,6 +144,9 @@ export function createOrchestrator(
         // Other agents' MCP doorway runs with the app's binary as Node, and starts the app when it's closed (2026-12-10).
         HALFDESK_APP_EXE: appExe(),
         HALFDESK_APP_LAUNCH: JSON.stringify(appLaunch()),
+        // Linux: a key read holds one of libuv's threads until its unlock prompt is answered, and for good when the
+        // keyring restarts meanwhile. With the usual four, a few of those would stop all file access.
+        ...(process.platform === 'linux' ? { UV_THREADPOOL_SIZE: '16' } : {}),
         // M12: only the installed app registers the browser extension's native messaging host for Chrome, Edge and Brave.
         HALFDESK_APP_PACKAGED: app.isPackaged ? '1' : '',
         // esbuild compiles dashboards (M5); its binary sits next to the bundle. Read when the bundle loads.

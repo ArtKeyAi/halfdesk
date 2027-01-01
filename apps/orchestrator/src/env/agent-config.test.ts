@@ -6,7 +6,7 @@ import type { AgentServerMatch, ConfigAgent, EventOf, McpServer, OrchestratorEve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CallOrigin } from '../context';
 import { createAgentImport } from '../imports/connect';
-import type { Keychain } from '../keychain';
+import { rememberKeys, type Keychain } from '../keychain';
 import { requirementChecks } from '../suites/requirements';
 import { openSuiteStore } from '../suites/store';
 import { createService } from '../service';
@@ -344,7 +344,7 @@ describe("importing from the agents' config", () => {
     try {
       const probed: string[] = [];
       const { handlers } = createAgentImport({
-        context: { dataDir, settings, keychain, call: service.call, emit: (event) => void events.push(JSON.stringify(event)) },
+        context: { dataDir, settings, keychain: rememberKeys(keychain), call: service.call, emit: (event) => void events.push(JSON.stringify(event)) },
         suites: { entry: (id) => openSuiteStore(dataDir).get(id) },
         homeDir: home,
         env: ENV,
@@ -463,7 +463,7 @@ describe("importing from the agents' config", () => {
     const events: Array<EventOf<OrchestratorEvents>> = [];
     const agentImport = (signsIn: string[]) => {
       const { handlers } = createAgentImport({
-        context: { dataDir, settings, keychain, call: service.call, emit: (event) => void events.push(event) },
+        context: { dataDir, settings, keychain: rememberKeys(keychain), call: service.call, emit: (event) => void events.push(event) },
         suites: { entry: (id) => openSuiteStore(dataDir).get(id) },
         homeDir: home,
         env: {},

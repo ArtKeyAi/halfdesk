@@ -1,7 +1,7 @@
 import { HOST_SDK_METHODS, RpcError, type DevFrameLog, type EditJob, type HostSdkMethod, type SuiteId, type RunId } from '@halfdesk/types';
 import { isBenignError, parseCall, type FrameView as FrameViewState, type SdkMethod, type SdkParams } from '@halfdesk/dashboard/protocol';
 import { useEffect, useRef, useState } from 'react';
-import { Button, cn, Spinner } from '@halfdesk/ui';
+import { Button, cn, LoadingButton, Spinner } from '@halfdesk/ui';
 import { pathForFile, platform } from '@/lib/api';
 import { call, errorMessage, listen } from '@/lib/data';
 import type { FrameDraft } from './suggestion-state';
@@ -37,6 +37,8 @@ export interface FrameHost {
 const READY_TIMEOUT = 2500;
 /** The cross-fade between an old build and a new one (DESIGN.md: state changes, 180ms). */
 const FADE = 180;
+/** The app's calls give up after two minutes (main's `FORWARD_TIMEOUT_MS`). */
+const CALLS_GIVE_UP = 110_000;
 
 /** A frame on screen or on its way: the mounted URL it loads, and the draft (M6b) or change preview it runs, if any. */
 interface Frame {
@@ -74,6 +76,7 @@ export function DashboardFrame({
   host,
   onError,
   dev = false,
+  waiting = false,
 }: {
   suiteId: SuiteId;
   /** M6b: the suggestion whose draft to run instead of the dashboard's own build, or null. */
@@ -82,6 +85,8 @@ export function DashboardFrame({
   reviewId: string | null;
   /** M8b: the suite is in developer mode: frames get `hello.dev`, and their console, errors and own calls go to its log. */
   dev?: boolean;
+  /** What the dashboard asks for waits until the keyring is unlocked (`waitingForKeyring`). */
+  waiting?: boolean;
   /** Changes when the frame should load again: a new build id (the draft's, while one shows), or Reload. */
   version: string;
   /** The suite's edit job, handed to each frame with its port. */
@@ -120,6 +125,18 @@ export function DashboardFrame({
   const devRef = useRef(dev);
   devRef.current = dev;
   const suggestionId = draft?.suggestionId ?? null;
+
+  // Until the first answer the dashboard has only placeholders, so the wait takes their place. A wait longer than the
+  // app's calls leaves them failed: the frame loads again after it.
+  const [answered, setAnswered] = useState(false);
+  const covered = waiting && !answered;
+  useEffect(() => {
+    if (!covered) return;
+    const since = Date.now();
+    return () => {
+      if (Date.now() - since > CALLS_GIVE_UP) setRetries((n) => n + 1);
+    };
+  }, [covered]);
 
   // Main mints a token per mount: one for the dashboard's own build, one per draft shown. A mount that answers after
   // we moved on is let go.
@@ -237,6 +254,7 @@ export function DashboardFrame({
           viewRef={viewRef}
           ports={ports.current}
           onReady={() => show(frame.key)}
+          onAnswer={() => setAnswered(true)}
           onError={(error) => failed(frame, error)}
           onBroken={() => {
             if (remounted.current !== version) {
@@ -248,6 +266,7 @@ export function DashboardFrame({
           }}
         />
       ))}
+      {waiting && <KeyringWait covering={covered} />}
       {broken && (
         <div className="absolute inset-0 flex items-center justify-center bg-bg px-6 transition-opacity duration-180 ease-out starting:opacity-0">
           <div className="flex max-w-[400px] flex-col items-center text-center">
@@ -286,6 +305,35 @@ function FrameLoading() {
   );
 }
 
+/**
+ * Linux: the dashboard waits for the keyring's unlock prompt, in one line, over its placeholders (`covering`) or above
+ * what it shows already. Try again brings the prompt back when it's gone.
+ */
+function KeyringWait({ covering }: { covering: boolean }) {
+  const [trying, setTrying] = useState(false);
+  const again = () => {
+    setTrying(true);
+    void call('keys.keychain', { tryAgain: true })
+      .catch(() => {})
+      .finally(() => setTrying(false));
+  };
+  return (
+    <div
+      role="status"
+      className={cn(
+        'absolute z-1 flex gap-3 bg-bg px-6 text-caption text-fg-secondary transition-opacity duration-180 ease-out starting:opacity-0',
+        // At the top either way: the system's prompt opens over the middle.
+        covering ? 'inset-0 items-start justify-center pt-12' : 'inset-x-0 top-0 items-center border-b border-border py-2',
+      )}
+    >
+      <p className="min-w-0 py-1">Waiting for this computer’s password store (keyring) to be unlocked.</p>
+      <LoadingButton size="sm" className="shrink-0" loading={trying} onClick={again}>
+        Try again
+      </LoadingButton>
+    </div>
+  );
+}
+
 function FrameView({
   src,
   title,
@@ -299,6 +347,7 @@ function FrameView({
   viewRef,
   ports,
   onReady,
+  onAnswer,
   onError,
   onBroken,
 }: {
@@ -316,12 +365,14 @@ function FrameView({
   viewRef: { current: FrameViewState | undefined };
   ports: Set<MessagePort>;
   onReady: () => void;
+  /** A call was answered: the dashboard has something to show. */
+  onAnswer: () => void;
   onError: (error: FrameError) => void;
   onBroken: () => void;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
-  const latest = useRef({ onReady, onError, onBroken, current });
-  latest.current = { onReady, onError, onBroken, current };
+  const latest = useRef({ onReady, onAnswer, onError, onBroken, current });
+  latest.current = { onReady, onAnswer, onError, onBroken, current };
   const draftRef = useRef(draft);
 
   useEffect(() => {
@@ -352,7 +403,10 @@ function FrameView({
             return;
           }
           relay(suiteId, checked.method, checked.params, hostRef.current, devRef.current).then(
-            (result) => reply(target, { type: 'result', id: message.id, ok: true, result }),
+            (result) => {
+              latest.current.onAnswer();
+              reply(target, { type: 'result', id: message.id, ok: true, result });
+            },
             (cause: unknown) => {
               // A run refused for something missing opens Connect in the app, and the dashboard says nothing was spent.
               const missing = cause instanceof RpcError && cause.code === 'requirements_missing';

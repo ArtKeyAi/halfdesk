@@ -163,6 +163,8 @@ export const DashboardInfo = z.object({
   warnings: z.array(BuildProblem),
   /** The edit job running on this suite, or the last one while it's fresh. */
   job: EditJob.nullable(),
+  /** Nothing reaches the frame until the keyring's unlock prompt is answered (Linux): a key in it may be shown otherwise. */
+  waitingForKeyring: z.boolean().optional(),
 });
 export type DashboardInfo = z.infer<typeof DashboardInfo>;
 

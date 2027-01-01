@@ -11,7 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createBridge } from '../bridge';
 import type { ServiceContext } from '../context';
-import type { Keychain } from '../keychain';
+import { rememberKeys, type Keychain } from '../keychain';
 import { newLive, type RunKit } from '../runs/kit';
 import { createService } from '../service';
 import { defaultSettings, type SettingsStore } from '../settings';
@@ -205,7 +205,7 @@ async function open(script: Script, files = FILES()) {
   const suite = await call<SuiteDetail>('suites.add', { path: source });
   saveSetup(dataDir, suite.id, { version: 1, values: {}, keys: { SINK_URL: 'T_SINK', CRM_API_KEY: 'T_CRM', MAIL_TOKEN: 'T_MAIL' } });
   const pendingGate = (run: RunInfo) => run.gates.find((gate) => gate.state === 'pending');
-  const context = { dataDir, keychain, settings, call: async () => ({ folder: suite.folder }) } as unknown as ServiceContext;
+  const context = { dataDir, keychain: rememberKeys(keychain), settings, call: async () => ({ folder: suite.folder }) } as unknown as ServiceContext;
   return { service, call, until, suite, pendingGate, context };
 }
 
