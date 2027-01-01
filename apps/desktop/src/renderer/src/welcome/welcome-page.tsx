@@ -14,7 +14,7 @@ import { requestImport } from '@/lib/rail';
 import { useHotkey } from '@/lib/use-hotkey';
 import { requestMarketSuite } from '@/market/store';
 import { StatusMark } from '@/suites/status-mark';
-import { isSetUp, type Setup } from './use-setup';
+import { isSetUp, type Setup } from './setup';
 import { forgetWaiting, useWaitingSuite } from './waiting';
 
 interface Step {
